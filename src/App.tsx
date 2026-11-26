@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import PnlChartModal, { type ChartSyncPayload } from './components/PnlChartModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SplashScreen } from './components/SplashScreen';
 
 interface LedgerMessage {
   type?: string;
@@ -19,6 +20,8 @@ export default function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [chartOpen, setChartOpen] = useState(false);
   const [chartData, setChartData] = useState<ChartSyncPayload | null>(null);
+  const [iframeReady, setIframeReady] = useState(false);
+  const [minDelayDone, setMinDelayDone] = useState(false);
 
   const requestSync = useCallback(() => {
     try {
@@ -29,6 +32,20 @@ export default function App() {
     } catch {
       // Ignore cross-origin or unmounted iframe access errors
     }
+  }, []);
+
+  const handleIframeLoad = useCallback(() => {
+    requestSync();
+    setIframeReady(true);
+  }, [requestSync]);
+
+  useEffect(() => {
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 650);
+    const maxTimer = window.setTimeout(() => setIframeReady(true), 2500);
+    return () => {
+      window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -60,15 +77,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chartOpen]);
 
+  const showSplash = !(iframeReady && minDelayDone);
+
   return (
     <>
       <iframe
         ref={iframeRef}
         src={LEDGER_SRC}
         title="دفتر حساب طلافروشی"
-        onLoad={requestSync}
+        onLoad={handleIframeLoad}
         className="block h-screen w-full border-0"
       />
+      <SplashScreen visible={showSplash} />
       <PnlChartModal
         open={chartOpen}
         onClose={() => setChartOpen(false)}

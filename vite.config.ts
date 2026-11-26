@@ -23,6 +23,7 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'splash-screen.png',
         ],
         manifest: {
           id: base,
@@ -65,6 +66,41 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          runtimeCaching: [
+            {
+              urlPattern: ({url, request}) =>
+                url.pathname.includes('/api/') ||
+                /\.(?:json|csv|webmanifest)$/i.test(url.pathname) ||
+                request.destination === 'document',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'gold-ledger-critical-data',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/assets\/aistudio\/.*\.html$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'gold-ledger-html-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: true,
