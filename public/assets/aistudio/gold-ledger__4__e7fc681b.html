@@ -378,11 +378,33 @@ small, .wd { color: var(--mut); }
 #bn { display: none; background: var(--c); color: var(--badf); padding: 10px 14px; font-weight: 700; }
 #bn button { margin-inline-start: 10px; background: var(--card); }
 
-/* ---- بهینه‌سازی نسخه موبایل ---- */
+/* ---- بهینه‌سازی نسخه موبایل و چیدمان بدون اسکرول ---- */
+.subtabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-bottom: 8px; }
+.subtabs button { min-height: 38px; padding: 6px 6px; font-size: 13px; border-color: var(--bd); background: var(--card); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subtabs button.on { background: var(--ac); border-color: var(--ac); color: var(--acf); }
+.exbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.exbar .lbl { margin: 0; }
+.ex-row { display: grid; grid-template-columns: repeat(5, minmax(46px, 1fr)); gap: 6px; flex: 1; min-width: 240px; }
+.ex-row button { min-height: 36px; padding: 4px 6px; font-size: 13px; }
+.kpi2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.kpi2-box { background: var(--hd); border-radius: 9px; padding: 8px 10px; }
+.kpi2-box small { display: block; font-size: 11.5px; color: var(--mut); }
+.kpi2-box b { font-size: 14px; }
+.pl-scroll { max-height: 128px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px 0; }
+
+@media (max-width: 700px) and (min-height: 501px) {
+  html, body { height: 100dvh; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior-y: contain; }
+}
+
 @media (max-width: 700px) {
-  header { position: static; padding: 8px 12px; }
+  :root { --nav: 56px; }
+  header { position: static; padding: 6px 10px; flex: none; }
   .hbar { width: 100%; justify-content: space-between; }
-  .shop-btn { max-width: 62%; }
+  .brand-ico { width: 24px; height: 24px; }
+  header b { font-size: 15.5px; }
+  .shop-btn { max-width: 58%; min-height: 30px; padding: 3px 8px; font-size: 12px; }
   #tabs {
     position: fixed;
     left: 0;
@@ -400,47 +422,77 @@ small, .wd { color: var(--mut); }
   #tabs button {
     flex-direction: column;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     border: 0;
     border-radius: 0;
     min-height: var(--nav);
-    padding: 6px 2px;
-    font-size: 11px;
+    padding: 5px 2px;
+    font-size: 10.5px;
     white-space: nowrap;
     color: var(--mut);
     background: transparent;
-    line-height: 1.15;
+    line-height: 1.1;
   }
   #tabs button.on { background: transparent; color: var(--ac); box-shadow: inset 0 3px 0 var(--ac); }
-  #tabs svg { width: 21px; height: 21px; }
-  main { padding: 10px 10px calc(var(--nav) + 18px + env(safe-area-inset-bottom)); }
-  h2 { font-size: 19px; }
-  h3 { font-size: 15px; margin-bottom: 6px; }
-  .card { padding: 12px 10px; margin-bottom: 10px; border-radius: 10px; }
-  .hc { gap: 8px; }
-  .big { padding: 18px 8px; font-size: 20px; }
-  .subbar { bottom: calc(var(--nav) + env(safe-area-inset-bottom)); }
-  .md { padding: 14px 12px; }
-  button.sm { min-height: 40px; padding: 6px 12px; }
+  #tabs svg { width: 19px; height: 19px; }
+  main { padding: 8px 10px calc(var(--nav) + 8px + env(safe-area-inset-bottom)); }
+  .mob-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .mob-pane > .mob-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  h2 { font-size: 16.5px; margin: 0; }
+  h3 { font-size: 14px; margin-bottom: 4px; }
+  .top { gap: 6px; margin-bottom: 6px; }
+  .card { padding: 9px 10px; margin-bottom: 7px; border-radius: 10px; }
+  .lbl { font-size: 12.5px; margin-bottom: 4px; }
+  .hint { font-size: 11.5px; line-height: 1.45; margin: 2px 0; }
+  .f { margin: 2px 0; min-width: 0; }
+  .f > label { font-size: 12.5px; }
+  input, textarea, select { padding: 7px 9px; min-height: 38px; font-size: 14px; }
+  button, label.btn { padding: 7px 10px; min-height: 38px; font-size: 13px; }
+  button.sm { min-height: 32px; padding: 4px 10px; font-size: 12.5px; }
+  button.wide { font-size: 15px; padding: 9px 12px; min-height: 40px; margin: 2px 0; }
+  .opt { min-height: 36px; padding: 6px 4px; font-size: 13px; }
+  .chip { min-height: 33px; padding: 4px 9px; font-size: 12.5px; }
+  .cards { gap: 6px; margin: 4px 0; }
+  .duo { gap: 6px; }
+  .row { gap: 6px; margin: 4px 0; }
+  .row3, .row4 { gap: 5px; }
+  .row3 button, .row4 button { padding: 6px 2px; font-size: 12.5px; min-height: 36px; }
+  .cards.g4 button { padding: 5px 2px; font-size: 12px; min-height: 34px; }
+  .hc { gap: 8px; margin-bottom: 8px; }
+  .big { padding: 14px 8px; font-size: 17px; border-radius: 12px; gap: 2px; }
+  .big small { font-size: 11px; line-height: 1.3; }
+  .lg { font-size: 11px; gap: 3px 10px; margin: 2px 2px 6px; }
+  .b b { font-size: 14.5px; }
+  .r { padding: 6px 2px; font-size: 13px; }
+  .subbar { position: static; background: none; padding: 6px 0 2px; }
+  .exbar { gap: 6px; padding: 7px 9px !important; }
+  .exbar .lbl { font-size: 11.5px; }
+  .ex-row { width: 100%; min-width: 0; gap: 4px; }
+  .ex-row button { min-height: 32px; font-size: 12px; padding: 4px 2px; }
+  .subtabs { gap: 5px; margin-bottom: 6px; }
+  .subtabs button { min-height: 34px; font-size: 12px; padding: 4px 3px; }
+  .pl-scroll { max-height: 98px; }
+  .md { padding: 12px 10px; }
   .card > label.btn { width: 100%; }
   .acts > button { flex: 1 1 auto; text-align: center; }
+  .srch-sum { grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 4px 0 8px; }
+  .srch-kpi { padding: 6px 8px; }
+  .srch-kpi b { font-size: 13px; }
 
   /* تبدیل جدول‌ها به کارت در صفحه‌نمایش کوچک */
   table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; }
   table.rt thead { display: none; }
-  table.rt tr { border: 1px solid var(--bd); border-radius: 10px; padding: 6px 10px; margin-bottom: 8px; background: var(--bg); }
-  table.rt td { display: flex; justify-content: space-between; gap: 10px; border: 0; padding: 4px 0; }
+  table.rt tr { border: 1px solid var(--bd); border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; background: var(--bg); }
+  table.rt td { display: flex; justify-content: space-between; gap: 10px; border: 0; padding: 3px 0; font-size: 13px; }
   table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; }
-  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 5px; margin-bottom: 3px; }
+  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 4px; margin-bottom: 2px; }
   table.rt td:first-child::before { content: none; }
   table.rt td:first-child[data-label="ردیف"]::before { content: attr(data-label); }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 339px) {
   .duo { grid-template-columns: 1fr; }
   .row4 { grid-template-columns: 1fr 1fr; }
-}
-@media (max-width: 380px) {
   .cards.g4 { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 700px) and (max-height: 500px) {
@@ -1917,12 +1969,21 @@ function rc(srcField) {
 const GR = [['g', 'آبشده'], ['cb', 'سکه بانکی'], ['cn', 'سکه غیربانکی'], ['cp', 'پارسیان'], ['m', 'ارز'], ['cash', 'نقد']];
 const DF = { g: 'g', cb: 'cb1', cn: 'cn1', cp: 'cp', m: 'usd', cash: 'irr' };
 
+let PER_TAB = 'ops';
+let STMT_TAB = 'debtors';
+let BAK_TAB = 'save';
+let SET_TAB = 'general';
+
 const go = (v, p) => {
   if (v !== 'set') SET_EDIT = { dv: false, cw: false };
+  if (v === 'person' && p && p !== PID) PER_TAB = 'ops';
+  else if (v === 'person' && V === 'people') PER_TAB = 'ops';
   V = v;
   if (p) PID = p;
   TXN = 40;
   render();
+  const mn = $('m');
+  if (mn) mn.scrollTop = 0;
   window.scrollTo(0, 0);
 };
 
@@ -2344,38 +2405,42 @@ function vOpenBal() {
   const p = OBF.pid ? S.people.find(x => x.id === OBF.pid) : null;
   if (!p) {
     const list = S.people.filter(x => !x.arch);
-    return `<div class="top"><button class="sm" onclick="obBack()">بازگشت</button><h2>مانده اول دوره اشخاص</h2></div>
-      <div class="card"><div class="lbl">انتخاب شخص برای ثبت یا ویرایش مانده اول دوره</div>
+    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="obBack()">بازگشت</button><h2>مانده اول دوره اشخاص</h2></div>
+      <div class="card mob-scroll"><div class="lbl">انتخاب شخص برای ثبت یا ویرایش مانده اول دوره</div>
         ${list.length ? `<div class="cards">${list.map(x => `<button type="button" class="chip" onclick="obPickPerson(${x.id})">${esc(x.name)}${x.ob && x.ob.st === 'pending' ? ' <small class="w">(در انتظار)</small>' : ''}</button>`).join('')}</div>` : '<small>ابتدا یک شخص اضافه کنید.</small>'}
-      </div>`;
+      </div></div>`;
   }
   const isPend = p.ob && p.ob.st === 'pending';
   const canDelNew = isPend && !S.tx.some(t => t.p === p.id);
 
-  return `<div class="top"><button class="sm" onclick="${canDelNew ? 'obCancelNewPerson()' : 'obBack()'}">بازگشت</button><h2>مانده اول دوره · ${esc(p.name)}</h2></div>
-    <div class="card" style="border-color:${isPend ? 'var(--w)' : 'var(--ac)'}">
-      <small>${isPend
-        ? 'ثبت مانده اول دوره برای شخص جدید الزامی است. می‌توانید هر نماد را با وضعیت بدهکار یا بستانکار ثبت کرده و در پایان تأیید نهایی کنید، یا در صورت نداشتن حساب قبلی گزینه «مانده صفر (حساب تمیز)» را تأیید نمایید.'
-        : (OBF.hasExisting ? 'این شخص قبلاً مانده اول دوره ثبت‌شده دارد. ویرایش آن با تأیید دومرحله‌ای انجام می‌شود و تنها برای نمادهایی مجاز است که با معاملات بعدی تداخل محاسباتی نداشته باشند.' : 'ثبت مانده اول دوره برای هر نماد با تعیین دقیق وضعیت بدهکار یا بستانکار.')}</small>
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="${canDelNew ? 'obCancelNewPerson()' : 'obBack()'}">بازگشت</button><h2>مانده اول دوره · ${esc(p.name)}</h2></div>
+    <div class="mob-scroll">
+      <div class="card" style="border-color:${isPend ? 'var(--w)' : 'var(--ac)'}">
+        <small>${isPend
+          ? 'ورود مانده اول دوره الزامی است: هر نماد را با بدهکار یا بستانکار اضافه و تأیید نهایی کنید یا «حساب صفر» بزنید.'
+          : (OBF.hasExisting ? 'ویرایش مانده اول دوره با تأیید دومرحله‌ای انجام می‌شود (نمادهای دارای معامله قفل هستند).' : 'ثبت مانده اول دوره برای هر نماد با وضعیت بدهکار یا بستانکار.')}</small>
+      </div>
+      <div class="card">
+        <div class="lbl">افزودن نماد به مانده اول دوره</div>
+        <div class="cards g3" id="ob_tp"></div>
+        <div class="cards" id="ob_sb"></div>
+        <div id="ob_fl"></div>
+      </div>
+      <div class="card">
+        <div class="lbl">لیست نمادهای ثبت‌شده در مانده اول دوره</div>
+        <div id="ob_list" class="pl-scroll"></div>
+      </div>
+      <details class="card"><summary><span>تاریخ و توضیح: <b id="ob_dsum">${jfull(Date.now())}</b></span><small>اختیاری</small></summary>
+        <div style="margin-top:6px">${dfld('ob_fd', 'تاریخ مانده اول دوره (شمسی)', OBF.date || tj())}${fi('ob_nt', 'توضیح (اختیاری)', '', '')}</div>
+      </details>
     </div>
-    <div class="card">
-      <div class="lbl">افزودن نماد به مانده اول دوره</div>
-      <div class="cards g3" id="ob_tp"></div>
-      <div class="cards" id="ob_sb"></div>
-      <div id="ob_fl"></div>
-    </div>
-    <div class="card">
-      <div class="lbl">لیست نمادهای ثبت‌شده در مانده اول دوره</div>
-      <div id="ob_list"></div>
-    </div>
-    <details class="card"><summary><span>تاریخ شروع و توضیح: <b id="ob_dsum">${jfull(Date.now())}</b></span><small>اختیاری</small></summary>
-      <div style="margin-top:8px">${dfld('ob_fd', 'تاریخ مانده اول دوره (شمسی)', OBF.date || tj())}${fi('ob_nt', 'توضیح (اختیاری)', '', '')}</div>
-    </details>
     <div class="subbar">
-      <button type="button" class="pri wide" onclick="obSubmit()">بازبینی و ثبت نهایی مانده اول دوره</button>
-      <button type="button" class="wide" style="margin-top:6px" onclick="obConfirmZero()">تأیید مانده اول دوره صفر (حساب صفر)</button>
-      ${canDelNew ? `<button type="button" class="bad wide" style="margin-top:6px" onclick="obCancelNewPerson()">انصراف و حذف شخص تازه ثبت‌شده</button>` : ''}
-    </div>`;
+      <div class="duo">
+        <button type="button" class="pri wide" onclick="obSubmit()" style="font-size:14px">تأیید نهایی مانده</button>
+        <button type="button" class="wide" onclick="obConfirmZero()" style="font-size:13.5px">تأیید مانده اول دوره صفر (حساب صفر)</button>
+      </div>
+      ${canDelNew ? `<button type="button" class="bad wide" style="margin-top:4px;font-size:13px" onclick="obCancelNewPerson()">انصراف و حذف شخص تازه ثبت‌شده</button>` : ''}
+    </div></div>`;
 }
 
 function obInit() {
@@ -2425,7 +2490,7 @@ function rp(k) {
   const e = $(k === 'pid' ? 'pp' : 'pp2'), p = S.people.find(x => x.id === F[k]);
   e.innerHTML = p
     ? `<div class="row"><b style="font-size:18px">${esc(p.name)}</b><button type="button" class="sm" onclick="F.${k}=0;rp('${k}')">تغییر شخص</button></div>`
-    : `<input id="ps${k}" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('${k}')"><div class="cards" id="pl${k}"></div>`;
+    : `<input id="ps${k}" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('${k}')"><div class="cards pl-scroll" id="pl${k}"></div>`;
   if (!p) rl(k);
   if (k === 'pid' && F.mode === 'cv') {
     if (F.pid && !F.edit && !cvBalOf(F.u)) {
@@ -4487,7 +4552,7 @@ const sl2 = () => new Promise(r => setTimeout(r, 60));
 let CUR_DOC = null;
 function exo(fmt) { if (CUR_DOC) exportDoc(CUR_DOC.m(), fmt, CUR_DOC.name()); }
 function exBar() {
-  return `<div class="card"><div class="lbl">دریافت خروجی از همین گزارش</div><div class="cards g4"><button class="pri" onclick="exo('png')">تصویر<br>PNG</button><button class="pri" onclick="exo('pdf')">فایل<br>PDF</button><button class="pri" onclick="exo('csv')">اکسل<br>CSV</button><button class="pri" onclick="exo('txt')">متن<br>TXT</button></div><button onclick="prt()">چاپ</button></div>`;
+  return `<div class="card exbar"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exo('png')">PNG</button><button class="pri sm" onclick="exo('pdf')">PDF</button><button class="pri sm" onclick="exo('csv')">CSV</button><button class="pri sm" onclick="exo('txt')">TXT</button><button class="sm" onclick="prt()">چاپ</button></div></div>`;
 }
 
 // SHA-256 و پشتیبان راستی‌آزمایی‌شده
@@ -4745,14 +4810,16 @@ function openShopModal() {
 // ================= صفحات و رابط کاربری =================
 function vHome() {
   const c = chq(), t0 = day0(Date.now());
-  return `<div class="top"><h2>ثبت تراکنش <small style="font-weight:700">(${esc(curShop().name)})</small></h2><small>${jfull(Date.now())}${hh(Date.now()) ? ' — تعطیل رسمی: ' + hh(Date.now()) : ''}</small></div>
-  <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openF('${m}')"><b>${TT[m]}</b><small>${(m === 'buy' || m === 'sell') ? 'طلا، سکه و ارز با مبلغ' : 'نقد، چک، طلا، سکه، حواله و تبدیل مانده'}</small></button>`).join('')}</div>
-  <div class="card"><div class="lbl">جستجو و گزارش مالی</div><div class="duo"><button onclick="openSearch()">جستجوی هوشمند معاملات</button><button onclick="openChart()">نمودار سود و زیان</button></div></div>` +
-  (c.length ? `<div class="card"><div class="lbl">چک‌های در جریان</div>${c.map(t => {
-    const n = Math.round((day0(t.d.cd) - t0) / 864e5);
-    const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز سررسید است', 'w'] : n <= 7 ? ['تا ' + fa(n) + ' روز دیگر', 'w'] : ['', ''];
-    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · <span class="num">${fm(t.v, 'irr')}</span> · سررسید ${dd(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(هنوز در حساب نیامده)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="cl(${t.id})">وصول شد</button><button class="bad sm" onclick="bnc(${t.id})">برگشت خورد</button></span></div>`;
-  }).join('')}</div>` : '');
+  return `<div class="mob-pane">
+    <div class="top"><h2>ثبت تراکنش <small style="font-weight:700">(${esc(curShop().name)})</small></h2><small>${jfull(Date.now())}${hh(Date.now()) ? ' — تعطیل: ' + hh(Date.now()) : ''}</small></div>
+    <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openF('${m}')"><b>${TT[m]}</b><small>${(m === 'buy' || m === 'sell') ? 'طلا، سکه و ارز با مبلغ' : 'نقد، چک، طلا، حواله و تبدیل'}</small></button>`).join('')}</div>
+    <div class="card"><div class="lbl">جستجو و گزارش مالی</div><div class="duo"><button onclick="openSearch()">جستجوی هوشمند معاملات</button><button onclick="openChart()">نمودار سود و زیان</button></div></div>` +
+    (c.length ? `<div class="card mob-scroll"><div class="lbl">چک‌های در جریان (${fa(c.length)})</div>${c.map(t => {
+      const n = Math.round((day0(t.d.cd) - t0) / 864e5);
+      const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + fa(n) + ' روز دیگر', 'w'] : ['', ''];
+      return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · <span class="num">${fm(t.v, 'irr')}</span> · ${dd(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="cl(${t.id})">وصول</button><button class="bad sm" onclick="bnc(${t.id})">برگشت</button></span></div>`;
+    }).join('')}</div>` : '') +
+  `</div>`;
 }
 
 function vForm() {
@@ -4760,16 +4827,21 @@ function vForm() {
   const backTarget = F.edit ? `go('person',${F.pid})` : (F.ret === 'person' && F.pid ? `go('person',${F.pid})` : `go('${F.ret === 'people' ? 'people' : 'home'}')`);
   const payGroup = ['recv', 'pay', 'tr', 'cv'].includes(m);
   const modeBar = (payGroup && !F.edit)
-    ? `<div class="card"><div class="lbl">نوع عملیات دریافت و پرداخت</div><div class="row4">${['recv', 'pay', 'tr', 'cv'].map(k => `<button type="button" class="opt${m === k ? ' on' : ''}" onclick="swMode('${k}')">${TT[k]}</button>`).join('')}</div></div>`
+    ? `<div class="card"><div class="row4">${['recv', 'pay', 'tr', 'cv'].map(k => `<button type="button" class="opt${m === k ? ' on' : ''}" onclick="swMode('${k}')">${TT[k]}</button>`).join('')}</div></div>`
     : '';
-  return `<div class="top"><button class="sm" onclick="${backTarget}">بازگشت</button><h2>${F.edit ? 'ویرایش ' : ''}${TT[m]}</h2></div>
-  ${F.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف‌های قبلی ابطال می‌شوند (ردپا می‌ماند) و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
-  ${modeBar}
-  <div class="card"><div class="lbl">${m === 'tr' ? 'از شخص (از حساب او کم می‌شود)' : 'شخص'}</div><div id="pp"></div></div>
-  ${m === 'tr' ? '<div class="card"><div class="lbl">به شخص (به حساب او اضافه می‌شود)</div><div id="pp2"></div></div>' : ''}
-  <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${F.dir === 'c' ? '' : ' on'}" id="dd1" onclick="sdir('d')">او به ما بدهکار است</button><button type="button" class="opt${F.dir === 'c' ? ' on' : ''}" id="dd2" onclick="sdir('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div><div class="cards" id="sb"></div><div id="fl"></div></div>
-  <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${jfull(Date.now())}</b></span><small>تغییر تاریخ / توضیح</small></summary><div style="margin-top:8px">${dfld('fd', 'تاریخ (شمسی)', tj())}${fi('nt', 'توضیح (اختیاری)', '', '')}</div></details>
-  <div class="subbar"><button class="wide ${MC[m]}" onclick="sub()">${F.edit ? 'ثبت ویرایش' : 'ثبت ' + TT[m]}</button></div>${HT[m] ? `<p class="hint">${HT[m]}</p>` : ''}`;
+  return `<div class="mob-pane">
+    <div class="top"><button class="sm" onclick="${backTarget}">بازگشت</button><h2>${F.edit ? 'ویرایش ' : ''}${TT[m]}</h2></div>
+    <div class="mob-scroll">
+      ${F.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
+      ${modeBar}
+      <div class="card"><div class="lbl">${m === 'tr' ? 'از شخص (کسر از حساب)' : 'شخص'}</div><div id="pp"></div></div>
+      ${m === 'tr' ? '<div class="card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
+      <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${F.dir === 'c' ? '' : ' on'}" id="dd1" onclick="sdir('d')">او به ما بدهکار است</button><button type="button" class="opt${F.dir === 'c' ? ' on' : ''}" id="dd2" onclick="sdir('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div><div class="cards" id="sb"></div><div id="fl"></div></div>
+      <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${jfull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${dfld('fd', 'تاریخ (شمسی)', tj())}${fi('nt', 'توضیح (اختیاری)', '', '')}</div></details>
+      ${HT[m] ? `<p class="hint">${HT[m]}</p>` : ''}
+    </div>
+    <div class="subbar"><button class="wide ${MC[m]}" onclick="sub()">${F.edit ? 'ثبت ویرایش' : 'ثبت ' + TT[m]}</button></div>
+  </div>`;
 }
 
 function plist() {
@@ -4777,16 +4849,20 @@ function plist() {
   const L = S.people.filter(p => !p.arch && (!q || normSearch(p.name).includes(q)));
   $('plist').innerHTML = L.map(p => {
     const pend = p.ob && p.ob.st === 'pending';
-    return `<div class="card"${pend ? ' style="border-color:var(--w)"' : ''}><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:18px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده اول دوره</small>' : ''}</b><span class="cards" style="margin:0"><button class="${pend ? 'ok ' : ''}sm" onclick="openOb(${p.id},'people')">${pend ? 'تکمیل مانده اول دوره' : 'مانده اول دوره'}</button><button class="pri sm" onclick="go('person',${p.id})">باز کردن حساب</button></span></div>${bh(bal(p.id))}</div>`;
+    return `<div class="card"${pend ? ' style="border-color:var(--w)"' : ''}><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><span class="cards" style="margin:0"><button class="${pend ? 'ok ' : ''}sm" onclick="openOb(${p.id},'people')">${pend ? 'تکمیل مانده' : 'مانده اول دوره'}</button><button class="pri sm" onclick="go('person',${p.id})">حساب</button></span></div>${bh(bal(p.id))}</div>`;
   }).join('') || '<p><small>شخصی پیدا نشد.</small></p>';
 }
 
 function vPeople() {
   const pendCount = S.people.filter(p => !p.arch && p.ob && p.ob.st === 'pending').length;
-  return `<div class="top"><h2>اشخاص</h2></div>
-  <div class="card"><div class="lbl">افزودن شخص جدید <small>(پس از ثبت، ورود مانده اول دوره یا تأیید حساب صفر الزامی است)</small></div><div class="row" style="flex-wrap:nowrap"><input id="nm" placeholder="نام بنکدار، مشتری یا همکار"><button class="pri" onclick="addP()" style="white-space:nowrap">افزودن و ثبت مانده اول دوره</button></div></div>
-  <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><div><b>مانده اول دوره اشخاص</b>${pendCount ? ` <small class="w">(${fa(pendCount)} شخص در انتظار ثبت)</small>` : ''}<br><small>تعیین وضعیت بدهکار یا بستانکار برای هر نماد به‌صورت جداگانه با بازبینی و تأیید نهایی</small></div><button class="pri" onclick="openOb(0,'people')" style="white-space:nowrap">مدیریت مانده اول دوره</button></div></div>
-  <div class="card"><input id="pq" placeholder="جستجو در اشخاص" value="${esc(PQ)}" oninput="PQ=this.value;plist()"></div><div id="plist"></div>`;
+  return `<div class="mob-pane">
+    <div class="top"><h2>اشخاص</h2><button class="sm${pendCount ? ' pri' : ''}" onclick="openOb(0,'people')">مانده اول دوره${pendCount ? ` (${fa(pendCount)})` : ''}</button></div>
+    <div class="card">
+      <div class="row" style="flex-wrap:nowrap;margin:0 0 6px"><input id="nm" placeholder="نام شخص جدید…"><button class="pri" onclick="addP()" style="white-space:nowrap">+ افزودن</button></div>
+      <input id="pq" placeholder="جستجو در اشخاص…" value="${esc(PQ)}" oninput="PQ=this.value;plist()">
+    </div>
+    <div id="plist" class="mob-scroll"></div>
+  </div>`;
 }
 
 const balHTML = sn => {
@@ -4800,7 +4876,7 @@ function afMap(pid) {
   return A;
 }
 
-const legend = () => '<div class="lg"><span class="d">● سبز: او به ما بدهکار است (طلب ما)</span><span class="c">● قرمز: ما به او بدهکاریم (بدهی ما)</span><span class="w">● نارنجی تیره: هشدار / در انتظار</span></div>';
+const legend = () => '<div class="lg"><span class="d">● سبز: طلب ما</span><span class="c">● قرمز: بدهی ما</span><span class="w">● نارنجی: معلق</span></div>';
 
 const txc = (t, R, AF) => {
   const r = R ? R[t.id] : null;
@@ -4826,15 +4902,41 @@ function vPerson() {
   const obZero = p.ob && p.ob.st === 'zero';
   const obActiveCnt = S.tx.filter(t => t.p === PID && !t.void && t.k === 'open').length;
 
-  return `<div class="top"><button class="sm" onclick="go('people')">بازگشت</button><h2>${esc(p.name)}${p.arch ? ' <small>(بایگانی)</small>' : ''}</h2></div>
-  ${obPend ? `<div class="card" style="border-color:var(--w)"><b class="w">مانده اول دوره این شخص هنوز ثبت یا صفر تأیید نشده است</b><br><small>پیش از ثبت معاملات جدید، ابتدا وضعیت مانده اول دوره را مشخص کنید.</small><button class="pri wide" style="margin-top:8px" onclick="openOb(${PID},'person')">تکمیل مانده اول دوره یا تأیید حساب صفر</button></div>` : ''}
-  <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(مانده اول دوره: صفر و تمیز)</small>' : obActiveCnt ? ` <small>(دارای ${fa(obActiveCnt)} نماد مانده اول دوره)</small>` : ''}</div>${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF، PNG، CSV، TXT)</button></div>
-  ${openObl(OB)}
-  <div class="card"><div class="lbl">ثبت تراکنش برای این شخص</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><button style="margin-top:8px;width:100%" onclick="openOb(${PID},'person')">${obActiveCnt || obZero ? 'مشاهده / ویرایش مانده اول دوره (با تأیید دومرحله‌ای)' : 'ثبت مانده اول دوره'}</button><small class="hint" style="display:block;margin-top:6px">برای ثبت حواله یا تبدیل / تسویه مانده، وارد «دریافت» یا «پرداخت» شوید.</small></div>
-  <details class="card"><summary><span>ابزار حساب</span><small>چاپ، متن ارسال، نام، بایگانی، حذف</small></summary><div class="cards" style="margin-top:8px"><button onclick="prt()">چاپ</button><button onclick="shw(stx())">متن برای ارسال</button><button onclick="rn()">تغییر نام</button>${p.arch ? `<button onclick="unarch(${p.id});go('person')">بازگردانی از بایگانی</button>` : '<button onclick="arch()">بایگانی</button>'}<button class="bad" onclick="dl()">حذف شخص</button></div></details>
-  <div class="top" style="margin-top:6px"><h3 style="margin:0">کارنامه</h3><small>${fa(L.length)} ردیف</small></div>` +
-  (L.slice(0, TXN).map(t => txc(t, OB.rem, AF)).join('') || '<p><small>هنوز تراکنشی ثبت نشده.</small></p>') +
-  (L.length > TXN ? `<button class="wide" onclick="TXN+=40;render()">نمایش ۴۰ ردیف دیگر (${fa(L.length - TXN)} مانده)</button>` : '');
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${PER_TAB === 'ops' ? 'on' : ''}" onclick="PER_TAB='ops';render()">حساب و عملیات</button>
+    <button type="button" class="${PER_TAB === 'tx' ? 'on' : ''}" onclick="PER_TAB='tx';render()">کارنامه (${fa(L.length)})</button>
+    <button type="button" class="${PER_TAB === 'tools' ? 'on' : ''}" onclick="PER_TAB='tools';render()">ابزار حساب</button>
+  </div>`;
+
+  let body = '';
+  if (PER_TAB === 'ops') {
+    body = `<div class="mob-scroll">
+      ${obPend ? `<div class="card" style="border-color:var(--w)"><b class="w">مانده اول دوره ثبت یا تأیید نشده است</b><button class="pri wide" style="margin-top:6px" onclick="openOb(${PID},'person')">تکمیل مانده اول دوره یا حساب صفر</button></div>` : ''}
+      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF / PNG / CSV / TXT)</button></div>
+      <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><button style="margin-top:6px;width:100%" onclick="openOb(${PID},'person')">${obActiveCnt || obZero ? 'مشاهده / ویرایش مانده اول دوره' : 'ثبت مانده اول دوره'}</button><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+    </div>`;
+  } else if (PER_TAB === 'tx') {
+    body = `<div class="mob-scroll">
+      ${openObl(OB)}
+      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${fa(L.length)} ردیف</small></div>
+      ${L.slice(0, TXN).map(t => txc(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}
+      ${L.length > TXN ? `<button class="wide" onclick="TXN+=40;render()">نمایش ۴۰ ردیف دیگر (${fa(L.length - TXN)} مانده)</button>` : ''}
+    </div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">ابزار و مدیریت حساب «${esc(p.name)}»</div>
+        <div class="duo">
+          <button onclick="prt()">چاپ کارنامه</button>
+          <button onclick="shw(stx())">متن برای ارسال</button>
+          <button onclick="rn()">تغییر نام شخص</button>
+          ${p.arch ? `<button onclick="unarch(${p.id});go('person')">بازگردانی از بایگانی</button>` : '<button onclick="arch()">بایگانی شخص</button>'}
+        </div>
+        <button class="bad wide" style="margin-top:8px" onclick="dl()">حذف کامل شخص</button>
+      </div>
+    </div>`;
+  }
+
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="go('people')">بازگشت</button><h2>${esc(p.name)}${p.arch ? ' <small>(بایگانی)</small>' : ''}</h2></div>${tabs}${body}</div>`;
 }
 
 function prt() { window.print(); }
@@ -4845,7 +4947,7 @@ function st(s1) {
     const b = bal(p.id), l = S.units.map(u => u[0]).filter(k => b[k] && (s1 > 0 ? b[k] > 0 : b[k] < 0));
     if (l.length) {
       l.forEach(k => { Tt[k] = (Tt[k] || 0) + b[k]; });
-      rows.push(`<div class="r"><span><b>${esc(p.name)}</b>${p.arch ? ' <small>(بایگانی)</small>' : ''}<br><span class="num">${l.map(k => fm(b[k], k)).join(' + ')}</span></span><span class="cards" style="margin:0"><button class="pri sm" onclick="go('person',${p.id})">حساب</button><button class="sm" onclick="openPst(${p.id})">صورتحساب تفصیلی</button></span></div>`);
+      rows.push(`<div class="r"><span><b>${esc(p.name)}</b>${p.arch ? ' <small>(بایگانی)</small>' : ''}<br><span class="num">${l.map(k => fm(b[k], k)).join(' + ')}</span></span><span class="cards" style="margin:0"><button class="pri sm" onclick="go('person',${p.id})">حساب</button><button class="sm" onclick="openPst(${p.id})">صورتحساب</button></span></div>`);
     }
   });
   return rows.length ? rows.join('') + `<div class="r tot"><span>جمع</span><span class="num">${Object.keys(Tt).map(k => fm(Tt[k], k)).join(' + ')}</span></div>` + wl(Tt) + nvl(Tt) : '<small>موردی نیست.</small>';
@@ -4853,7 +4955,19 @@ function st(s1) {
 
 function vStmt() {
   CUR_DOC = { m: buildStmtAll, name: () => 'صورتحساب-کل_' + jd(Date.now()).replace(/\//g, '-') };
-  return `<div class="top"><h2>صورتحساب</h2></div>${legend()}${exBar()}<div class="card"><h3 class="d">بدهکاران <small>(به ما بدهکارند)</small></h3>${st(1)}</div><div class="card"><h3 class="c">بستانکاران <small>(ما به آن‌ها بدهکاریم)</small></h3>${st(-1)}</div>`;
+  return `<div class="mob-pane">
+    <div class="top"><h2>صورتحساب</h2>${legend()}</div>
+    ${exBar()}
+    <div class="subtabs">
+      <button type="button" class="${STMT_TAB === 'debtors' ? 'on' : ''}" onclick="STMT_TAB='debtors';render()">بدهکاران (طلب ما)</button>
+      <button type="button" class="${STMT_TAB === 'creditors' ? 'on' : ''}" onclick="STMT_TAB='creditors';render()">بستانکاران (بدهی ما)</button>
+    </div>
+    <div class="mob-scroll">
+      ${STMT_TAB === 'debtors'
+        ? `<div class="card"><h3 class="d">بدهکاران <small>(به ما بدهکارند)</small></h3>${st(1)}</div>`
+        : `<div class="card"><h3 class="c">بستانکاران <small>(ما به آن‌ها بدهکاریم)</small></h3>${st(-1)}</div>`}
+    </div>
+  </div>`;
 }
 
 function openPst(id) {
@@ -4862,6 +4976,8 @@ function openPst(id) {
   PRS.pst.a = null;
   V = 'pst';
   render();
+  const mn = $('m');
+  if (mn) mn.scrollTop = 0;
   window.scrollTo(0, 0);
 }
 
@@ -4873,15 +4989,15 @@ function vPst() {
     m: () => { const q = prRange(PRS.pst); return buildStatement(PID, q[0], q[1]); },
     name: () => { const q = prRange(PRS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + jd(Date.now()).replace(/\//g, '-') : sfx(q[0], q[1])); }
   };
-  return `<div class="top"><button class="sm" onclick="go('person',${PID})">بازگشت</button><h2>صورتحساب تفصیلی — ${esc(p.name)}</h2></div>${legend()}${periodBar('pst', true)}${exBar()}${docHTML(m)}`;
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="go('person',${PID})">بازگشت</button><h2>صورتحساب — ${esc(p.name)}</h2></div>${periodBar('pst', true)}${exBar()}<div class="mob-scroll">${legend()}${docHTML(m)}</div></div>`;
 }
 
 function periodBar(w, all) {
   const o = PRS[w], r = prRange(o);
   const kb = (k, n) => `<button class="opt${o.k === k ? ' on' : ''}" onclick="prSet('${w}','${k}')">${n}</button>`;
-  return `<div class="card"><div class="lbl">بازه گزارش</div><div class="cards g4">${kb('day', 'روزانه')}${kb('week', 'هفتگی')}${kb('month', 'ماهانه')}${kb('custom', 'دلخواه')}</div>${all ? `<div class="cards">${kb('all', 'همه تراکنش‌ها (از ابتدا تا امروز)')}</div>` : ''}
-  ${o.k === 'all' ? '' : `<div class="row" style="flex-wrap:nowrap"><button class="sm" onclick="prStep('${w}',-1)">قبلی</button><div class="eq" style="flex:1;text-align:center;line-height:1.5">${prLabel(r[0], r[1])}</div><button class="sm" onclick="prStep('${w}',1)">بعدی</button></div>`}
-  ${o.k === 'custom' ? `<div class="duo">${dfld('pa_' + w, 'از تاریخ', jd(o.ca))}${fi('pt_' + w, 'ساعت شروع', 'type="time" value="' + hm(o.ca) + '"', 'n')}</div><div class="duo">${dfld('pb_' + w, 'تا تاریخ', jd(o.cb))}${fi('pe_' + w, 'ساعت پایان', 'type="time" value="' + hm(o.cb) + '"', 'n')}</div><button class="pri wide" onclick="prApply('${w}')">اعمال بازه</button>` : ''}</div>`;
+  return `<div class="card"><div class="cards g4">${kb('day', 'روزانه')}${kb('week', 'هفتگی')}${kb('month', 'ماهانه')}${kb('custom', 'دلخواه')}</div>${all ? `<div class="cards">${kb('all', 'همه تراکنش‌ها (از ابتدا تا امروز)')}</div>` : ''}
+  ${o.k === 'all' ? '' : `<div class="row" style="flex-wrap:nowrap"><button class="sm" onclick="prStep('${w}',-1)">قبلی</button><div class="eq" style="flex:1;text-align:center;line-height:1.4">${prLabel(r[0], r[1])}</div><button class="sm" onclick="prStep('${w}',1)">بعدی</button></div>`}
+  ${o.k === 'custom' ? `<div class="duo">${dfld('pa_' + w, 'از تاریخ', jd(o.ca))}${fi('pt_' + w, 'شروع', 'type="time" value="' + hm(o.ca) + '"', 'n')}</div><div class="duo">${dfld('pb_' + w, 'تا تاریخ', jd(o.cb))}${fi('pe_' + w, 'پایان', 'type="time" value="' + hm(o.cb) + '"', 'n')}</div><button class="pri wide" onclick="prApply('${w}')">اعمال بازه</button>` : ''}</div>`;
 }
 
 let RS = 'per';
@@ -5008,19 +5124,22 @@ function repSearch() {
     ['open', 'مانده اول دوره']
   ];
   const hasFilter = TXQ.name || TXQ.dateText || TXQ.from || TXQ.to || TXQ.type !== 'all' || TXQ.showVoid;
+  const hasAdvFilter = !!(TXQ.from || TXQ.to || TXQ.showVoid);
   return `<div class="card">
-    <div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">فیلتر هوشمند معاملات (${esc(curShop().name)})</div>${hasFilter ? '<button type="button" class="sm" onclick="resetSearch()">پاک کردن فیلترها</button>' : ''}</div>
+    <div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">فیلتر هوشمند (${esc(curShop().name)})</div>${hasFilter ? '<button type="button" class="sm" onclick="resetSearch()">پاک کردن</button>' : ''}</div>
     <div class="duo">
-      <div class="f"><label for="sq_name">نام شخص</label><input id="sq_name" value="${esc(TXQ.name)}" placeholder="جستجوی نام مشتری یا بنکدار…" oninput="TXQ.name=this.value;rsrch()"></div>
-      <div class="f"><label for="sq_date">تاریخ شمسی (روز یا ماه)</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${esc(TXQ.dateText)}" placeholder="مثلاً 1405/08/30 یا 1405/08" oninput="TXQ.dateText=this.value;rsrch()"><button type="button" class="pri" onclick="pickSearchDate('dateText','sq_date')">تقویم</button></div></div>
+      <div class="f"><label for="sq_name">نام شخص</label><input id="sq_name" value="${esc(TXQ.name)}" placeholder="نام مشتری / بنکدار…" oninput="TXQ.name=this.value;rsrch()"></div>
+      <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${esc(TXQ.dateText)}" placeholder="1405/08/30" oninput="TXQ.dateText=this.value;rsrch()"><button type="button" class="pri sm" onclick="pickSearchDate('dateText','sq_date')">تقویم</button></div></div>
     </div>
-    <div class="duo">
-      <div class="f"><label for="sq_from">از تاریخ (اختیاری)</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${esc(TXQ.from)}" placeholder="1405/01/01" oninput="TXQ.from=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('from','sq_from')">تقویم</button></div></div>
-      <div class="f"><label for="sq_to">تا تاریخ (اختیاری)</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${esc(TXQ.to)}" placeholder="1405/12/29" oninput="TXQ.to=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('to','sq_to')">تقویم</button></div></div>
-    </div>
-    <div class="lbl" style="margin-top:8px">نوع معامله</div>
-    <div class="cards seg">${types.map(([k, n]) => `<button type="button" class="chip${TXQ.type === k ? ' on' : ''}" onclick="TXQ.type='${k}';render()">${n}</button>`).join('')}</div>
-    <div class="row" style="margin-top:6px"><button type="button" class="chip${TXQ.showVoid ? ' on' : ''}" onclick="TXQ.showVoid=!TXQ.showVoid;render()">نمایش باطل‌شده‌ها</button></div>
+    <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TXQ.type === k ? ' on' : ''}" onclick="TXQ.type='${k}';render()">${n}</button>`).join('')}</div>
+    <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
+      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">بازه تاریخ و باطل‌شده‌ها</summary>
+      <div class="duo" style="margin-top:4px">
+        <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${esc(TXQ.from)}" placeholder="1405/01/01" oninput="TXQ.from=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('from','sq_from')">تقویم</button></div></div>
+        <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${esc(TXQ.to)}" placeholder="1405/12/29" oninput="TXQ.to=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('to','sq_to')">تقویم</button></div></div>
+      </div>
+      <div class="row" style="margin-top:4px"><button type="button" class="chip${TXQ.showVoid ? ' on' : ''}" onclick="TXQ.showVoid=!TXQ.showVoid;render()">نمایش باطل‌شده‌ها</button></div>
+    </details>
   </div>
   <div id="srch-res"></div>`;
 }
@@ -5045,7 +5164,7 @@ function repPer() {
 }
 
 function repVal() {
-  return `<div class="card"><div class="lbl">نرخ روز</div><p class="hint">مظنه = قیمت یک مثقال؛ برای بقیه قیمت هر عدد، هر گرم یا هر واحد. با تغییر نرخ، ارزش‌گذاری‌ها خودکار به‌روز می‌شود.</p><div class="duo">${S.units.filter(u => u[0] !== 'irr').map(u => mf('rt_' + u[0], esc(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="rs('${u[0]}',this)"`)).join('')}</div></div>`;
+  return `<div class="card"><div class="lbl">نرخ روز</div><p class="hint">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری خودکار به‌روز می‌شود.</p><div class="duo">${S.units.filter(u => u[0] !== 'irr').map(u => mf('rt_' + u[0], esc(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="rs('${u[0]}',this)"`)).join('')}</div></div>`;
 }
 
 function repPos() {
@@ -5064,17 +5183,17 @@ function repPos() {
       return `<tr><td data-label="واحد">${esc(u[1])}</td><td data-label="طلب ما" class="num d">${fm(a, k)}</td><td data-label="بدهی ما" class="num c">${fm(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${fm(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : fm(rv(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
     }).join('') || '<tr><td colspan="5"><small>تراکنشی ثبت نشده.</small></td></tr>');
 
-  h += `</tbody></table>${hasR() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${fm(rv(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${fa(tn)} واحد بدون نرخ حساب نشده)</small>` : ''}</b></div>` : ''}</div>`;
+  h += `</tbody></table>${hasR() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${fm(rv(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${fa(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
 
-  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات (میانگین قیمت)</div><button type="button" class="pri sm" onclick="openChart()">نمودار مالی سود و زیان</button></div><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
+  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات</div><button type="button" class="pri sm" onclick="openChart()">نمودار مالی سود و زیان</button></div><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
     (Object.keys(P).map(k => {
       const r = P[k], dgt = un(k)[3];
       const ac = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
       tp += r.p;
-      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا' : esc(un(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${fm(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${fm(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (فروش باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${fm(rv(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
+      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا' : esc(un(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${fm(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${fm(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${fm(rv(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
     }).join('') || '<tr><td colspan="4"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
 
-  return h + `</tbody></table><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${fm(rv(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق (فروش‌ها یا پوشش‌های انجام‌شده) حساب می‌شود.</small></div>`;
+  return h + `</tbody></table><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${fm(rv(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
 }
 
 function repChq() {
@@ -5083,7 +5202,7 @@ function repChq() {
   const cq = cqs.filter(t => stOf(t) === CQ).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
   return '<div class="card"><div class="lbl">دفتر چک‌ها</div><div class="cards">' +
     [['open', 'در جریان'], ['cl', 'وصول‌شده'], ['bn', 'برگشتی']].map(([k, n]) => `<button class="chip${CQ === k ? ' on' : ''}" onclick="CQ='${k}';render()">${n} (${fa(cqs.filter(t => stOf(t) === k).length)})</button>`).join('') + '</div>' +
-    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · شماره ${esc(t.d.ck || '—')} · سررسید ${dd(t.d.cd)}${t.d.pend && !t.d.cl ? ' <small class="w">(هنوز در حساب نیامده)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${fm(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
+    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · شماره ${esc(t.d.ck || '—')} · سررسید ${dd(t.d.cd)}${t.d.pend && !t.d.cl ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${fm(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
     (cq.length ? `<div class="b" style="margin-top:6px"><span>جمع دریافتی</span><b class="num d">${fm(cq.filter(t => t.v < 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div><div class="b"><span>جمع پرداختی</span><b class="num c">${fm(cq.filter(t => t.v > 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div>` : '') +
     '</div>';
 }
@@ -5095,24 +5214,52 @@ function repLog() {
 }
 
 function vRep() {
-  const RSN = [['per', 'گزارش دوره‌ای'], ['search', 'جستجوی معاملات'], ['val', 'نرخ روز'], ['pos', 'پوزیشن و سود'], ['chq', 'دفتر چک‌ها'], ['log', 'تغییرات']];
+  const RSN = [['per', 'دوره‌ای'], ['search', 'جستجو'], ['val', 'نرخ روز'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
   CUR_DOC = null;
-  return `<div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${esc(curShop().name)})</small></h2><button type="button" class="pri sm" onclick="openChart()">نمودار سود و زیان</button></div><div class="cards seg">${RSN.map(([k, n]) => `<button class="chip${RS === k ? ' on' : ''}" onclick="RS='${k}';render()">${n}</button>`).join('')}</div>${({ per: repPer, search: repSearch, val: repVal, pos: repPos, chq: repChq, log: repLog })[RS]()}`;
+  return `<div class="mob-pane">
+    <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${esc(curShop().name)})</small></h2><button type="button" class="pri sm" onclick="openChart()">نمودار سود و زیان</button></div>
+    <div class="cards seg">${RSN.map(([k, n]) => `<button class="chip${RS === k ? ' on' : ''}" onclick="RS='${k}';render()">${n}</button>`).join('')}</div>
+    <div class="mob-scroll">${({ per: repPer, search: repSearch, val: repVal, pos: repPos, chq: repChq, log: repLog })[RS]()}</div>
+  </div>`;
 }
 
 function vBak() {
   let lb = null;
   try { lb = JSON.parse(localStorage.getItem(shopBakKey()) || 'null'); } catch (e) {}
   const tt = S.tx.map(t => t.t), last = tt.length ? Math.max.apply(null, tt) : 0, kb = Math.round(JSON.stringify(S).length * 2 / 1024);
-  return `<div class="top"><h2>پشتیبان‌گیری <small style="font-weight:700">(${esc(curShop().name)})</small></h2></div>
-  <div class="card"><div class="lbl">اطلاعات مغازه فعلی: ${esc(curShop().name)}</div><div class="b"><span>اشخاص</span><b class="num">${fa(S.people.length)}</b></div><div class="b"><span>تراکنش‌ها</span><b class="num">${fa(S.tx.length)}</b></div><div class="b"><span>آخرین تراکنش</span><b class="num">${last ? pd(jdt(last)) : '—'}</b></div><div class="b"><span>آخرین پشتیبان دانلودشده</span><b class="num">${lb ? pd(lb.j) + '<br><small>' + esc(lb.name) + '</small>' : 'هنوز دانلود نشده'}</b></div></div>
-  <div class="card"><div class="lbl">دانلود پشتیبان کامل</div><p class="hint">همه اطلاعات مغازه «${esc(curShop().name)}» (اشخاص، تراکنش‌ها، گزارش تغییرات، نرخ‌ها، تنظیمات و ارزهای افزوده‌شده) در یک فایل ذخیره می‌شود. نام فایل شامل نام مغازه و تاریخ و ساعت شمسی ساخت آن است و کد کنترل (SHA-256) داخل آن ثبت می‌شود.</p><button class="pri wide" onclick="bakDownload()">دانلود فایل پشتیبان</button></div>
-  <div class="card"><div class="lbl">بررسی یک فایل پشتیبان</div><p class="hint">فقط سلامت فایل را می‌سنجد (کد کنترل، تعداد اشخاص و تراکنش‌ها، تاریخ ساخت) و هیچ چیزی را تغییر نمی‌دهد.</p><label class="btn">انتخاب فایل برای بررسی<input type="file" accept=".json" onchange="bakCheck(event)" hidden></label></div>
-  <div class="card"><div class="lbl">بازیابی (جایگزین‌کردن اطلاعات مغازه فعلی)</div><p class="hint">فقط اطلاعات مغازه «${esc(curShop().name)}» را با فایل پشتیبان عوض می‌کند و به مغازه‌های دیگر دست نمی‌زند. پیش از جایگزینی، سلامت فایل بررسی و خلاصه آن نشان داده می‌شود.</p><label class="btn">بازیابی از فایل<input type="file" accept=".json" onchange="im(event)" hidden></label></div>
-  <div class="card"><div class="lbl">ادغام با دستگاه دیگر</div><p class="hint">برای کار روی دو دستگاه: از مغازه متناظر در دستگاه دیگر پشتیبان بگیرید، فایل را به اینجا بیاورید و «ادغام» را بزنید. تراکنش‌های تازه اضافه می‌شوند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان<input type="file" accept=".json" onchange="imm(event)" hidden></label></div>
-  <div class="card"><div class="lbl">خروجی داده‌ها</div><button onclick="xt()">همه تراکنش‌ها (CSV)</button></div>
-  <div class="card"><div class="lbl">محل ذخیره</div><p class="hint">اطلاعات این مغازه جداگانه در مرورگر ذخیره می‌شود (${DB ? 'IndexedDB: ' + esc(shopIdbName()) : 'حافظه ساده مرورگر'}). حجم فعلی: حدود ${fa(kb)} کیلوبایت${DB ? '' : ' از حدود ۵۰۰۰ کیلوبایت (' + fa(Math.round(kb / 50)) + '٪)'}.</p></div>` +
-  (sv().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی در مرورگر</div><p class="hint">این برنامه هنگام ارتقای ساختار داده یا مواجهه با فایل خراب، یک نسخه جدا نگه می‌دارد (${sv().length} مورد). این‌ها حافظه مرورگر را اشغال می‌کنند و در صورت نیاز می‌توانید پاکشان کنید.</p><button class="bad" onclick="dsv()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '');
+
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${BAK_TAB === 'save' ? 'on' : ''}" onclick="BAK_TAB='save';render()">پشتیبان و خروجی</button>
+    <button type="button" class="${BAK_TAB === 'restore' ? 'on' : ''}" onclick="BAK_TAB='restore';render()">بازیابی و ادغام</button>
+    <button type="button" class="${BAK_TAB === 'storage' ? 'on' : ''}" onclick="BAK_TAB='storage';render()">حافظه و ایمنی</button>
+  </div>`;
+
+  let body = '';
+  if (BAK_TAB === 'save') {
+    body = `<div class="mob-scroll">
+      <div class="kpi2">
+        <div class="kpi2-box"><small>اشخاص مغازه</small><b class="num">${fa(S.people.length)} نفر</b></div>
+        <div class="kpi2-box"><small>تراکنش‌ها</small><b class="num">${fa(S.tx.length)} ردیف</b></div>
+        <div class="kpi2-box"><small>آخرین تراکنش</small><b class="num">${last ? pd(jdt(last)) : '—'}</b></div>
+        <div class="kpi2-box"><small>آخرین پشتیبان</small><b class="num">${lb ? pd(lb.j) : 'دانلود نشده'}</b></div>
+      </div>
+      <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه</div><p class="hint">همه اطلاعات مغازه «${esc(curShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="bakDownload()">دانلود فایل پشتیبان (JSON)</button></div>
+      <div class="card"><div class="lbl">خروجی جدول تراکنش‌ها</div><button class="wide" onclick="xt()">خروجی اکسل / همه تراکنش‌ها (CSV)</button></div>
+    </div>`;
+  } else if (BAK_TAB === 'restore') {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی<input type="file" accept=".json" onchange="bakCheck(event)" hidden></label></div>
+      <div class="card"><div class="lbl">بازیابی (جایگزینی مغازه فعلی)</div><p class="hint">فقط اطلاعات «${esc(curShop().name)}» را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان<input type="file" accept=".json" onchange="im(event)" hidden></label></div>
+      <div class="card"><div class="lbl">ادغام با دستگاه دیگر</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان<input type="file" accept=".json" onchange="imm(event)" hidden></label></div>
+    </div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${esc(curShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${DB ? 'IndexedDB: ' + esc(shopIdbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${fa(kb)} کیلوبایت${DB ? '' : ' (' + fa(Math.round(kb / 50)) + '٪)'}</b></div></div>
+      ${sv().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${fa(sv().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="dsv()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
+    </div>`;
+  }
+
+  return `<div class="mob-pane"><div class="top"><h2>پشتیبان‌گیری <small style="font-weight:700">(${esc(curShop().name)})</small></h2></div>${tabs}${body}</div>`;
 }
 
 let SET_EDIT = { dv: false, cw: false };
@@ -5126,6 +5273,7 @@ function setDp(n) {
 }
 
 function unlockSet(k) {
+  SET_TAB = 'rates';
   SET_EDIT[k] = true;
   render();
 }
@@ -5237,86 +5385,99 @@ function vSet() {
   const isCwStd = CW_GROUPS.every(g => g.keys.every(k => Math.abs((S.cw[k] || 0) - g.std) < 1e-9));
   const lockAttr = on => on ? 'inputmode="decimal"' : 'disabled readonly';
 
-  return `<div class="top"><h2>تنظیمات</h2></div>
-  <div class="card">
-    <div class="lbl">۱. مغازه‌های دفتر حساب (کاملاً جداگانه و مستقل)</div>
-    <p class="hint">می‌توانید چند مغازه داشته باشید و نام هرکدام را وارد کنید. اشخاص، معاملات، چک‌ها، نرخ روز و محاسبات سود و زیان هر مغازه کاملاً جداست و هیچ تداخلی با هم ندارند.</p>
-    <div class="row" style="flex-wrap:nowrap;margin-top:8px">
-      <input id="shop_rn_in" value="${esc(curShop().name)}" placeholder="نام مغازه فعلی">
-      <button type="button" class="pri" style="white-space:nowrap" onclick="renameShop(CUR_SHOP_ID,$('shop_rn_in').value)">ذخیره نام</button>
-    </div>
-    <div style="margin-top:8px">${SHOPS.shops.map(s => {
-      const act = s.id === CUR_SHOP_ID;
-      return `<div class="shop-card${act ? ' act' : ''}"><span><b>${esc(s.name)}</b>${act ? ' <small class="d">(مغازه فعال)</small>' : ''}</span><span class="row" style="margin:0">${act ? '' : `<button type="button" class="pri sm" onclick="switchShop('${esc(s.id)}')">انتخاب</button>`}${SHOPS.shops.length > 1 ? `<button type="button" class="sm bad" onclick="deleteShop('${esc(s.id)}')">حذف</button>` : ''}</span></div>`;
-    }).join('')}</div>
-    <div class="row" style="flex-wrap:nowrap;margin-top:6px">
-      <input id="shop_add_in" placeholder="نام مغازه جدید (مثلاً شعبه ۲)">
-      <button type="button" class="pri" style="white-space:nowrap" onclick="createShop($('shop_add_in').value)">+ افزودن مغازه</button>
-    </div>
-  </div>
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${SET_TAB === 'general' ? 'on' : ''}" onclick="SET_TAB='general';render()">ظاهر و نمایش</button>
+    <button type="button" class="${SET_TAB === 'shops' ? 'on' : ''}" onclick="SET_TAB='shops';render()">مغازه‌ها (${fa(SHOPS.shops.length)})</button>
+    <button type="button" class="${SET_TAB === 'rates' ? 'on' : ''}" onclick="SET_TAB='rates';render()">مظنه و سکه</button>
+    <button type="button" class="${SET_TAB === 'tools' ? 'on' : ''}" onclick="SET_TAB='tools';render()">کاربر و ابزار</button>
+  </div>`;
 
-  <div class="card">
-    <div class="lbl">۲. ظاهر، واحد پول و نمایش اعشار</div>
-    <div style="margin-bottom:10px">
-      <small style="display:block;margin-bottom:4px;font-weight:700">ظاهر برنامه</small>
-      <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${T0 === k ? ' on' : ''}" onclick="setTheme('${k}')">${n}</button>`).join('')}</div>
-    </div>
-    <div style="margin-bottom:10px">
-      <small style="display:block;margin-bottom:4px;font-weight:700">واحد پول</small>
-      <div class="cards two">${[['irt', 'تومان'], ['irr', 'ریال']].map(([k, n]) => `<button type="button" class="opt${S.cur === k ? ' on' : ''}" onclick="setCur('${k}')">${n}</button>`).join('')}</div>
-      <p class="hint">همه مبلغ‌ها همیشه به ریال ذخیره می‌شوند و تغییر واحد پول هیچ محاسبه‌ای را تغییر نمی‌دهد.</p>
-    </div>
-    <div>
-      <small style="display:block;margin-bottom:4px;font-weight:700">رند کردن و تعداد ارقام اعشار در نمایش</small>
-      <div class="cards two">
-        <button type="button" class="opt${curDp === 2 ? ' on' : ''}" onclick="setDp(2)">۲ رقم اعشار<br><small style="color:inherit;opacity:.85">مثلاً ۱٫۲۵ گرم</small></button>
-        <button type="button" class="opt${curDp === 3 ? ' on' : ''}" onclick="setDp(3)">۳ رقم اعشار (دقیق)<br><small style="color:inherit;opacity:.85">مثلاً ۱٫۲۵۴ گرم</small></button>
+  let body = '';
+  if (SET_TAB === 'general') {
+    body = `<div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">ظاهر برنامه</div>
+        <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${T0 === k ? ' on' : ''}" onclick="setTheme('${k}')">${n}</button>`).join('')}</div>
       </div>
-      <p class="hint">تغییر بین ۲ و ۳ رقم اعشار <b>فقط ظاهر نمایش و گزارش‌ها</b> را تغییر می‌دهد؛ تمامی وزن‌ها با دقت هزارم (میلی‌گرم) در حافظه می‌مانند و جابه‌جایی مکرر بین این دو حالت هیچ تغییری در محاسبات قبلی یا بعدی ایجاد نمی‌کند.</p>
-    </div>
-  </div>
+      <div class="card">
+        <div class="lbl">واحد پول</div>
+        <div class="cards two">${[['irt', 'تومان'], ['irr', 'ریال']].map(([k, n]) => `<button type="button" class="opt${S.cur === k ? ' on' : ''}" onclick="setCur('${k}')">${n}</button>`).join('')}</div>
+        <p class="hint">همه مبلغ‌ها به ریال ذخیره می‌شوند و تغییر واحد پول محاسبات را تغییر نمی‌دهد.</p>
+      </div>
+      <div class="card">
+        <div class="lbl">رند کردن و تعداد ارقام اعشار</div>
+        <div class="cards two">
+          <button type="button" class="opt${curDp === 2 ? ' on' : ''}" onclick="setDp(2)">۲ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵)</small></button>
+          <button type="button" class="opt${curDp === 3 ? ' on' : ''}" onclick="setDp(3)">۳ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵۴)</small></button>
+        </div>
+        <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
+      </div>
+    </div>`;
+  } else if (SET_TAB === 'shops') {
+    body = `<div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">مغازه‌های دفتر حساب (کاملاً جداگانه)</div>
+        <p class="hint">اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل است.</p>
+        <div class="row" style="flex-wrap:nowrap;margin-top:6px">
+          <input id="shop_rn_in" value="${esc(curShop().name)}" placeholder="نام مغازه فعلی">
+          <button type="button" class="pri" style="white-space:nowrap" onclick="renameShop(CUR_SHOP_ID,$('shop_rn_in').value)">ذخیره نام</button>
+        </div>
+        <div style="margin-top:6px">${SHOPS.shops.map(s => {
+          const act = s.id === CUR_SHOP_ID;
+          return `<div class="shop-card${act ? ' act' : ''}"><span><b>${esc(s.name)}</b>${act ? ' <small class="d">(فعال)</small>' : ''}</span><span class="row" style="margin:0">${act ? '' : `<button type="button" class="pri sm" onclick="switchShop('${esc(s.id)}')">انتخاب</button>`}${SHOPS.shops.length > 1 ? `<button type="button" class="sm bad" onclick="deleteShop('${esc(s.id)}')">حذف</button>` : ''}</span></div>`;
+        }).join('')}</div>
+        <div class="row" style="flex-wrap:nowrap;margin-top:6px">
+          <input id="shop_add_in" placeholder="نام مغازه جدید…">
+          <button type="button" class="pri" style="white-space:nowrap" onclick="createShop($('shop_add_in').value)">+ افزودن</button>
+        </div>
+      </div>
+    </div>`;
+  } else if (SET_TAB === 'rates') {
+    body = `<div class="mob-scroll">
+      <div class="card" style="${SET_EDIT.dv ? 'border-color:var(--w)' : ''}">
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">ضریب مظنه (فرمول ۷۵۰)</div>
+          <small class="${isDvStd ? 'd' : 'w'}">${isDvStd ? 'استاندارد (۴٫۳۳۱۸)' : 'دستی: ' + curDv.toLocaleString('fa-IR', { maximumFractionDigits: 4 })}</small>
+        </div>
+        ${fi('dvf', 'مظنه ÷ ضریب = هر گرم ۷۵۰', `value="${curDv}" ${lockAttr(SET_EDIT.dv)}`)}
+        <div class="row" style="margin-top:6px">
+          ${SET_EDIT.dv
+            ? `<button type="button" class="pri sm" onclick="confirmSaveDv()">تأیید و ذخیره</button>
+               <button type="button" class="sm" onclick="resetDvStd()">استاندارد (۴٫۳۳۱۸)</button>
+               <button type="button" class="bad sm" onclick="cancelSet('dv')">انصراف</button>`
+            : `<button type="button" class="pri sm" onclick="unlockSet('dv')">تغییر و تأیید ضریب مظنه</button>` +
+              (!isDvStd ? `<button type="button" class="sm" onclick="resetDvStd()">استاندارد</button>` : '')}
+        </div>
+      </div>
 
-  <div class="card" style="${SET_EDIT.dv ? 'border-color:var(--w)' : ''}">
-    <div class="top" style="margin-bottom:4px">
-      <div class="lbl" style="margin:0">۳. ضریب مظنه (فرمول طلای ۷۵۰)</div>
-      <small class="${isDvStd ? 'd' : 'w'}">${isDvStd ? 'استاندارد فعال (۴٫۳۳۱۸)' : 'تغییریافته: ' + curDv.toLocaleString('fa-IR', { maximumFractionDigits: 4 })}</small>
-    </div>
-    <p class="hint">ضریب استاندارد بازار: <b>۴٫۳۳۱۸</b> (یک مثقال ۴٫۶۰۸۳ گرم × عیار ۷۰۵ ÷ ۷۵۰). برای جلوگیری از تغییر تصادفی، فیلد قفل است.</p>
-    ${fi('dvf', 'ارزش هر گرم ۷۵۰ = مظنه ÷ ضریب', `value="${curDv}" ${lockAttr(SET_EDIT.dv)}`)}
-    <div class="row" style="margin-top:8px">
-      ${SET_EDIT.dv
-        ? `<button type="button" class="pri" onclick="confirmSaveDv()">تأیید و ذخیره تغییر</button>
-           <button type="button" onclick="resetDvStd()">بازگردانی به استاندارد (۴٫۳۳۱۸)</button>
-           <button type="button" class="bad" onclick="cancelSet('dv')">انصراف</button>`
-        : `<button type="button" class="pri" onclick="unlockSet('dv')">تغییر و تأیید ضریب مظنه</button>` +
-          (!isDvStd ? `<button type="button" onclick="resetDvStd()">بازگردانی به استاندارد</button>` : '')}
-    </div>
-  </div>
+      <div class="card" style="${SET_EDIT.cw ? 'border-color:var(--w)' : ''}">
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">وزن سکه‌ها (گرم)</div>
+          <small class="${isCwStd ? 'd' : 'w'}">${isCwStd ? 'استاندارد (۸٫۱۳۳ / ۴٫۰۶۶ / ۲٫۰۳۳ / ۱٫۰۱)' : 'دستی'}</small>
+        </div>
+        <div class="duo">${CW_GROUPS.map(g => fi('cw_g' + g.id, esc(g.label.replace(' (بانکی و غیربانکی)', '')), `value="${S.cw[g.keys[0]] || g.std}" ${lockAttr(SET_EDIT.cw)}`)).join('')}</div>
+        <div class="row" style="margin-top:6px">
+          ${SET_EDIT.cw
+            ? `<button type="button" class="pri sm" onclick="confirmSaveCw()">تأیید و ذخیره</button>
+               <button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>
+               <button type="button" class="bad sm" onclick="cancelSet('cw')">انصراف</button>`
+            : `<button type="button" class="pri sm" onclick="unlockSet('cw')">تغییر و تأیید وزن سکه‌ها</button>` +
+              (!isCwStd ? `<button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>` : '')}
+        </div>
+      </div>
+    </div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">کاربر و ابزارهای سیستم</div>
+        ${fi('usr', 'نام کاربر فعلی (در گزارش تغییرات)', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save()"`, '')}
+        <div class="duo" style="margin-top:8px"><button type="button" class="pri" onclick="ac()">افزودن ارز جدید</button><button type="button" onclick="stt()">آزمون خودکار محاسبات</button></div>
+      </div>` +
+      (S.people.some(p => p.arch) ? `<div class="card"><div class="lbl">اشخاص بایگانی‌شده</div>${S.people.filter(p => p.arch).map(p => `<div class="r"><span>${esc(p.name)}</span><button type="button" class="sm" onclick="unarch(${p.id})">بازگردانی</button></div>`).join('')}</div>` : '') +
+    `</div>`;
+  }
 
-  <div class="card" style="${SET_EDIT.cw ? 'border-color:var(--w)' : ''}">
-    <div class="top" style="margin-bottom:4px">
-      <div class="lbl" style="margin:0">۴. وزن استاندارد سکه‌ها (گرم)</div>
-      <small class="${isCwStd ? 'd' : 'w'}">${isCwStd ? 'استاندارد فعال' : 'دارای تغییر دستی'}</small>
-    </div>
-    <p class="hint">وزن استاندارد پیش‌فرض: <b>تمام ۸٫۱۳۳ · نیم ۴٫۰۶۶ · ربع ۲٫۰۳۳ · سکه گرمی بانکی ۱٫۰۱ گرم</b> (تمام، نیم و ربع بانکی و غیربانکی وزن یکسان دارند). برای جلوگیری از تغییر اشتباهی، فیلدها قفل هستند.</p>
-    <div class="duo">${CW_GROUPS.map(g => fi('cw_g' + g.id, esc(g.label), `value="${S.cw[g.keys[0]] || g.std}" ${lockAttr(SET_EDIT.cw)}`)).join('')}</div>
-    <p class="hint">وزن ثبت‌شده در هر تراکنش قبلی ثابت می‌ماند، اما «حساب وزنی» مانده‌های فعلی با وزن فعال محاسبه می‌شود.</p>
-    <div class="row" style="margin-top:8px">
-      ${SET_EDIT.cw
-        ? `<button type="button" class="pri" onclick="confirmSaveCw()">تأیید و ذخیره وزن‌ها</button>
-           <button type="button" onclick="resetCwStd()">بازگردانی به استاندارد</button>
-           <button type="button" class="bad" onclick="cancelSet('cw')">انصراف</button>`
-        : `<button type="button" class="pri" onclick="unlockSet('cw')">تغییر و تأیید وزن سکه‌ها</button>` +
-          (!isCwStd ? `<button type="button" onclick="resetCwStd()">بازگردانی به استاندارد</button>` : '')}
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="lbl">۵. کاربر و ابزارهای سیستم</div>
-    ${fi('usr', 'نام کاربر فعلی (در گزارش تغییرات ثبت می‌شود)', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save()"`, '')}
-    <div class="row" style="margin-top:8px"><button type="button" class="pri" onclick="ac()">افزودن ارز جدید</button><button type="button" onclick="stt()">آزمون خودکار محاسبات</button></div>
-  </div>` +
-  (S.people.some(p => p.arch) ? `<div class="card"><div class="lbl">۶. بایگانی‌شده‌ها</div>${S.people.filter(p => p.arch).map(p => `<div class="r"><span>${esc(p.name)}</span><button type="button" class="sm" onclick="unarch(${p.id})">بازگردانی</button></div>`).join('')}</div>` : '');
+  return `<div class="mob-pane"><div class="top"><h2>تنظیمات</h2></div>${tabs}${body}</div>`;
 }
 
 function sv() {
