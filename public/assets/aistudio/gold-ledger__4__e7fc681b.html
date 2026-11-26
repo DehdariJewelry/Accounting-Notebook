@@ -105,6 +105,8 @@ header {
   z-index: 5;
 }
 .hbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-ico { width: 28px; height: 28px; flex-shrink: 0; border-radius: 7px; display: block; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
 .shop-btn {
   display: inline-flex;
@@ -422,7 +424,31 @@ small, .wd { color: var(--mut); }
 <body>
 <header>
   <div class="hbar">
-    <b>دفتر حساب</b>
+    <div class="brand">
+      <svg class="brand-ico" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="glBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#2b3340"/>
+            <stop offset="100%" stop-color="#191f28"/>
+          </linearGradient>
+          <linearGradient id="glAu" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#fbe187"/>
+            <stop offset="55%" stop-color="#e2b44b"/>
+            <stop offset="100%" stop-color="#b9821f"/>
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="15" fill="url(#glBg)"/>
+        <rect x="2" y="2" width="60" height="60" rx="13" stroke="url(#glAu)" stroke-opacity=".35" stroke-width="1.6"/>
+        <path d="M16 20h32" stroke="url(#glAu)" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="32" cy="17.5" r="3" fill="url(#glAu)"/>
+        <path d="M19 20l-4.5 11h9L19 20Z" stroke="url(#glAu)" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M13 31c0 2.6 2.7 4.2 6 4.2s6-1.6 6-4.2H13Z" fill="url(#glAu)"/>
+        <rect x="27" y="25" width="21" height="24" rx="3.5" stroke="url(#glAu)" stroke-width="2.4"/>
+        <path d="M32 43v-6M37.5 43V32M43 43v-9" stroke="url(#glAu)" stroke-width="2.6" stroke-linecap="round"/>
+        <polygon points="15,41 23,41 25,48 13,48" fill="url(#glAu)"/>
+      </svg>
+      <b>دفتر حساب</b>
+    </div>
     <button type="button" id="shop-btn" class="shop-btn" onclick="openShopModal()" title="تغییر یا مدیریت مغازه">
       <span id="shop-label">مغازه اصلی</span>
       <span class="shop-caret">▾</span>
