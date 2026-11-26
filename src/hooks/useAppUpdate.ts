@@ -25,7 +25,7 @@ export type CheckForUpdatesOptions =
       force?: boolean;
     };
 
-const AUTO_CHECK_COOLDOWN_MS = 30_000;
+const AUTO_CHECK_COOLDOWN_MS = 10_000;
 const PERIODIC_CHECK_MS = 15 * 60 * 1000;
 
 function parseSemver(version: string | null | undefined): [number, number, number] | null {
@@ -211,7 +211,7 @@ export function useAppUpdate() {
             resolve();
             return;
           }
-          const timer = window.setTimeout(resolve, 2500);
+          const timer = window.setTimeout(resolve, 4000);
           const onStateChange = () => {
             if (sw.state === 'installed' || sw.state === 'redundant') {
               window.clearTimeout(timer);
@@ -293,6 +293,10 @@ export function useAppUpdate() {
       void checkForUpdates(false);
     };
 
+    const onPageShow = () => {
+      void checkForUpdates(false);
+    };
+
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void checkForUpdates(false);
@@ -302,6 +306,7 @@ export function useAppUpdate() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('online', onOnlineOrFocus);
     window.addEventListener('focus', onOnlineOrFocus);
+    window.addEventListener('pageshow', onPageShow);
 
     return () => {
       window.clearTimeout(initialTimer);
@@ -309,6 +314,7 @@ export function useAppUpdate() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onOnlineOrFocus);
       window.removeEventListener('focus', onOnlineOrFocus);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, [checkForUpdates]);
 

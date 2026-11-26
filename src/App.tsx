@@ -16,7 +16,7 @@ interface LedgerMessage {
   payload?: ChartSyncPayload;
 }
 
-const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html`;
+const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(__APP_VERSION__)}`;
 
 export default function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);

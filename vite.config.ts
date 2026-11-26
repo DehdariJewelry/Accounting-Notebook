@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -10,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '1.22.3').replace(/^v/i, '');
+  const rawVer = (pkg.version || '1.22.4').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -27,15 +28,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: [
-          'favicon.ico',
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'splash-screen.png',
-        ],
+        includeAssets: [],
         manifest: {
           id: base,
           name: 'دفتر حساب طلافروشی',
@@ -74,7 +67,33 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/assets\/aistudio\/.*\.html$/],
+          ignoreURLParametersMatching: [/^v$/, /^__WB_REVISION__$/],
           cleanupOutdatedCaches: true,
+          manifestTransforms: [
+            (manifestEntries) => {
+              const manifest = manifestEntries.map((entry) => {
+                if (entry.url.includes('assets/aistudio/') && entry.url.endsWith('.html')) {
+                  const cleanRel = entry.url.replace(/^\//, '');
+                  const distFile = path.resolve(import.meta.dirname, 'dist', cleanRel);
+                  const pubFile = path.resolve(import.meta.dirname, 'public', cleanRel);
+                  const targetFile = fs.existsSync(distFile) ? distFile : pubFile;
+                  if (fs.existsSync(targetFile)) {
+                    const hash = crypto
+                      .createHash('md5')
+                      .update(fs.readFileSync(targetFile))
+                      .digest('hex')
+                      .slice(0, 16);
+                    return {
+                      ...entry,
+                      revision: `${rawVer}-${hash}`,
+                    };
+                  }
+                }
+                return entry;
+              });
+              return {manifest, warnings: []};
+            },
+          ],
           runtimeCaching: [
             {
               urlPattern: ({url}) => url.pathname.endsWith('/version.json'),
