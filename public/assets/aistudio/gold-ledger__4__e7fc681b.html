@@ -83,9 +83,11 @@
 
 /* ---- چیدمان کلی و سربرگ ---- */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; max-width: 100%; overflow-x: clip; }
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--fg);
   font: 16px/1.75 "VazirEmb", Vazirmatn, Tahoma, "Segoe UI", sans-serif;
@@ -93,6 +95,9 @@ body {
 header {
   position: sticky;
   top: 0;
+  flex: none;
+  width: 100%;
+  max-width: 100%;
   background: var(--hbg);
   color: var(--hfg);
   border-bottom: 1px solid var(--bd);
@@ -104,7 +109,7 @@ header {
   justify-content: space-between;
   z-index: 5;
 }
-.hbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hbar { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .brand-ico { width: 28px; height: 28px; flex-shrink: 0; border-radius: 7px; display: block; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
@@ -121,17 +126,18 @@ header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
   font-size: 13px;
   font-weight: 700;
   max-width: 210px;
+  min-width: 0;
 }
 .shop-btn:hover { background: rgba(255,255,255,.2); filter: none; }
 .shop-btn #shop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shop-caret { font-size: 11px; opacity: .85; flex: none; }
-.srch-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; }
-.srch-kpi { background: var(--hd); border-radius: 10px; padding: 8px 10px; }
+.srch-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; max-width: 100%; min-width: 0; }
+.srch-kpi { background: var(--hd); border-radius: 10px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .srch-kpi small { display: block; font-size: 12px; color: var(--mut); }
 .srch-kpi b { font-size: 15px; }
-.shop-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--bd); border-radius: 10px; margin-bottom: 8px; background: var(--bg); flex-wrap: wrap; }
+.shop-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--bd); border-radius: 10px; margin-bottom: 8px; background: var(--bg); flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
 .shop-card.act { border-color: var(--ac); background: var(--hd); }
-#tabs { display: flex; gap: 6px; }
+#tabs { display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; }
 button,
 label.btn,
 .shop-btn,
@@ -169,11 +175,12 @@ a {
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #tabs button:active svg { transform: scale(0.88); }
-main { max-width: 880px; margin: 0 auto; padding: 14px; }
-h2 { margin: 6px 0 10px; font-size: 22px; }
-h3 { margin: 2px 0 10px; font-size: 17px; }
-.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; justify-content: space-between; }
-.top h2 { margin: 0; flex: 1; }
+main { width: 100%; max-width: 920px; margin: 0 auto; padding: 14px; min-width: 0; }
+h2 { margin: 6px 0 10px; font-size: 22px; overflow-wrap: anywhere; }
+h3 { margin: 2px 0 10px; font-size: 17px; overflow-wrap: anywhere; }
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; justify-content: space-between; min-width: 0; max-width: 100%; }
+.top > * { min-width: 0; }
+.top h2 { margin: 0; flex: 1 1 auto; }
 
 /* ---- کارت‌ها، ردیف‌ها و فرم‌ها ---- */
 .card {
@@ -182,21 +189,32 @@ h3 { margin: 2px 0 10px; font-size: 17px; }
   border-radius: 12px;
   padding: 14px;
   margin-bottom: 12px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .lbl { font-weight: 700; font-size: 14px; color: var(--mut); margin-bottom: 6px; }
-.hint { color: var(--mut); font-size: 13px; margin: 4px 2px; line-height: 1.65; }
-.row { display: flex; gap: 8px; margin: 6px 0; flex-wrap: wrap; align-items: center; }
-.row3, .row4 { display: grid; gap: 8px; }
-.row3 { grid-template-columns: repeat(3, 1fr); }
-.row4 { grid-template-columns: repeat(4, 1fr); }
-.row3 button, .row4 button { padding: 8px 4px; font-size: 15px; line-height: 1.35; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0; }
-.duo .f { min-width: 0; }
-.f { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 150px; margin: 4px 0; }
+.hint { color: var(--mut); font-size: 13px; margin: 4px 2px; line-height: 1.65; overflow-wrap: anywhere; }
+.row { display: flex; gap: 8px; margin: 6px 0; flex-wrap: wrap; align-items: center; max-width: 100%; min-width: 0; }
+.row > * { min-width: 0; }
+.row > input, .row > select, .row > textarea { flex: 1 1 90px; min-width: 0; }
+.row[style*="flex-wrap:nowrap"] > input,
+.row[style*="flex-wrap: nowrap"] > input { flex: 1 1 0%; min-width: 0; }
+.row[style*="flex-wrap:nowrap"] > button,
+.row[style*="flex-wrap: nowrap"] > button { flex: none; }
+.row3, .row4 { display: grid; gap: 8px; max-width: 100%; min-width: 0; }
+.row3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.row4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.row3 button, .row4 button { padding: 8px 4px; font-size: 15px; line-height: 1.35; min-width: 0; }
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0; max-width: 100%; min-width: 0; }
+.duo > *, .row3 > *, .row4 > *, .hc > *, .gc-row > *, .kpi2 > *, .srch-sum > * { min-width: 0; }
+.f { display: flex; flex-direction: column; gap: 3px; flex: 1 1 140px; min-width: 0; max-width: 100%; margin: 4px 0; }
 .f > label { font-weight: 700; font-size: 14px; }
 
 input, textarea, select {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 10px;
   border: 2px solid var(--bd);
   border-radius: 8px;
@@ -267,21 +285,23 @@ label.btn {
 }
 label.btn:active { transform: scale(0.968); filter: brightness(.92); }
 
-.cards { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
-.cards.two > * { flex: 1; }
-.cards.g3 { display: grid; grid-template-columns: repeat(3, 1fr); }
-.cards.g4 { display: grid; grid-template-columns: repeat(4, 1fr); }
+.cards { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; max-width: 100%; min-width: 0; }
+.cards.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cards.two > * { min-width: 0; }
+.cards.g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cards.g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cards.g3 > *, .cards.g4 > * { min-width: 0; }
 .cards.g4 button { padding: 8px 2px; font-size: 14px; line-height: 1.35; }
 .cards.seg { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
 .cards.seg::-webkit-scrollbar { display: none; }
 .cards.seg .chip { white-space: nowrap; flex: none; }
-.opt, .chip { background: var(--card); color: var(--fg); border-color: var(--bd); }
-.opt { flex: 1; min-width: 0; padding: 8px 4px; min-height: 44px; font-size: 15px; line-height: 1.3; }
-.chip { flex: 0 1 auto; padding: 6px 14px; min-height: 40px; }
+.opt, .chip { background: var(--card); color: var(--fg); border-color: var(--bd); max-width: 100%; }
+.opt { flex: 1 1 0%; min-width: 0; padding: 8px 4px; min-height: 44px; font-size: 15px; line-height: 1.3; }
+.chip { flex: 0 1 auto; padding: 6px 14px; min-height: 40px; min-width: 0; overflow-wrap: anywhere; }
 .opt.on, .chip.on { background: var(--ac); border-color: var(--ac); color: var(--acf); }
 
 /* ---- صفحه خانه ---- */
-.hc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.hc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; max-width: 100%; min-width: 0; }
 .big { padding: 24px 10px; border-radius: 14px; display: flex; flex-direction: column; gap: 4px; font-size: 24px; border-width: 3px; }
 .big:not(:disabled):active { transform: scale(0.962); box-shadow: inset 0 2px 8px rgba(0,0,0,.14); }
 .big small { font-size: 13px; font-weight: 400; line-height: 1.4; }
@@ -322,9 +342,10 @@ details.wdt { margin-top: 6px; border-top: 1px dashed var(--bd); padding-top: 6p
 details.wdt > summary { cursor: pointer; color: var(--ac); font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; border-radius: 6px; transition: transform 0.14s ease, opacity 0.14s ease; }
 details.wdt > summary::-webkit-details-marker { display: none; }
 
-.b { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.b { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; flex-wrap: wrap; min-width: 0; }
+.b > *, .r > * { min-width: 0; overflow-wrap: anywhere; }
 .b b { font-size: 17px; }
-.tx { background: var(--card); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.tx { background: var(--card); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin-bottom: 8px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .tx .r1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tx .r1 small { margin-inline-start: auto; }
 .kd { background: transparent; border: 1px solid var(--mut); color: var(--mut); border-radius: 6px; padding: 0 8px; font-size: 13px; font-weight: 700; }
@@ -337,16 +358,17 @@ details.wdt > summary::-webkit-details-marker { display: none; }
 .tx.v { opacity: .55; }
 .tx.v .r1 b { text-decoration: line-through; }
 
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 14px; }
 th { background: var(--hd); text-align: start; }
-th, td { padding: 8px 6px; border-bottom: 1px solid var(--bd); vertical-align: top; text-align: start; }
+th, td { padding: 8px 6px; border-bottom: 1px solid var(--bd); vertical-align: top; text-align: start; overflow-wrap: anywhere; word-break: break-word; }
 .d { color: var(--d); }
 .c { color: var(--c); }
 small, .wd { color: var(--mut); }
 .wd { font-size: 13px; }
-.eq { color: var(--ac); font-weight: 700; font-size: 14px; }
+.eq { color: var(--ac); font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
 .eq:empty { display: none; }
-.r { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--bd); flex-wrap: wrap; }
+.r { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--bd); flex-wrap: wrap; min-width: 0; }
 .r.tot { font-weight: 700; border-bottom: 0; }
 .num { font-variant-numeric: tabular-nums; }
 .w { color: var(--w); }
@@ -355,18 +377,18 @@ small, .wd { color: var(--mut); }
 .aft { background: var(--hd); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
 .aft .lbl { margin-bottom: 2px; font-size: 13px; }
 .aft > div { line-height: 1.6; }
-.gc-box, .cv-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin: 8px 0; }
-.gc-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: end; padding: 6px 0; border-bottom: 1px dashed var(--bd); }
+.gc-box, .cv-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin: 8px 0; max-width: 100%; min-width: 0; }
+.gc-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: end; padding: 6px 0; border-bottom: 1px dashed var(--bd); min-width: 0; }
 .gc-row:last-child { border-bottom: 0; }
-@media (max-width: 520px) { .gc-row { grid-template-columns: 1fr 1fr; } .gc-row > b { grid-column: 1 / -1; } }
+@media (max-width: 520px) { .gc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .gc-row > b { grid-column: 1 / -1; } }
 .dh { margin: 16px 2px 8px; color: var(--ac); }
-.subbar { position: sticky; bottom: 0; z-index: 4; background: linear-gradient(rgba(0,0,0,0), var(--bg) 28%); padding: 12px 0 6px; }
+.subbar { position: sticky; bottom: 0; z-index: 4; flex: none; background: linear-gradient(rgba(0,0,0,0), var(--bg) 28%); padding: 10px 0 4px; max-width: 100%; }
 
 /* ---- پنجره‌های داخلی و تقویم ---- */
 .mo { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
 .md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
 .md p { margin: 0 0 10px; }
-.cg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin: 8px 0; }
+.cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
 .cg b { text-align: center; color: var(--mut); font-size: 14px; }
 .cg i { display: block; }
 .cd { padding: 6px 0; min-height: 42px; }
@@ -374,28 +396,32 @@ small, .wd { color: var(--mut); }
 .cd.fr { border-color: var(--c); color: var(--c); }
 .cd.td { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ac); }
 .cd.on { background: var(--ac); border-color: var(--ac); color: var(--acf); }
-.cg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
-#bn { display: none; background: var(--c); color: var(--badf); padding: 10px 14px; font-weight: 700; }
+.cg3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+#bn { display: none; flex: none; background: var(--c); color: var(--badf); padding: 10px 14px; font-weight: 700; }
 #bn button { margin-inline-start: 10px; background: var(--card); }
 
-/* ---- بهینه‌سازی نسخه موبایل و چیدمان بدون اسکرول ---- */
-.subtabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-bottom: 8px; }
-.subtabs button { min-height: 38px; padding: 6px 6px; font-size: 13px; border-color: var(--bd); background: var(--card); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ---- بهینه‌سازی چیدمان بدون اسکرول و جلوگیری از سرریز ---- */
+.subtabs { display: flex; gap: 6px; margin-bottom: 8px; flex: none; max-width: 100%; min-width: 0; }
+.subtabs button { flex: 1 0 auto; min-height: 38px; padding: 6px 8px; font-size: 13px; border-color: var(--bd); background: var(--card); color: var(--fg); white-space: nowrap; }
 .subtabs button.on { background: var(--ac); border-color: var(--ac); color: var(--acf); }
-.exbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.exbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex: none; max-width: 100%; min-width: 0; }
+.exbar > * { min-width: 0; }
 .exbar .lbl { margin: 0; }
-.ex-row { display: grid; grid-template-columns: repeat(5, minmax(46px, 1fr)); gap: 6px; flex: 1; min-width: 240px; }
-.ex-row button { min-height: 36px; padding: 4px 6px; font-size: 13px; }
-.kpi2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-.kpi2-box { background: var(--hd); border-radius: 9px; padding: 8px 10px; }
+.ex-row { display: grid; grid-template-columns: repeat(5, minmax(46px, 1fr)); gap: 6px; flex: 1 1 240px; min-width: 0; max-width: 100%; }
+.ex-row button { min-height: 36px; padding: 4px 6px; font-size: 13px; min-width: 0; }
+.kpi2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; max-width: 100%; min-width: 0; }
+.kpi2-box { background: var(--hd); border-radius: 9px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .kpi2-box small { display: block; font-size: 11.5px; color: var(--mut); }
 .kpi2-box b { font-size: 14px; }
 .pl-scroll { max-height: 128px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px 0; }
+.mob-pane { display: flex; flex-direction: column; flex: 1; height: 100%; min-height: 0; min-width: 0; max-width: 100%; }
+.mob-pane > .mob-scroll { flex: 1; min-height: 0; min-width: 0; max-width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.mob-pane > .card.mob-scroll { margin-bottom: 2px; }
 
-@media (max-width: 700px) and (min-height: 501px) {
+@media (min-height: 501px) {
   html, body { height: 100dvh; overflow: hidden; }
   body { display: flex; flex-direction: column; }
-  main { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior-y: contain; }
+  main { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 }
 
 @media (max-width: 700px) {
@@ -436,8 +462,6 @@ small, .wd { color: var(--mut); }
   #tabs button.on { background: transparent; color: var(--ac); box-shadow: inset 0 3px 0 var(--ac); }
   #tabs svg { width: 19px; height: 19px; }
   main { padding: 8px 10px calc(var(--nav) + 8px + env(safe-area-inset-bottom)); }
-  .mob-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .mob-pane > .mob-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
   h2 { font-size: 16.5px; margin: 0; }
   h3 { font-size: 14px; margin-bottom: 4px; }
   .top { gap: 6px; margin-bottom: 6px; }
@@ -467,10 +491,11 @@ small, .wd { color: var(--mut); }
   .subbar { position: static; background: none; padding: 6px 0 2px; }
   .exbar { gap: 6px; padding: 7px 9px !important; }
   .exbar .lbl { font-size: 11.5px; }
-  .ex-row { width: 100%; min-width: 0; gap: 4px; }
+  .ex-row { width: 100%; min-width: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .ex-row button { min-height: 32px; font-size: 12px; padding: 4px 2px; }
-  .subtabs { gap: 5px; margin-bottom: 6px; }
-  .subtabs button { min-height: 34px; font-size: 12px; padding: 4px 3px; }
+  .subtabs { gap: 4px; margin-bottom: 6px; overflow-x: auto; scrollbar-width: none; }
+  .subtabs::-webkit-scrollbar { display: none; }
+  .subtabs button { min-height: 34px; font-size: 11.5px; padding: 4px 6px; }
   .pl-scroll { max-height: 98px; }
   .md { padding: 12px 10px; }
   .card > label.btn { width: 100%; }
@@ -480,20 +505,26 @@ small, .wd { color: var(--mut); }
   .srch-kpi b { font-size: 13px; }
 
   /* تبدیل جدول‌ها به کارت در صفحه‌نمایش کوچک */
-  table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; }
+  .tbl-wrap { overflow-x: visible; }
+  table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
   table.rt thead { display: none; }
   table.rt tr { border: 1px solid var(--bd); border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; background: var(--bg); }
-  table.rt td { display: flex; justify-content: space-between; gap: 10px; border: 0; padding: 3px 0; font-size: 13px; }
-  table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; }
-  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 4px; margin-bottom: 2px; }
+  table.rt td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; border: 0; padding: 3px 0; font-size: 13px; min-width: 0; text-align: end; }
+  table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; margin-inline-end: auto; text-align: start; }
+  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 4px; margin-bottom: 2px; text-align: start; }
   table.rt td:first-child::before { content: none; }
   table.rt td:first-child[data-label="ردیف"]::before { content: attr(data-label); }
+  table.rt td[colspan] { border-bottom: 0; font-weight: 400; justify-content: flex-start; text-align: start; }
+  table.rt td[colspan]::before { content: none; }
+}
+
+@media (max-width: 430px) {
+  .duo.srch-duo { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 339px) {
-  .duo { grid-template-columns: 1fr; }
-  .row4 { grid-template-columns: 1fr 1fr; }
-  .cards.g4 { grid-template-columns: 1fr 1fr; }
+  .duo, .cards.two, .kpi2, .srch-sum { grid-template-columns: 1fr; }
+  .row4, .cards.g3, .cards.g4 { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 700px) and (max-height: 500px) {
   #tabs, .subbar { position: static; }
@@ -510,6 +541,7 @@ small, .wd { color: var(--mut); }
 }
 
 @media print {
+  html, body, main, .mob-pane, .mob-scroll, .tbl-wrap { height: auto !important; overflow: visible !important; display: block !important; }
   header, button, label.btn, .mo, #bn, .subbar { display: none !important; }
   body { background: #fff; color: #000; }
   main { padding: 0; max-width: 100%; }
@@ -2629,7 +2661,7 @@ function rf() {
     const tgs = cvTargets(u);
     if (!tgs.includes(F.tu)) F.tu = tgs[0];
     const tu = F.tu, tgtD = un(tu)[3];
-    const remHelper = `<div class="row" style="margin:6px 0"><button type="button" class="sm pri" onclick="cvFillAll()">تبدیل کل مانده (صفر شدن)</button><div style="display:flex;align-items:center;gap:6px;flex:1;min-width:170px"><label for="cv_rem" style="font-size:13px;white-space:nowrap">یا مانده نهایی دلخواه:</label><input class="n" id="cv_rem" placeholder="مثلاً ۰ یا ۰/۵" inputmode="decimal" oninput="cvApplyRem()" style="min-height:36px;padding:6px 8px"></div></div>`;
+    const remHelper = `<div class="row" style="margin:6px 0"><button type="button" class="sm pri" onclick="cvFillAll()">تبدیل کل مانده (صفر شدن)</button><div style="display:flex;align-items:center;gap:6px;flex:1 1 170px;min-width:0;max-width:100%"><label for="cv_rem" style="font-size:13px;white-space:nowrap">یا مانده نهایی دلخواه:</label><input class="n" id="cv_rem" placeholder="مثلاً ۰ یا ۰/۵" inputmode="decimal" oninput="cvApplyRem()" style="min-height:36px;padding:6px 8px;flex:1;min-width:0"></div></div>`;
 
     let f = `<div id="cv_bals" style="margin-bottom:8px"></div>` +
       `<div class="eq" id="cvh" style="margin-bottom:6px"></div>` +
@@ -2679,7 +2711,7 @@ function rf() {
       const codes = gcCodes(g);
       f += `<div class="gc-box"><div class="lbl">تعداد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'} (تمام، نیم یا ربع)</div>` +
         codes.map(c => `<div class="gc-row"><b>${esc(un(c)[1])}</b><div><label for="gcq_${c}" style="font-size:12px">تعداد</label><input class="n" id="gcq_${c}" placeholder="۰" inputmode="numeric" oninput="gcu()"></div><div><label for="gcw_${c}" style="font-size:12px">وزن هر عدد (گرم)</label><input class="n" id="gcw_${c}" value="${S.cw[c] || 0}" inputmode="decimal" oninput="gcu()"></div></div>`).join('') +
-        `<div style="margin-top:8px"><div class="lbl">عیار سکه (هزارم)</div><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="gc_k" value="900" inputmode="decimal" oninput="gcu()"><button type="button" class="sm" onclick="$('gc_k').value='900';gcu()">۹۰۰</button><button type="button" class="sm" onclick="$('gc_k').value='895';gcu()">۸۹۵</button><button type="button" class="sm" onclick="$('gc_k').value='750';gcu()">۷۵۰</button></div></div>` +
+        `<div style="margin-top:8px"><div class="lbl">عیار سکه (هزارم)</div><div class="row" style="margin:0"><input class="n" id="gc_k" value="900" inputmode="decimal" oninput="gcu()"><button type="button" class="sm" onclick="$('gc_k').value='900';gcu()">۹۰۰</button><button type="button" class="sm" onclick="$('gc_k').value='895';gcu()">۸۹۵</button><button type="button" class="sm" onclick="$('gc_k').value='750';gcu()">۷۵۰</button></div></div>` +
         `<div id="gc_sum" style="margin-top:8px"></div></div>`;
       $('fl').innerHTML = f;
       rpm();
@@ -3587,10 +3619,97 @@ function openChart() {
   }
 }
 
+let HOST_VER = '';
+let HOST_BUILD = '';
+let HOST_UPD = false;
+let HOST_REM_VER = '';
+let HOST_CHK = false;
+
+function hostVerCardHTML() {
+  if (!window.parent || window.parent === window) return '';
+  const curTxt = HOST_VER ? `<span dir="ltr">${esc(HOST_VER)}</span>` : '—';
+  const latestTxt = HOST_REM_VER
+    ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>`
+    : (navigator.onLine === false ? 'آفلاین' : 'در حال بررسی…');
+  const latestCls = HOST_UPD ? 'w' : (HOST_REM_VER ? 'd' : '');
+  const st = HOST_UPD
+    ? '<small class="w">● نسخه جدید آماده نصب</small>'
+    : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : '<small>در حال استعلام…</small>');
+  const btn = HOST_UPD
+    ? `<button type="button" class="pri wide" onclick="applyAppUpd()">نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})</button>`
+    : `<button type="button" class="wide" onclick="checkAppUpd()"${HOST_CHK ? ' disabled' : ''}>${HOST_CHK ? 'در حال بررسی نسخه جدید…' : 'بررسی مجدد نسخه جدید'}</button>`;
+  return `<div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">نسخه و به‌روزرسانی برنامه</div>${st}</div>
+    <div class="kpi2" style="margin-bottom:6px">
+      <div class="kpi2-box"><small>نسخه فعلی شما</small><b class="num">${curTxt}</b></div>
+      <div class="kpi2-box"><small>بروزترین نسخه</small><b class="num ${latestCls}">${latestTxt}</b></div>
+    </div>
+    ${btn}`;
+}
+
+function reqHostInfo() {
+  if (!window.parent || window.parent === window) return;
+  try {
+    window.parent.postMessage({ type: 'gl:request-host-info' }, window.location.origin);
+  } catch (e) {}
+}
+
+function updateHostVerUI() {
+  const el = $('host_ver_box');
+  if (el) el.innerHTML = hostVerCardHTML();
+}
+
+function checkAppUpd() {
+  if (!window.parent || window.parent === window) return;
+  if (HOST_CHK) return;
+  HOST_CHK = true;
+  updateHostVerUI();
+  try {
+    window.parent.postMessage({ type: 'gl:check-update' }, window.location.origin);
+  } catch (e) {
+    HOST_CHK = false;
+    updateHostVerUI();
+  }
+}
+
+function applyAppUpd() {
+  if (!window.parent || window.parent === window) return;
+  try {
+    window.parent.postMessage({ type: 'gl:apply-update' }, window.location.origin);
+  } catch (e) {}
+}
+
 try {
   window.addEventListener('message', e => {
     if (e.origin !== window.location.origin) return;
-    if (e.data && e.data.type === 'gl:request-sync') syncHost('gl:sync');
+    const d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'gl:request-sync') syncHost('gl:sync');
+    else if (d.type === 'gl:host-info') {
+      HOST_VER = d.version || HOST_VER;
+      HOST_BUILD = d.buildTime || HOST_BUILD;
+      HOST_UPD = !!d.updateAvailable;
+      HOST_REM_VER = d.remoteVersion || HOST_REM_VER;
+      updateHostVerUI();
+    } else if (d.type === 'gl:update-status') {
+      HOST_CHK = false;
+      if (d.version) HOST_VER = d.version;
+      if (d.remoteVersion) HOST_REM_VER = d.remoteVersion;
+      if (d.status === 'update-available') {
+        HOST_UPD = true;
+        updateHostVerUI();
+        al(`نسخه جدید برنامه (${d.remoteVersion || 'جدید'}) آماده است. روی «نصب نسخه جدید» یا دکمه «به‌روزرسانی» در بالای صفحه بزنید.`);
+      } else if (d.status === 'up-to-date') {
+        HOST_UPD = false;
+        updateHostVerUI();
+        al(`✔ شما در حال استفاده از آخرین نسخه برنامه هستید${HOST_VER ? ' (نسخه ' + HOST_VER + ')' : ''}.`);
+      } else if (d.status === 'offline') {
+        updateHostVerUI();
+        al('اینترنت متصل نیست؛ پس از اتصال دوباره بررسی کنید.');
+      } else {
+        updateHostVerUI();
+        al('بررسی به‌روزرسانی ناموفق بود؛ لحظاتی دیگر دوباره تلاش کنید.');
+      }
+    }
   });
 } catch (e) {}
 
@@ -4261,7 +4380,7 @@ function docHTML(m, lim) {
     if (b.t === 'p') return `<p class="${cn_(b) || ''}">${esc(b.x).replace(/\n/g, '<br>')}</p>`;
     if (b.t === 'kv') return `<div class="card">${b.rows.map(r => `<div class="b"><span>${esc(r[0])}</span><b class="num ${cn_(r[1])}">${cellH(r[1])}</b></div>`).join('')}</div>`;
     const rows = b.rows.slice(0, lim);
-    return `<div class="card"><table class="rt"><thead><tr>${b.cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${esc(b.cols[i].h)}" class="num ${cn_(c)}">${cellH(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${b.rows.length > lim ? `<p class="hint">فقط ${pd(lim)} ردیف اول از ${pd(b.rows.length)} ردیف نمایش داده شد؛ خروجی‌ها کامل‌اند.</p>` : ''}</div>`;
+    return `<div class="card"><div class="tbl-wrap"><table class="rt"><thead><tr>${b.cols.map(c => `<th>${esc(c.h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${esc(b.cols[i].h)}" class="num ${cn_(c)}">${cellH(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${b.rows.length > lim ? `<p class="hint">فقط ${pd(lim)} ردیف اول از ${pd(b.rows.length)} ردیف نمایش داده شد؛ خروجی‌ها کامل‌اند.</p>` : ''}</div>`;
   }).join('');
 }
 
@@ -4849,14 +4968,14 @@ function plist() {
   const L = S.people.filter(p => !p.arch && (!q || normSearch(p.name).includes(q)));
   $('plist').innerHTML = L.map(p => {
     const pend = p.ob && p.ob.st === 'pending';
-    return `<div class="card"${pend ? ' style="border-color:var(--w)"' : ''}><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><span class="cards" style="margin:0"><button class="${pend ? 'ok ' : ''}sm" onclick="openOb(${p.id},'people')">${pend ? 'تکمیل مانده' : 'مانده اول دوره'}</button><button class="pri sm" onclick="go('person',${p.id})">حساب</button></span></div>${bh(bal(p.id))}</div>`;
+    return `<div class="card"${pend ? ' style="border-color:var(--w)"' : ''}><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
   }).join('') || '<p><small>شخصی پیدا نشد.</small></p>';
 }
 
 function vPeople() {
-  const pendCount = S.people.filter(p => !p.arch && p.ob && p.ob.st === 'pending').length;
+  const cnt = S.people.filter(p => !p.arch).length;
   return `<div class="mob-pane">
-    <div class="top"><h2>اشخاص</h2><button class="sm${pendCount ? ' pri' : ''}" onclick="openOb(0,'people')">مانده اول دوره${pendCount ? ` (${fa(pendCount)})` : ''}</button></div>
+    <div class="top"><h2>اشخاص</h2><small>${fa(cnt)} نفر</small></div>
     <div class="card">
       <div class="row" style="flex-wrap:nowrap;margin:0 0 6px"><input id="nm" placeholder="نام شخص جدید…"><button class="pri" onclick="addP()" style="white-space:nowrap">+ افزودن</button></div>
       <input id="pq" placeholder="جستجو در اشخاص…" value="${esc(PQ)}" oninput="PQ=this.value;plist()">
@@ -4900,10 +5019,12 @@ function vPerson() {
   const OB = oblig(PID), AF = afMap(PID);
   const obPend = p.ob && p.ob.st === 'pending';
   const obZero = p.ob && p.ob.st === 'zero';
-  const obActiveCnt = S.tx.filter(t => t.p === PID && !t.void && t.k === 'open').length;
+  const obRows = S.tx.filter(t => t.p === PID && !t.void && t.k === 'open');
+  const obActiveCnt = obRows.length;
 
   const tabs = `<div class="subtabs">
     <button type="button" class="${PER_TAB === 'ops' ? 'on' : ''}" onclick="PER_TAB='ops';render()">حساب و عملیات</button>
+    <button type="button" class="${PER_TAB === 'ob' ? 'on' : ''}" onclick="PER_TAB='ob';render()">مانده اول دوره${obPend ? ' ●' : ''}</button>
     <button type="button" class="${PER_TAB === 'tx' ? 'on' : ''}" onclick="PER_TAB='tx';render()">کارنامه (${fa(L.length)})</button>
     <button type="button" class="${PER_TAB === 'tools' ? 'on' : ''}" onclick="PER_TAB='tools';render()">ابزار حساب</button>
   </div>`;
@@ -4911,9 +5032,25 @@ function vPerson() {
   let body = '';
   if (PER_TAB === 'ops') {
     body = `<div class="mob-scroll">
-      ${obPend ? `<div class="card" style="border-color:var(--w)"><b class="w">مانده اول دوره ثبت یا تأیید نشده است</b><button class="pri wide" style="margin-top:6px" onclick="openOb(${PID},'person')">تکمیل مانده اول دوره یا حساب صفر</button></div>` : ''}
       <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF / PNG / CSV / TXT)</button></div>
-      <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><button style="margin-top:6px;width:100%" onclick="openOb(${PID},'person')">${obActiveCnt || obZero ? 'مشاهده / ویرایش مانده اول دوره' : 'ثبت مانده اول دوره'}</button><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+      <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+    </div>`;
+  } else if (PER_TAB === 'ob') {
+    const obListHTML = obRows.length
+      ? obRows.map(t => `<div class="r"><span><b class="num ${t.v > 0 ? 'd' : 'c'}">${fm(t.v, t.u)}</b> <small>${dr(t.v)}</small></span><small>${jd(t.t)}</small></div>`).join('')
+      : (obZero
+          ? '<p class="hint">وضعیت فعلی: حساب صفر (بدون بدهی یا طلب اول دوره).</p>'
+          : '<p class="hint">هنوز مانده اول دوره‌ای برای این شخص ثبت نشده است.</p>');
+    body = `<div class="mob-scroll">
+      <div class="card"${obPend ? ' style="border-color:var(--w)"' : ''}>
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">مانده اول دوره «${esc(p.name)}»</div>
+          <small class="${obPend ? 'w' : 'd'}">${obPend ? '● در انتظار تکمیل' : (obActiveCnt ? `${fa(obActiveCnt)} نماد فعال` : (obZero ? 'حساب صفر' : 'ثبت‌نشده'))}</small>
+        </div>
+        ${obListHTML}
+        <button class="pri wide" style="margin-top:8px" onclick="openOb(${PID},'person')">${obPend ? 'تکمیل مانده اول دوره یا حساب صفر' : (obActiveCnt || obZero ? 'مشاهده / ویرایش مانده اول دوره' : 'ثبت مانده اول دوره')}</button>
+        <small class="hint">برای تغییر مانده اول دوره نمادهای قبلی، تأیید دومرحله‌ای انجام می‌شود.</small>
+      </div>
     </div>`;
   } else if (PER_TAB === 'tx') {
     body = `<div class="mob-scroll">
@@ -5127,14 +5264,14 @@ function repSearch() {
   const hasAdvFilter = !!(TXQ.from || TXQ.to || TXQ.showVoid);
   return `<div class="card">
     <div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">فیلتر هوشمند (${esc(curShop().name)})</div>${hasFilter ? '<button type="button" class="sm" onclick="resetSearch()">پاک کردن</button>' : ''}</div>
-    <div class="duo">
+    <div class="duo srch-duo">
       <div class="f"><label for="sq_name">نام شخص</label><input id="sq_name" value="${esc(TXQ.name)}" placeholder="نام مشتری / بنکدار…" oninput="TXQ.name=this.value;rsrch()"></div>
       <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${esc(TXQ.dateText)}" placeholder="1405/08/30" oninput="TXQ.dateText=this.value;rsrch()"><button type="button" class="pri sm" onclick="pickSearchDate('dateText','sq_date')">تقویم</button></div></div>
     </div>
     <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TXQ.type === k ? ' on' : ''}" onclick="TXQ.type='${k}';render()">${n}</button>`).join('')}</div>
     <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
       <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">بازه تاریخ و باطل‌شده‌ها</summary>
-      <div class="duo" style="margin-top:4px">
+      <div class="duo srch-duo" style="margin-top:4px">
         <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${esc(TXQ.from)}" placeholder="1405/01/01" oninput="TXQ.from=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('from','sq_from')">تقویم</button></div></div>
         <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${esc(TXQ.to)}" placeholder="1405/12/29" oninput="TXQ.to=this.value;rsrch()"><button type="button" class="sm" onclick="pickSearchDate('to','sq_to')">تقویم</button></div></div>
       </div>
@@ -5175,7 +5312,7 @@ function repPos() {
   const pnlLabel = v => Math.abs(v) < 1 ? 'سر به سر' : (v > 0 ? 'سود' : 'زیان');
   const pnlCls = v => Math.abs(v) < 1 ? '' : (v > 0 ? 'd' : 'c');
 
-  let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
+  let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
     (S.units.filter(u => T2[u[0]]).map(u => {
       const k = u[0], a = T2[k][0], b = T2[k][1], n = a + b, x = val(k, n);
       if (x != null) tv += x;
@@ -5183,9 +5320,9 @@ function repPos() {
       return `<tr><td data-label="واحد">${esc(u[1])}</td><td data-label="طلب ما" class="num d">${fm(a, k)}</td><td data-label="بدهی ما" class="num c">${fm(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${fm(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : fm(rv(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
     }).join('') || '<tr><td colspan="5"><small>تراکنشی ثبت نشده.</small></td></tr>');
 
-  h += `</tbody></table>${hasR() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${fm(rv(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${fa(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
+  h += `</tbody></table></div>${hasR() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${fm(rv(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${fa(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
 
-  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات</div><button type="button" class="pri sm" onclick="openChart()">نمودار مالی سود و زیان</button></div><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
+  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات</div><button type="button" class="pri sm" onclick="openChart()">نمودار مالی سود و زیان</button></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
     (Object.keys(P).map(k => {
       const r = P[k], dgt = un(k)[3];
       const ac = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
@@ -5193,7 +5330,7 @@ function repPos() {
       return `<tr><td data-label="کالا">${k === 'g' ? 'طلا' : esc(un(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${fm(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${fm(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${fm(rv(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
     }).join('') || '<tr><td colspan="4"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
 
-  return h + `</tbody></table><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${fm(rv(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
+  return h + `</tbody></table></div><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${fm(rv(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
 }
 
 function repChq() {
@@ -5388,8 +5525,8 @@ function vSet() {
   const tabs = `<div class="subtabs">
     <button type="button" class="${SET_TAB === 'general' ? 'on' : ''}" onclick="SET_TAB='general';render()">ظاهر و نمایش</button>
     <button type="button" class="${SET_TAB === 'shops' ? 'on' : ''}" onclick="SET_TAB='shops';render()">مغازه‌ها (${fa(SHOPS.shops.length)})</button>
-    <button type="button" class="${SET_TAB === 'rates' ? 'on' : ''}" onclick="SET_TAB='rates';render()">مظنه و سکه</button>
-    <button type="button" class="${SET_TAB === 'tools' ? 'on' : ''}" onclick="SET_TAB='tools';render()">کاربر و ابزار</button>
+    <button type="button" class="${SET_TAB === 'rates' ? 'on' : ''}" onclick="SET_TAB='rates';render()">مظنه، سکه، ارز</button>
+    <button type="button" class="${SET_TAB === 'update' ? 'on' : ''}" onclick="SET_TAB='update';render()">بروزرسانی</button>
   </div>`;
 
   let body = '';
@@ -5465,16 +5602,34 @@ function vSet() {
               (!isCwStd ? `<button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>` : '')}
         </div>
       </div>
-    </div>`;
-  } else {
-    body = `<div class="mob-scroll">
+
       <div class="card">
-        <div class="lbl">کاربر و ابزارهای سیستم</div>
-        ${fi('usr', 'نام کاربر فعلی (در گزارش تغییرات)', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save()"`, '')}
-        <div class="duo" style="margin-top:8px"><button type="button" class="pri" onclick="ac()">افزودن ارز جدید</button><button type="button" onclick="stt()">آزمون خودکار محاسبات</button></div>
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">ارزهای دفتر حساب</div>
+          <small>${fa(S.units.filter(u => u[0].startsWith('x')).length)} ارز افزوده‌شده</small>
+        </div>
+        ${S.units.some(u => u[0].startsWith('x')) ? `<div class="cards" style="margin:4px 0 6px">${S.units.filter(u => u[0].startsWith('x')).map(u => `<span class="chip">${esc(u[1])}</span>`).join('')}</div>` : '<p class="hint">ارزهای پیش‌فرض فعال هستند؛ برای ثبت معامله با ارز دلخواه می‌توانید ارز جدید اضافه کنید.</p>'}
+        <button type="button" class="pri wide" style="margin-top:4px" onclick="ac()">+ افزودن ارز جدید</button>
+      </div>
+
+      <div class="card">
+        <div class="lbl">نام کاربر فعلی</div>
+        ${fi('usr', 'در گزارش تغییرات ثبت می‌شود', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save()"`, '')}
+      </div>
+
+      <div class="card">
+        <div class="lbl">آزمون سلامت محاسبات</div>
+        <p class="hint">بررسی خودکار صحت فرمول‌های طلا، سکه، مانده اول دوره و تراز حساب‌ها.</p>
+        <button type="button" class="wide" style="margin-top:4px" onclick="stt()">اجرای آزمون خودکار محاسبات</button>
       </div>` +
       (S.people.some(p => p.arch) ? `<div class="card"><div class="lbl">اشخاص بایگانی‌شده</div>${S.people.filter(p => p.arch).map(p => `<div class="r"><span>${esc(p.name)}</span><button type="button" class="sm" onclick="unarch(${p.id})">بازگردانی</button></div>`).join('')}</div>` : '') +
     `</div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      ${window.parent && window.parent !== window
+        ? `<div class="card" id="host_ver_box">${hostVerCardHTML()}</div>`
+        : `<div class="card"><div class="lbl">نسخه و به‌روزرسانی برنامه</div><p class="hint">برای مشاهده و بررسی خودکار آخرین نسخه، برنامه را از آدرس اصلی یا نسخه نصب‌شده PWA باز کنید.</p></div>`}
+    </div>`;
   }
 
   return `<div class="mob-pane"><div class="top"><h2>تنظیمات</h2></div>${tabs}${body}</div>`;
@@ -5591,6 +5746,9 @@ function render() {
       const e = $('rt_' + u[0]);
       if (e && S.rt[u[0]]) sd(e, S.rt[u[0]]);
     });
+  }
+  if (V === 'set' && SET_TAB === 'update' && (!HOST_VER || !HOST_REM_VER)) {
+    reqHostInfo();
   }
   syncHost();
 }

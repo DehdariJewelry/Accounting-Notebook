@@ -8,14 +8,25 @@ import {VitePWA} from 'vite-plugin-pwa';
 export default defineConfig(() => {
   const rawBase = process.env.VITE_BASE || '/';
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const pkgPath = path.resolve(import.meta.dirname, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
+  const rawVer = (pkg.version || '1.22.3').replace(/^v/i, '');
+  const appVersion = `v${rawVer}`;
+  const buildTime = new Date().toISOString();
+  const buildId = appVersion;
 
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_BUILD_TIME__: JSON.stringify(buildTime),
+    },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'favicon.ico',
           'icon.svg',
@@ -64,9 +75,11 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/assets\/aistudio\/.*\.html$/],
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
           runtimeCaching: [
+            {
+              urlPattern: ({url}) => url.pathname.endsWith('/version.json'),
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: ({url, request}) =>
                 url.pathname.includes('/api/') ||
@@ -107,6 +120,33 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'app-version-manifest',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const reqPath = (req.url || '').split('?')[0];
+            if (reqPath === `${base}version.json` || reqPath === '/version.json') {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+              res.end(JSON.stringify({version: appVersion, buildId, buildTime}));
+              return;
+            }
+            next();
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify({version: appVersion, buildId, buildTime}, null, 2)
+            );
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

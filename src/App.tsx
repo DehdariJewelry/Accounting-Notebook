@@ -8,6 +8,8 @@ import PnlChartModal, { type ChartSyncPayload } from './components/PnlChartModal
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
+import { UpdateBanner } from './components/UpdateBanner';
+import { useAppUpdate } from './hooks/useAppUpdate';
 
 interface LedgerMessage {
   type?: string;
@@ -23,21 +25,51 @@ export default function App() {
   const [iframeReady, setIframeReady] = useState(false);
   const [minDelayDone, setMinDelayDone] = useState(false);
 
-  const requestSync = useCallback(() => {
+  const {
+    currentVersion,
+    buildTime,
+    remoteVersion,
+    needRefresh,
+    updating,
+    showBanner,
+    checkForUpdates,
+    applyUpdate,
+    dismissBanner,
+  } = useAppUpdate();
+
+  const postToLedger = useCallback((message: Record<string, unknown>) => {
     try {
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: 'gl:request-sync' },
-        window.location.origin
-      );
+      iframeRef.current?.contentWindow?.postMessage(message, window.location.origin);
     } catch {
       // Ignore cross-origin or unmounted iframe access errors
     }
   }, []);
 
+  const sendHostInfo = useCallback(() => {
+    postToLedger({
+      type: 'gl:host-info',
+      version: currentVersion,
+      buildTime,
+      updateAvailable: needRefresh,
+      remoteVersion,
+    });
+  }, [buildTime, currentVersion, needRefresh, postToLedger, remoteVersion]);
+
+  const requestSync = useCallback(() => {
+    postToLedger({ type: 'gl:request-sync' });
+  }, [postToLedger]);
+
   const handleIframeLoad = useCallback(() => {
     requestSync();
+    sendHostInfo();
     setIframeReady(true);
-  }, [requestSync]);
+  }, [requestSync, sendHostInfo]);
+
+  useEffect(() => {
+    if (iframeReady) {
+      sendHostInfo();
+    }
+  }, [iframeReady, sendHostInfo]);
 
   useEffect(() => {
     const minTimer = window.setTimeout(() => setMinDelayDone(true), 650);
@@ -59,12 +91,36 @@ export default function App() {
       } else if (msg.type === 'gl:open-chart' && msg.payload) {
         setChartData(msg.payload);
         setChartOpen(true);
+      } else if (msg.type === 'gl:check-update') {
+        void checkForUpdates(true).then((result) => {
+          postToLedger({
+            type: 'gl:update-status',
+            status: result.status,
+            version: currentVersion,
+            remoteVersion: result.remoteVersion,
+          });
+        });
+      } else if (msg.type === 'gl:request-host-info') {
+        sendHostInfo();
+        if (!remoteVersion) {
+          void checkForUpdates(false).then((result) => {
+            postToLedger({
+              type: 'gl:host-info',
+              version: currentVersion,
+              buildTime,
+              updateAvailable: result.status === 'update-available',
+              remoteVersion: result.remoteVersion,
+            });
+          });
+        }
+      } else if (msg.type === 'gl:apply-update') {
+        void applyUpdate();
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [applyUpdate, buildTime, checkForUpdates, currentVersion, needRefresh, postToLedger, remoteVersion, sendHostInfo]);
 
   useEffect(() => {
     if (!chartOpen) return;
@@ -87,6 +143,13 @@ export default function App() {
         title="دفتر حساب طلافروشی"
         onLoad={handleIframeLoad}
         className="block h-screen w-full border-0"
+      />
+      <UpdateBanner
+        visible={showBanner}
+        updating={updating}
+        remoteVersion={remoteVersion}
+        onUpdate={() => void applyUpdate()}
+        onDismiss={dismissBanner}
       />
       <SplashScreen visible={showSplash} />
       <PnlChartModal
