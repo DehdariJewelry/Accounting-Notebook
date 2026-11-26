@@ -253,6 +253,36 @@ export function useAppUpdate() {
   }, []);
 
   useEffect(() => {
+    if (import.meta.env.DEV && !__DEV_PWA_ENABLED__ && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then(async (registrations) => {
+          await Promise.all(
+            registrations
+              .filter((reg) => {
+                const url =
+                  reg.active?.scriptURL ||
+                  reg.waiting?.scriptURL ||
+                  reg.installing?.scriptURL ||
+                  '';
+                return url.includes('dev-sw.js');
+              })
+              .map((reg) => reg.unregister())
+          );
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(
+              keys
+                .filter((k) => k.includes('workbox-precache') || k.includes('gold-ledger'))
+                .map((k) => caches.delete(k))
+            );
+          }
+        })
+        .catch(() => {
+          // Ignore dev SW cleanup errors
+        });
+    }
+
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {

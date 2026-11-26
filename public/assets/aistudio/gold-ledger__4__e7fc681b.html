@@ -531,8 +531,54 @@ small, .wd { color: var(--mut); }
   main { padding-bottom: 14px; }
 }
 
+/* ---- ژست‌های لمسی سوایپ در موبایل ---- */
+.swipe-card {
+  position: relative;
+  touch-action: pan-y;
+  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.18s ease;
+}
+.swipe-card.swiping {
+  transition: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.swipe-card.sw-act-l {
+  border-color: var(--ac) !important;
+  box-shadow: inset 4px 0 0 var(--ac);
+}
+.swipe-card.sw-act-r {
+  border-color: var(--w) !important;
+  box-shadow: inset -4px 0 0 var(--w);
+}
+.swipe-card.sw-act-r.sw-danger {
+  border-color: var(--c) !important;
+  box-shadow: inset -4px 0 0 var(--c);
+}
+.swipe-pill {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.swipe-card.sw-act-l .swipe-pill.l,
+.swipe-card.sw-act-r .swipe-pill.r { opacity: 1; }
+.swipe-pill.l { left: 8px; background: var(--ac); color: var(--acf); }
+.swipe-pill.r { right: 8px; background: var(--w); color: #1b212a; }
+.swipe-card.sw-danger .swipe-pill.r { background: var(--c); color: var(--badf); }
+.swipe-hint { display: none; font-size: 11.5px; color: var(--mut); margin: 0 2px 6px; }
+@media (max-width: 700px), (pointer: coarse) {
+  .swipe-hint { display: block; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  button, label.btn, #tabs button, #tabs svg, details > summary, details > summary::after, input, textarea, select {
+  button, label.btn, #tabs button, #tabs svg, details > summary, details > summary::after, input, textarea, select, .swipe-card {
     transition: none !important;
   }
   button:not(:disabled):active, label.btn:active, #tabs button:active, .big:not(:disabled):active, .cd:not(:disabled):active, details.card > summary:active {
@@ -4739,6 +4785,30 @@ function bakMake() {
 function bakParse(text) {
   let d;
   try { d = JSON.parse(text); } catch (e) { return { err: 'فایل خوانده نشد؛ محتوای آن JSON معتبر نیست یا ناقص است.' }; }
+  if (d && d.format === 'gold-ledger-migration' && Array.isArray(d.shops) && d.shopsData) {
+    if (!d.checksum || sha256(canon({ shops: d.shops, shopsData: d.shopsData })) !== d.checksum) {
+      return { err: 'کد کنترل بسته مهاجرت مطابقت ندارد؛ فایل آسیب دیده یا ناقص است.' };
+    }
+    const activeData = d.shopsData[d.activeId] || d.shopsData[d.shops[0] && d.shops[0].id] || fresh();
+    const n = norm(clone(activeData));
+    let totalPeople = 0, totalTx = 0;
+    Object.keys(d.shopsData).forEach(k => {
+      const sd = d.shopsData[k];
+      if (sd && Array.isArray(sd.people)) totalPeople += sd.people.length;
+      if (sd && Array.isArray(sd.tx)) totalTx += sd.tx.length;
+    });
+    return {
+      isMigration: true,
+      migration: d,
+      data: activeData,
+      n,
+      meta: d,
+      legacy: false,
+      dropped: 0,
+      sum: d.checksum,
+      info: { people: totalPeople, tx: totalTx, shopCount: d.shops.length, first: 0, last: 0, created: d.created || 0 }
+    };
+  }
   let data, meta = null, legacy = false, sum = '';
   if (d && d.format === 'gold-ledger-backup' && d.data) {
     meta = d;
@@ -4762,9 +4832,163 @@ function bakParse(text) {
 
 function bakInfoText(r) {
   const i = r.info;
+  if (r.isMigration) {
+    return `بسته مهاجرت کامل (${fa(i.shopCount)} مغازه)\n${r.meta ? 'ساخته‌شده: ' + pd(meta_j(r.meta)) + '\n' : ''}مجموع ${fa(i.people)} شخص و ${fa(i.tx)} تراکنش در همه مغازه‌ها\nکد کنترل (SHA-256): ${r.sum.slice(0, 16)}… ✔ مطابقت دارد.`;
+  }
   return `${r.meta && r.meta.shopName ? 'مغازه پشتیبان: ' + r.meta.shopName + '\n' : ''}${r.meta ? 'ساخته‌شده: ' + pd(meta_j(r.meta)) + '\n' : ''}${fa(i.people)} شخص، ${fa(i.tx)} تراکنش${i.last ? '\nتراکنش‌ها از ' + pd(jd(i.first)) + ' تا ' + pd(jd(i.last)) : ''}${r.legacy ? '\nفایل قدیمی است و کد کنترل ندارد؛ فقط ساختار آن بررسی شد.' : '\nکد کنترل (SHA-256): ' + r.sum.slice(0, 16) + '… ✔ مطابقت دارد.'}${r.dropped ? '\nتوجه: ' + fa(r.dropped) + ' ردیف نامعتبر هنگام استفاده کنار گذاشته می‌شود.' : ''}`;
 }
 const meta_j = m => m.createdJalali || jdt(m.created);
+
+function parseCSVRows(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [], cur = '', inQ = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ',') {
+      row.push(cur);
+      cur = '';
+    } else if (ch === '\r') {
+      if (clean[i + 1] === '\n') i++;
+      row.push(cur);
+      if (row.some(c => c.trim() !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else if (ch === '\n') {
+      row.push(cur);
+      if (row.some(c => c.trim() !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur !== '' || row.length) {
+    row.push(cur);
+    if (row.some(c => c.trim() !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+function csvResolveUnit(rawUnit, rawMeasure) {
+  const uNorm = normSearch(rawUnit);
+  const mNorm = normSearch(rawMeasure);
+  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰') return 'g';
+  if (uNorm === 'تومان' || uNorm === 'نقد' || uNorm === 'وجه نقد') return 'irr';
+  const hit = S.units.find(u => normSearch(u[1]) === uNorm || normSearch(u[0]) === uNorm);
+  if (hit) return hit[0];
+  if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';
+  return 'irr';
+}
+
+function csvResolveKind(rawKind, val) {
+  const kNorm = normSearch(rawKind);
+  const hit = Object.keys(TT).find(k => normSearch(TT[k]) === kNorm || k === kNorm);
+  if (hit) return hit;
+  if (kNorm.includes('اول دوره')) return 'open';
+  if (kNorm.includes('خرید')) return 'buy';
+  if (kNorm.includes('فروش')) return 'sell';
+  if (kNorm.includes('حواله')) return 'tr';
+  if (kNorm.includes('تبدیل') || kNorm.includes('تسویه')) return 'cv';
+  if (kNorm.includes('دریافت')) return 'recv';
+  if (kNorm.includes('پرداخت')) return 'pay';
+  return val > 0 ? 'pay' : 'recv';
+}
+
+function csvToImportPlan(text) {
+  const rows = parseCSVRows(text);
+  if (rows.length < 2) return { err: 'فایل CSV خالی است یا سطر داده ندارد.' };
+  const hdr = rows[0].map(normSearch);
+  const col = (...alts) => hdr.findIndex(h => alts.some(a => h === normSearch(a) || h.includes(normSearch(a))));
+
+  const cPerson = col('طرف حساب', 'شخص', 'نام', 'person', 'customer', 'name');
+  const cDate = col('تاریخ شمسی', 'تاریخ', 'date');
+  const cTime = col('ساعت', 'time');
+  const cKind = col('نوع عملیات', 'نوع', 'type', 'kind');
+  const cUnit = col('کالا / واحد', 'کالا', 'واحد', 'unit', 'item');
+  const cMeas = col('واحد اندازه‌گیری', 'واحد اندازه گيري', 'measure');
+  const cDebt = col('بدهکار (طلب ما)', 'بدهکار', 'طلب', 'debit');
+  const cCred = col('بستانکار (بدهی ما)', 'بستانکار', 'بدهی', 'credit');
+  const cNet = col('اثر خالص', 'خالص', 'مقدار', 'مبلغ', 'amount', 'net', 'value');
+  const cNote = col('شرح', 'توضیح', 'یادداشت', 'note', 'description');
+  const cStat = col('وضعیت', 'status');
+
+  if (cPerson < 0 || (cNet < 0 && cDebt < 0 && cCred < 0)) {
+    return { err: 'ستون‌های الزامی CSV (مانند «طرف حساب» و «بدهکار/بستانکار/اثر خالص») پیدا نشد.' };
+  }
+
+  const pMap = {};
+  S.people.forEach(p => { pMap[normSearch(p.name)] = p; });
+  const newPeople = [];
+  const txs = [];
+  let skipped = 0;
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const pname = String(r[cPerson] || '').trim().slice(0, 60);
+    if (!pname) { skipped++; continue; }
+
+    const uKey = csvResolveUnit(cUnit >= 0 ? r[cUnit] : '', cMeas >= 0 ? r[cMeas] : '');
+    const mStr = cMeas >= 0 ? normSearch(r[cMeas]) : '';
+    const uStr = cUnit >= 0 ? normSearch(r[cUnit]) : '';
+
+    let rawNum = 0;
+    if (cNet >= 0 && String(r[cNet] || '').trim() !== '') {
+      rawNum = num(r[cNet]);
+    }
+    if (!rawNum) {
+      const dv2 = cDebt >= 0 ? Math.abs(num(r[cDebt])) : 0;
+      const cv2 = cCred >= 0 ? Math.abs(num(r[cCred])) : 0;
+      rawNum = dv2 > 0 ? dv2 : (cv2 > 0 ? -cv2 : 0);
+    }
+    if (!rawNum || !isFinite(rawNum)) { skipped++; continue; }
+
+    let intVal;
+    if (uKey === 'irr') {
+      const isToman = mStr.includes('تومان') || (!mStr.includes('ریال') && (uStr.includes('تومان') || S.cur === 'irt'));
+      intVal = Math.round(rawNum * (isToman ? 10 : 1));
+    } else {
+      const dec = un(uKey)[3];
+      intVal = Math.round(rawNum * 10 ** dec);
+    }
+    if (!intVal) { skipped++; continue; }
+
+    const ts = cDate >= 0 ? jts(r[cDate], cTime >= 0 ? r[cTime] : '', false) : 0;
+    const tVal = ts > 0 ? ts : Date.now() + i;
+    const kind = csvResolveKind(cKind >= 0 ? r[cKind] : '', intVal);
+    const note = cNote >= 0 ? csvClean(r[cNote]).slice(0, 200) : '';
+    const stat = cStat >= 0 ? normSearch(r[cStat]) : '';
+    const isVoid = stat.includes('باطل');
+
+    const pNorm = normSearch(pname);
+    if (!pMap[pNorm]) {
+      const np = { name: pname, norm: pNorm };
+      pMap[pNorm] = np;
+      newPeople.push(np);
+    }
+    txs.push({
+      pNorm,
+      t: tVal,
+      k: kind,
+      u: uKey,
+      v: intVal,
+      void: isVoid,
+      d: note ? { note } : undefined
+    });
+  }
+
+  if (!txs.length) return { err: 'هیچ ردیف تراکنش معتبری در فایل CSV پیدا نشد.' };
+  return { txs, newPeople, skipped };
+}
 
 // ================= مدیریت مغازه‌ها (کاملاً ایزوله و مستقل) =================
 async function switchShop(id) {
@@ -4968,7 +5192,7 @@ function plist() {
   const L = S.people.filter(p => !p.arch && (!q || normSearch(p.name).includes(q)));
   $('plist').innerHTML = L.map(p => {
     const pend = p.ob && p.ob.st === 'pending';
-    return `<div class="card"${pend ? ' style="border-color:var(--w)"' : ''}><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
+    return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
   }).join('') || '<p><small>شخصی پیدا نشد.</small></p>';
 }
 
@@ -4980,6 +5204,7 @@ function vPeople() {
       <div class="row" style="flex-wrap:nowrap;margin:0 0 6px"><input id="nm" placeholder="نام شخص جدید…"><button class="pri" onclick="addP()" style="white-space:nowrap">+ افزودن</button></div>
       <input id="pq" placeholder="جستجو در اشخاص…" value="${esc(PQ)}" oninput="PQ=this.value;plist()">
     </div>
+    <div class="swipe-hint">لمس و کشیدن کارت به چپ: ورود به حساب · به راست: صورتحساب</div>
     <div id="plist" class="mob-scroll"></div>
   </div>`;
 }
@@ -5010,7 +5235,7 @@ const txc = (t, R, AF) => {
     ? `<div class="aft"><div class="lbl">مانده حساب پس از این ردیف${af.ef ? '' : noEffLabel}</div>${balHTML(af.after)}</div>`
     : (t.void ? '<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.</small></div>' : '');
 
-  return `<div class="tx${t.void ? ' v' : ''}"><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${fm(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TT[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><small>${dt(t.t)}</small></div>${dx(t) ? `<small class="det">${esc(dx(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTx(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="ed(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="vd(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="ax(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>`;
+  return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><span class="swipe-pill l">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span><span class="swipe-pill r">${t.void ? 'بازگردانی' : 'ابطال'}</span><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${fm(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TT[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><small>${dt(t.t)}</small></div>${dx(t) ? `<small class="det">${esc(dx(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTx(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="ed(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="vd(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="ax(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>`;
 };
 
 function vPerson() {
@@ -5056,6 +5281,7 @@ function vPerson() {
     body = `<div class="mob-scroll">
       ${openObl(OB)}
       <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${fa(L.length)} ردیف</small></div>
+      ${L.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال / بازگردانی</div>' : ''}
       ${L.slice(0, TXN).map(t => txc(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}
       ${L.length > TXN ? `<button class="wide" onclick="TXN+=40;render()">نمایش ۴۰ ردیف دیگر (${fa(L.length - TXN)} مانده)</button>` : ''}
     </div>`;
@@ -5221,17 +5447,22 @@ function rsrch() {
     ${stats.goldG ? `<div class="srch-kpi"><small>جمع وزن طلا (آبشده)</small><b class="num">${fm(stats.goldG, 'g')}</b></div>` : ''}
   </div>`;
 
-  const list = shown.map(t => `<div class="tx${t.void ? ' v' : ''}">
-    <div class="r1">
-      <b class="num ${t.v > 0 ? 'd' : 'c'}">${fm(t.v, t.u)}</b>
-      <span class="kd k-${t.k || 'x'}">${TT[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
-      <button type="button" class="sm" onclick="go('person',${t.p})">${esc(nm(t.p))}</button>
-      <small>${dt(t.t)}</small>
-    </div>
-    ${dx(t) ? `<small class="det">${esc(dx(t))}</small>` : ''}
-  </div>`).join('') + (items.length > shown.length ? `<p class="hint">فقط ${fa(shown.length)} مورد اول از ${fa(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');
+  const list = shown.map(t => {
+    const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
+    return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}" data-srch="1">
+      <span class="swipe-pill l">حساب شخص</span>
+      <span class="swipe-pill r">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span>
+      <div class="r1">
+        <b class="num ${t.v > 0 ? 'd' : 'c'}">${fm(t.v, t.u)}</b>
+        <span class="kd k-${t.k || 'x'}">${TT[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
+        <button type="button" class="sm" onclick="go('person',${t.p})">${esc(nm(t.p))}</button>
+        <small>${dt(t.t)}</small>
+      </div>
+      ${dx(t) ? `<small class="det">${esc(dx(t))}</small>` : ''}
+    </div>`;
+  }).join('') + (items.length > shown.length ? `<p class="hint">فقط ${fa(shown.length)} مورد اول از ${fa(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');
 
-  el.innerHTML = kpi + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
+  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
 }
 
 function pickSearchDate(fieldKey, inputId) {
@@ -5380,14 +5611,16 @@ function vBak() {
         <div class="kpi2-box"><small>آخرین تراکنش</small><b class="num">${last ? pd(jdt(last)) : '—'}</b></div>
         <div class="kpi2-box"><small>آخرین پشتیبان</small><b class="num">${lb ? pd(lb.j) : 'دانلود نشده'}</b></div>
       </div>
-      <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه</div><p class="hint">همه اطلاعات مغازه «${esc(curShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="bakDownload()">دانلود فایل پشتیبان (JSON)</button></div>
-      <div class="card"><div class="lbl">خروجی جدول تراکنش‌ها</div><button class="wide" onclick="xt()">خروجی اکسل / همه تراکنش‌ها (CSV)</button></div>
+      <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${esc(curShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="bakDownload()">دانلود فایل پشتیبان (JSON)</button></div>
+      <div class="card"><div class="lbl">خروجی جدول تراکنش‌ها (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌های مغازه فعلی با فرمت CSV.</p><button class="wide" onclick="xt()">خروجی تراکنش‌ها (CSV)</button></div>
+      <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${fa(SHOPS.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="bakAllDownload()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
     </div>`;
   } else if (BAK_TAB === 'restore') {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی<input type="file" accept=".json" onchange="bakCheck(event)" hidden></label></div>
-      <div class="card"><div class="lbl">بازیابی (جایگزینی مغازه فعلی)</div><p class="hint">فقط اطلاعات «${esc(curShop().name)}» را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان<input type="file" accept=".json" onchange="im(event)" hidden></label></div>
-      <div class="card"><div class="lbl">ادغام با دستگاه دیگر</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان<input type="file" accept=".json" onchange="imm(event)" hidden></label></div>
+      <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی (JSON)<input type="file" accept=".json" onchange="bakCheck(event)" hidden></label></div>
+      <div class="card"><div class="lbl">بازیابی و مهاجرت کامل (JSON)</div><p class="hint">پشتیبان تک‌مغازه فقط «${esc(curShop().name)}» و بسته مهاجرت همه مغازه‌ها را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="im(event)" hidden></label></div>
+      <div class="card"><div class="lbl">ادغام با دستگاه دیگر (JSON)</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="imm(event)" hidden></label></div>
+      <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${esc(curShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCSVFile(event)" hidden></label></div>
     </div>`;
   } else {
     body = `<div class="mob-scroll">
@@ -5666,6 +5899,81 @@ const readText = f => new Promise((res, rej) => {
   r.readAsText(f);
 });
 
+async function readShopSnapshot(shopId) {
+  if (shopId === CUR_SHOP_ID && S) return clone(S);
+  if (window.indexedDB) {
+    try {
+      const db = await idbOpen(shopId);
+      const val = await idbGet(db, 'S');
+      try { db.close(); } catch (e) {}
+      if (val && typeof val === 'object') return norm(clone(val));
+    } catch (e) {}
+  }
+  try {
+    const raw = localStorage.getItem(shopLsKey(shopId));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return norm(clone(parsed));
+    }
+  } catch (e) {}
+  return fresh();
+}
+
+async function writeShopSnapshot(shopId, dataObj) {
+  const clean = norm(clone(dataObj));
+  if (shopId === CUR_SHOP_ID) {
+    S = clean;
+    save();
+    await flush();
+    return;
+  }
+  let savedIdb = false;
+  if (window.indexedDB) {
+    try {
+      const db = await idbOpen(shopId);
+      await new Promise((res, rej) => {
+        const tx = db.transaction('k', 'readwrite');
+        tx.objectStore('k').put(clean, 'S');
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+      try { db.close(); } catch (e) {}
+      savedIdb = true;
+    } catch (e) {}
+  }
+  if (!savedIdb) {
+    try { localStorage.setItem(shopLsKey(shopId), JSON.stringify(clean)); } catch (e) {}
+  }
+}
+
+async function bakAllDownload() {
+  const now = Date.now();
+  const shops = clone(SHOPS.shops);
+  const shopsData = {};
+  let totalPeople = 0, totalTx = 0;
+  for (const sh of shops) {
+    const d = await readShopSnapshot(sh.id);
+    shopsData[sh.id] = d;
+    totalPeople += (d.people || []).length;
+    totalTx += (d.tx || []).length;
+  }
+  const checksum = sha256(canon({ shops, shopsData }));
+  const body = {
+    format: 'gold-ledger-migration',
+    version: 1,
+    app: 'دفتر حساب طلافروشی',
+    activeId: CUR_SHOP_ID,
+    created: now,
+    createdJalali: jdt(now),
+    shops,
+    shopsData,
+    checksum
+  };
+  const name = 'دفتر-حساب_مهاجرت-کل_' + jd(now).replace(/\//g, '-') + '.json';
+  saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json;charset=utf-8' }), name);
+  await al(`✔ بسته مهاجرت همه مغازه‌ها ساخته شد.\nتعداد مغازه‌ها: ${fa(shops.length)}\nمجموع ${fa(totalPeople)} شخص و ${fa(totalTx)} تراکنش\nکد کنترل (SHA-256): ${checksum.slice(0, 16)}…`);
+}
+
 async function bakDownload() {
   const r = bakMake();
   if (!r.ok) return al('ساخت فایل پشتیبان با خطا روبه‌رو شد: بازخوانی فایل با اطلاعات فعلی نمی‌خواند. چیزی دانلود نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.');
@@ -5692,6 +6000,30 @@ async function imm(e) {
   if (!f) return;
   const r = bakParse(await readText(f));
   if (r.err) return al('✘ ' + r.err);
+  if (r.isMigration) {
+    if (!await cf(`ادغام بسته مهاجرت «${f.name}»\n${bakInfoText(r)}\n\nتراکنش‌ها و اشخاص جدید هر مغازه با اطلاعات فعلی همان مغازه (یا مغازه جدید) ادغام می‌شود. ادامه می‌دهید؟`)) return;
+    let addedShops = 0, addedTx = 0, addedPpl = 0;
+    for (const sh of r.migration.shops) {
+      const inc = r.migration.shopsData[sh.id];
+      if (!inc) continue;
+      if (!SHOPS.shops.some(x => x.id === sh.id)) {
+        SHOPS.shops.push({ id: sh.id, name: sh.name, created: sh.created || Date.now() });
+        await writeShopSnapshot(sh.id, inc);
+        addedShops++;
+        addedPpl += (inc.people || []).length;
+        addedTx += (inc.tx || []).length;
+      } else {
+        const curD = await readShopSnapshot(sh.id);
+        const merged = mergeStates(curD, inc);
+        await writeShopSnapshot(sh.id, merged.S);
+        addedPpl += merged.st.np;
+        addedTx += merged.st.nt + merged.st.ut;
+      }
+    }
+    saveShops();
+    render();
+    return al(`✔ ادغام بسته مهاجرت انجام شد (${fa(addedShops)} مغازه جدید، ${fa(addedPpl)} شخص، ${fa(addedTx)} تراکنش).`);
+  }
   const preview = mergeStates(S, r.data), st = preview.st;
   if (!await cf(`ادغام با فایل پشتیبان «${f.name}» برای مغازه فعلی (${curShop().name})\n${bakInfoText(r)}\n\nنتیجه ادغام: ${fa(st.np)} شخص جدید، ${fa(st.nt)} تراکنش جدید، ${fa(st.ut)} تراکنش به‌روزشده${st.pm ? `، ${fa(st.pm)} شخص هم‌نام یکی شد` : ''}${st.dp ? `، ${fa(st.dp)} شخص حذف‌شده در فایل` : ''}.\nاطلاعات فعلی حفظ می‌شود. ادامه می‌دهید؟`)) return;
   const latest = mergeStates(S, r.data), st2 = latest.st;
@@ -5709,6 +6041,24 @@ async function im(e) {
   if (!f) return;
   const r = bakParse(await readText(f));
   if (r.err) return al('✘ ' + r.err);
+  if (r.isMigration) {
+    if (!await cf(`بازیابی کامل بسته مهاجرت «${f.name}»\n${bakInfoText(r)}\n\nهمه مغازه‌های فعلی با مغازه‌های موجود در فایل جایگزین می‌شوند. ادامه می‌دهید؟`)) return;
+    SHOPS = {
+      activeId: r.migration.activeId && r.migration.shops.some(x => x.id === r.migration.activeId)
+        ? r.migration.activeId
+        : r.migration.shops[0].id,
+      shops: r.migration.shops.map(s => ({ id: s.id, name: s.name, created: s.created || Date.now() }))
+    };
+    saveShops();
+    for (const sh of SHOPS.shops) {
+      await writeShopSnapshot(sh.id, r.migration.shopsData[sh.id] || fresh());
+    }
+    CUR_SHOP_ID = SHOPS.activeId;
+    S = null; RAW = null; KNOWN = 0;
+    if (DB) { try { DB.close(); } catch (x) {} DB = null; }
+    await bootShop();
+    return al(`✔ بازیابی کامل ${fa(SHOPS.shops.length)} مغازه انجام شد.`);
+  }
   if (!await cf(`بازیابی از فایل پشتیبان «${f.name}» برای مغازه فعلی (${curShop().name})\n${bakInfoText(r)}\n\nاطلاعات فعلی این مغازه (${fa(S.people.length)} شخص، ${fa(S.tx.length)} تراکنش) با این فایل جایگزین می‌شود و مغازه‌های دیگر تغییری نمی‌کنند. ادامه می‌دهید؟`)) return;
   if (r.data.ver !== CV) {
     try { localStorage.setItem(shopPreMigKey(), JSON.stringify(r.data)); } catch (x) {}
@@ -5721,6 +6071,47 @@ async function im(e) {
   save();
   render();
   al('✔ بازیابی برای مغازه «' + curShop().name + '» انجام شد.');
+}
+
+async function importCSVFile(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const plan = csvToImportPlan(await readText(f));
+  if (plan.err) return al('✘ ' + plan.err);
+  if (!await cf(`درون‌ریزی فایل CSV «${f.name}» به مغازه «${curShop().name}»\n\n• ${fa(plan.txs.length)} تراکنش آماده ثبت\n• ${fa(plan.newPeople.length)} شخص جدید ایجاد می‌شود${plan.skipped ? `\n• ${fa(plan.skipped)} سطر خالی یا نامعتبر نادیده گرفته می‌شود` : ''}\n\nاطلاعات فعلی حفظ شده و ردیف‌های CSV به آن‌ها افزوده می‌شوند. ادامه می‌دهید؟`)) return;
+
+  const pByNorm = {};
+  S.people.forEach(p => { pByNorm[normSearch(p.name)] = p; });
+  const now = Date.now();
+  plan.newPeople.forEach(np => {
+    if (!pByNorm[np.norm]) {
+      const pObj = { id: S.n++, uid: nid(), name: np.name, arch: false, mt: now, ob: { st: 'zero', at: now } };
+      S.people.push(pObj);
+      pByNorm[np.norm] = pObj;
+    }
+  });
+  plan.txs.forEach(t => {
+    const pObj = pByNorm[t.pNorm];
+    if (!pObj) return;
+    S.tx.push({
+      id: S.n++,
+      uid: nid(),
+      p: pObj.id,
+      t: t.t,
+      k: t.k,
+      u: t.u,
+      v: t.v,
+      void: Boolean(t.void),
+      mt: now,
+      d: t.d || undefined
+    });
+  });
+  san(S);
+  lg(`درون‌ریزی CSV (${f.name}): ${plan.txs.length} تراکنش، ${plan.newPeople.length} شخص جدید`);
+  save();
+  render();
+  await al(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${fa(plan.txs.length)} تراکنش و ${fa(plan.newPeople.length)} شخص جدید به «${curShop().name}» اضافه شد.`);
 }
 
 function render() {
@@ -5769,6 +6160,138 @@ document.addEventListener('keydown', e => {
   if (x) x.click();
 });
 
+function initTouchGestures() {
+  const root = $('m');
+  if (!root) return;
+  let sw = null;
+  const THRESHOLD = 72;
+
+  const getTabTrack = () => {
+    if (V === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PER_TAB, set: v => { PER_TAB = v; } };
+    if (V === 'stmt') return { list: ['debtors', 'creditors'], get: () => STMT_TAB, set: v => { STMT_TAB = v; } };
+    if (V === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BAK_TAB, set: v => { BAK_TAB = v; } };
+    if (V === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SET_TAB, set: v => { SET_TAB = v; } };
+    if (V === 'rep') return { list: ['per', 'search', 'val', 'pos', 'chq', 'log'], get: () => RS, set: v => { RS = v; } };
+    return null;
+  };
+
+  const resetCard = el => {
+    if (!el) return;
+    el.classList.remove('swiping', 'sw-act-l', 'sw-act-r', 'sw-danger');
+    el.style.transform = '';
+  };
+
+  root.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    if (e.target.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
+    const t = e.touches[0];
+    const card = e.target.closest('.swipe-card');
+    sw = {
+      sx: t.clientX,
+      sy: t.clientY,
+      dx: 0,
+      dy: 0,
+      card,
+      mode: card ? 'pending-card' : 'pending-tab',
+      buzzed: false
+    };
+  }, { passive: true });
+
+  root.addEventListener('touchmove', e => {
+    if (!sw || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    sw.dx = t.clientX - sw.sx;
+    sw.dy = t.clientY - sw.sy;
+
+    if (sw.mode === 'pending-card' || sw.mode === 'pending-tab') {
+      if (Math.abs(sw.dy) > 12 && Math.abs(sw.dy) >= Math.abs(sw.dx)) {
+        sw = null;
+        return;
+      }
+      const ratio = sw.mode === 'pending-card' ? 1.35 : 1.7;
+      if (Math.abs(sw.dx) > 14 && Math.abs(sw.dx) > Math.abs(sw.dy) * ratio) {
+        sw.mode = sw.mode === 'pending-card' ? 'card' : 'tab';
+        if (sw.mode === 'card' && sw.card) sw.card.classList.add('swiping');
+      } else {
+        return;
+      }
+    }
+
+    if (sw.mode === 'card' && sw.card) {
+      const clamped = Math.max(-96, Math.min(96, sw.dx));
+      sw.card.style.transform = `translateX(${clamped}px)`;
+      const isLeft = clamped <= -THRESHOLD;
+      const isRight = clamped >= THRESHOLD;
+      const isDanger = sw.card.hasAttribute('data-txid') && sw.card.getAttribute('data-srch') !== '1';
+      sw.card.classList.toggle('sw-act-l', isLeft);
+      sw.card.classList.toggle('sw-act-r', isRight);
+      sw.card.classList.toggle('sw-danger', isRight && isDanger);
+      if ((isLeft || isRight) && !sw.buzzed) {
+        sw.buzzed = true;
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (x) {}
+      } else if (!isLeft && !isRight) {
+        sw.buzzed = false;
+      }
+    }
+  }, { passive: true });
+
+  const endSwipe = () => {
+    if (!sw) return;
+    const cur = sw;
+    sw = null;
+    if (cur.mode === 'card' && cur.card) {
+      const card = cur.card;
+      const dx = cur.dx;
+      resetCard(card);
+      if (Math.abs(dx) < THRESHOLD) return;
+      if (card.hasAttribute('data-txid')) {
+        const id = +card.getAttribute('data-txid');
+        const pid = +card.getAttribute('data-pid');
+        const canE = card.getAttribute('data-editable') === '1';
+        const isSrch = card.getAttribute('data-srch') === '1';
+        if (isSrch) {
+          if (dx < 0) go('person', pid);
+          else if (canE) editTx(id);
+          else ed(id);
+        } else {
+          if (dx < 0) {
+            if (canE) editTx(id);
+            else ed(id);
+          } else {
+            vd(id);
+          }
+        }
+      } else if (card.hasAttribute('data-pid')) {
+        const pid = +card.getAttribute('data-pid');
+        if (dx < 0) go('person', pid);
+        else openPst(pid);
+      }
+      return;
+    }
+
+    if (cur.mode === 'tab' && Math.abs(cur.dx) > 80 && Math.abs(cur.dy) < 55) {
+      const tr = getTabTrack();
+      if (!tr) return;
+      const idx = tr.list.indexOf(tr.get());
+      if (idx < 0) return;
+      // در چیدمان راست‌به‌چپ: کشیدن به راست = تب بعدی، کشیدن به چپ = تب قبلی
+      const nextIdx = cur.dx > 0 ? idx + 1 : idx - 1;
+      if (nextIdx >= 0 && nextIdx < tr.list.length) {
+        tr.set(tr.list[nextIdx]);
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (x) {}
+        render();
+      }
+    }
+  };
+
+  root.addEventListener('touchend', endSwipe, { passive: true });
+  root.addEventListener('touchcancel', () => {
+    if (sw && sw.card) resetCard(sw.card);
+    sw = null;
+  }, { passive: true });
+}
+
+initTouchGestures();
 boot();
 </script>
 </body>

@@ -11,10 +11,11 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '1.22.4').replace(/^v/i, '');
+  const rawVer = (pkg.version || '1.22.8').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
+  const hmrEnabled = process.env.DISABLE_HMR !== 'true';
 
   return {
     base,
@@ -22,6 +23,7 @@ export default defineConfig(() => {
       __APP_VERSION__: JSON.stringify(appVersion),
       __APP_BUILD_ID__: JSON.stringify(buildId),
       __APP_BUILD_TIME__: JSON.stringify(buildTime),
+      __DEV_PWA_ENABLED__: JSON.stringify(hmrEnabled),
     },
     plugins: [
       react(),
@@ -132,15 +134,57 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: ({url, request}) =>
+                !url.pathname.startsWith('/@') &&
+                !url.pathname.startsWith('/src/') &&
+                !url.pathname.endsWith('/version.json') &&
+                !/\/assets\/aistudio\/.*\.html$/i.test(url.pathname) &&
+                !url.pathname.includes('/api/') &&
+                !/\.(?:json|csv|webmanifest)$/i.test(url.pathname) &&
+                (request.destination === 'image' ||
+                  request.destination === 'font' ||
+                  request.destination === 'style' ||
+                  request.destination === 'script' ||
+                  /\.(?:png|svg|ico|webp|jpg|jpeg|woff2?|css|js)$/i.test(url.pathname)),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'gold-ledger-static-assets',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'gold-ledger-external-fonts',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: hmrEnabled,
           type: 'module',
         },
       }),
       {
         name: 'app-version-manifest',
+        transformIndexHtml(html) {
+          return html.replace(/%APP_VERSION%/g, encodeURIComponent(appVersion));
+        },
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
             const reqPath = (req.url || '').split('?')[0];
@@ -149,6 +193,42 @@ export default defineConfig(() => {
               res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
               res.end(JSON.stringify({version: appVersion, buildId, buildTime}));
               return;
+            }
+            if (!hmrEnabled) {
+              if (reqPath === `${base}dev-sw.js` || reqPath === '/dev-sw.js') {
+                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+                res.end(
+                  [
+                    "self.addEventListener('install', () => { self.skipWaiting(); });",
+                    "self.addEventListener('activate', (event) => {",
+                    '  event.waitUntil((async () => {',
+                    '    try {',
+                    '      const keys = await caches.keys();',
+                    '      await Promise.all(keys.map((k) => caches.delete(k)));',
+                    '    } catch {}',
+                    '    try {',
+                    '      await self.registration.unregister();',
+                    '    } catch {}',
+                    '    try {',
+                    "      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });",
+                    '      clients.forEach((client) => client.navigate(client.url));',
+                    '    } catch {}',
+                    '  })());',
+                    '});',
+                  ].join('\n')
+                );
+                return;
+              }
+              if (
+                reqPath === `${base}@vite-plugin-pwa/pwa-entry-point-loaded` ||
+                reqPath === '/@vite-plugin-pwa/pwa-entry-point-loaded'
+              ) {
+                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+                res.end('export default function registerDevSW() {}\n');
+                return;
+              }
             }
             next();
           });

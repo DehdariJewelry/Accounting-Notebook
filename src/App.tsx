@@ -3,13 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import PnlChartModal, { type ChartSyncPayload } from './components/PnlChartModal';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import type { ChartSyncPayload } from './components/PnlChartModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { UpdateBanner } from './components/UpdateBanner';
 import { useAppUpdate } from './hooks/useAppUpdate';
+
+const LedgerFrame = lazy(() => import('./components/LedgerFrame'));
+const PnlChartModal = lazy(() => import('./components/PnlChartModal'));
 
 interface LedgerMessage {
   type?: string;
@@ -17,6 +20,15 @@ interface LedgerMessage {
 }
 
 const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(__APP_VERSION__)}`;
+
+function LedgerFrameFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="block h-screen w-full bg-[#232a34]"
+    />
+  );
+}
 
 export default function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -120,7 +132,7 @@ export default function App() {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [applyUpdate, buildTime, checkForUpdates, currentVersion, needRefresh, postToLedger, remoteVersion, sendHostInfo]);
+  }, [applyUpdate, buildTime, checkForUpdates, currentVersion, postToLedger, remoteVersion, sendHostInfo]);
 
   useEffect(() => {
     if (!chartOpen) return;
@@ -137,13 +149,14 @@ export default function App() {
 
   return (
     <>
-      <iframe
-        ref={iframeRef}
-        src={LEDGER_SRC}
-        title="دفتر حساب طلافروشی"
-        onLoad={handleIframeLoad}
-        className="block h-screen w-full border-0"
-      />
+      <Suspense fallback={<LedgerFrameFallback />}>
+        <LedgerFrame
+          iframeRef={iframeRef}
+          src={LEDGER_SRC}
+          title="دفتر حساب طلافروشی"
+          onLoad={handleIframeLoad}
+        />
+      </Suspense>
       <UpdateBanner
         visible={showBanner}
         updating={updating}
@@ -152,11 +165,15 @@ export default function App() {
         onDismiss={dismissBanner}
       />
       <SplashScreen visible={showSplash} />
-      <PnlChartModal
-        open={chartOpen}
-        onClose={() => setChartOpen(false)}
-        data={chartData}
-      />
+      {chartOpen && (
+        <Suspense fallback={null}>
+          <PnlChartModal
+            open={chartOpen}
+            onClose={() => setChartOpen(false)}
+            data={chartData}
+          />
+        </Suspense>
+      )}
       <PWAInstallButton />
       <OfflineIndicator />
     </>
