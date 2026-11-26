@@ -1,0 +1,6 @@
+{
+  "name": "دفتر حساب طلافروشی",
+  "description": "دفتر حساب معاملات طلافروشی، مدیریت اشخاص، چک‌ها، صورتحساب و گزارش‌های مالی با تقویم شمسی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
