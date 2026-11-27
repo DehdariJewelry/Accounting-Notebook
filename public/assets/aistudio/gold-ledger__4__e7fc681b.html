@@ -986,7 +986,8 @@ function mergeInto(A, B) {
       }
     } else {
       cp.id = im[bt.id];
-      cp.g = gm[bt.g];
+      if (bt.g != null && gm[bt.g] != null) cp.g = gm[bt.g];
+      else delete cp.g;
       A.tx.push(cp);
       tu[cp.uid] = cp;
       st.nt++;
@@ -1639,8 +1640,10 @@ function mi(el) {
   lv(el);
   el.dataset.r = Math.round(num(el.value) * mu());
   sw(el);
-  if (el.id !== 'tot' || GA()) rc();
-  else if (F.mode === 'cv') cvUpd('tot');
+  if (V === 'form') {
+    if (el.id !== 'tot' || GA()) rc();
+    else if (F.mode === 'cv') cvUpd('tot');
+  }
 }
 
 function sd(el, r) {
@@ -2508,7 +2511,7 @@ function vOpenBal() {
         <div class="lbl">لیست نمادهای ثبت‌شده در مانده اول دوره</div>
         <div id="ob_list" class="pl-scroll"></div>
       </div>
-      <details class="card"><summary><span>تاریخ و توضیح: <b id="ob_dsum">${jfull(Date.now())}</b></span><small>اختیاری</small></summary>
+      <details class="card"><summary><span>تاریخ و توضیح: <b id="ob_dsum">${jfull((OBF.date && pjs(OBF.date)) || Date.now())}</b></span><small>اختیاری</small></summary>
         <div style="margin-top:6px">${dfld('ob_fd', 'تاریخ مانده اول دوره (شمسی)', OBF.date || tj())}${fi('ob_nt', 'توضیح (اختیاری)', '', '')}</div>
       </details>
     </div>
@@ -4785,7 +4788,7 @@ function bakMake() {
 function bakParse(text) {
   let d;
   try { d = JSON.parse(text); } catch (e) { return { err: 'فایل خوانده نشد؛ محتوای آن JSON معتبر نیست یا ناقص است.' }; }
-  if (d && d.format === 'gold-ledger-migration' && Array.isArray(d.shops) && d.shopsData) {
+  if (d && d.format === 'gold-ledger-migration' && Array.isArray(d.shops) && d.shops.length && d.shopsData) {
     if (!d.checksum || sha256(canon({ shops: d.shops, shopsData: d.shopsData })) !== d.checksum) {
       return { err: 'کد کنترل بسته مهاجرت مطابقت ندارد؛ فایل آسیب دیده یا ناقص است.' };
     }
@@ -4926,6 +4929,11 @@ function csvToImportPlan(text) {
     return { err: 'ستون‌های الزامی CSV (مانند «طرف حساب» و «بدهکار/بستانکار/اثر خالص») پیدا نشد.' };
   }
 
+  const stripQuote = v => String(v == null ? '' : v).replace(/^'+/, '').trim();
+  const skipPerson = new Set(['-', 'جمع کل', 'جمع کل اشخاص']);
+  const skipKind = new Set(['تراز پایان بازه', 'جمع گردش و مانده پایان', 'تراکنشی ثبت نشده', 'مانده حساب']);
+  const skipNote = new Set(['تراز نهایی واحد', 'جمع مانده همه اشخاص در پایان بازه', 'حساب تسویه و بدون تراکنش در این بازه']);
+
   const pMap = {};
   S.people.forEach(p => { pMap[normSearch(p.name)] = p; });
   const newPeople = [];
@@ -4934,20 +4942,30 @@ function csvToImportPlan(text) {
 
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
-    const pname = String(r[cPerson] || '').trim().slice(0, 60);
-    if (!pname) { skipped++; continue; }
+    const pname = stripQuote(r[cPerson]).slice(0, 60);
+    const pNorm = normSearch(pname);
+    const kRaw = cKind >= 0 ? stripQuote(r[cKind]) : '';
+    const kNorm = normSearch(kRaw);
+    const note = cNote >= 0 ? csvClean(stripQuote(r[cNote])).slice(0, 200) : '';
+    const noteNorm = normSearch(note);
+
+    if (!pname || skipPerson.has(pNorm) || (kNorm && skipKind.has(kNorm)) || (noteNorm && skipNote.has(noteNorm))) {
+      skipped++;
+      continue;
+    }
 
     const uKey = csvResolveUnit(cUnit >= 0 ? r[cUnit] : '', cMeas >= 0 ? r[cMeas] : '');
     const mStr = cMeas >= 0 ? normSearch(r[cMeas]) : '';
     const uStr = cUnit >= 0 ? normSearch(r[cUnit]) : '';
 
     let rawNum = 0;
-    if (cNet >= 0 && String(r[cNet] || '').trim() !== '') {
-      rawNum = num(r[cNet]);
+    const netStr = cNet >= 0 ? stripQuote(r[cNet]) : '';
+    if (cNet >= 0 && netStr !== '') {
+      rawNum = num(netStr);
     }
     if (!rawNum) {
-      const dv2 = cDebt >= 0 ? Math.abs(num(r[cDebt])) : 0;
-      const cv2 = cCred >= 0 ? Math.abs(num(r[cCred])) : 0;
+      const dv2 = cDebt >= 0 ? Math.abs(num(stripQuote(r[cDebt]))) : 0;
+      const cv2 = cCred >= 0 ? Math.abs(num(stripQuote(r[cCred]))) : 0;
       rawNum = dv2 > 0 ? dv2 : (cv2 > 0 ? -cv2 : 0);
     }
     if (!rawNum || !isFinite(rawNum)) { skipped++; continue; }
@@ -4964,12 +4982,10 @@ function csvToImportPlan(text) {
 
     const ts = cDate >= 0 ? jts(r[cDate], cTime >= 0 ? r[cTime] : '', false) : 0;
     const tVal = ts > 0 ? ts : Date.now() + i;
-    const kind = csvResolveKind(cKind >= 0 ? r[cKind] : '', intVal);
-    const note = cNote >= 0 ? csvClean(r[cNote]).slice(0, 200) : '';
+    const kind = kNorm.includes('ابتدای بازه') || kNorm.includes('اول دوره') ? 'open' : csvResolveKind(kRaw, intVal);
     const stat = cStat >= 0 ? normSearch(r[cStat]) : '';
-    const isVoid = stat.includes('باطل');
+    const isVoid = stat.includes('باطل') ? 1 : 0;
 
-    const pNorm = normSearch(pname);
     if (!pMap[pNorm]) {
       const np = { name: pname, norm: pNorm };
       pMap[pNorm] = np;
@@ -4982,7 +4998,7 @@ function csvToImportPlan(text) {
       u: uKey,
       v: intVal,
       void: isVoid,
-      d: note ? { note } : undefined
+      n: note
     });
   }
 
@@ -5570,7 +5586,7 @@ function repChq() {
   const cq = cqs.filter(t => stOf(t) === CQ).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
   return '<div class="card"><div class="lbl">دفتر چک‌ها</div><div class="cards">' +
     [['open', 'در جریان'], ['cl', 'وصول‌شده'], ['bn', 'برگشتی']].map(([k, n]) => `<button class="chip${CQ === k ? ' on' : ''}" onclick="CQ='${k}';render()">${n} (${fa(cqs.filter(t => stOf(t) === k).length)})</button>`).join('') + '</div>' +
-    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · شماره ${esc(t.d.ck || '—')} · سررسید ${dd(t.d.cd)}${t.d.pend && !t.d.cl ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${fm(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
+    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · شماره ${esc(t.d.ck || '—')}${t.d.cd ? ' · سررسید ' + dd(t.d.cd) : ''}${t.d.pend && !t.d.cl ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${fm(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
     (cq.length ? `<div class="b" style="margin-top:6px"><span>جمع دریافتی</span><b class="num d">${fm(cq.filter(t => t.v < 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div><div class="b"><span>جمع پرداختی</span><b class="num c">${fm(cq.filter(t => t.v > 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div>` : '') +
     '</div>';
 }
@@ -5885,11 +5901,13 @@ async function dsv() {
 
 async function ac() {
   const n = ((await pr('نام ارز جدید:', '')) || '').replace(/[<>&"]/g, '').trim();
-  if (n) {
-    S.units.push(['x' + S.n++, n, '', 2]);
-    save();
-    render();
+  if (!n) return;
+  if (S.units.some(u => normSearch(u[1]) === normSearch(n))) {
+    return al(`واحد «${n}» از قبل وجود دارد.`);
   }
+  S.units.push(['x' + S.n++, n, '', 2]);
+  save();
+  render();
 }
 
 const readText = f => new Promise((res, rej) => {
@@ -6086,7 +6104,8 @@ async function importCSVFile(e) {
   const now = Date.now();
   plan.newPeople.forEach(np => {
     if (!pByNorm[np.norm]) {
-      const pObj = { id: S.n++, uid: nid(), name: np.name, arch: false, mt: now, ob: { st: 'zero', at: now } };
+      const hasOpen = plan.txs.some(t => t.pNorm === np.norm && t.k === 'open' && !t.void);
+      const pObj = { id: S.n++, uid: nid(), name: np.name, arch: 0, mt: now, ob: { st: hasOpen ? 'set' : 'zero', at: now } };
       S.people.push(pObj);
       pByNorm[np.norm] = pObj;
     }
@@ -6102,9 +6121,10 @@ async function importCSVFile(e) {
       k: t.k,
       u: t.u,
       v: t.v,
-      void: Boolean(t.void),
+      n: t.n || '',
+      void: t.void ? 1 : 0,
       mt: now,
-      d: t.d || undefined
+      d: t.d || {}
     });
   });
   san(S);

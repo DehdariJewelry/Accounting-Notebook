@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '1.22.8').replace(/^v/i, '');
+  const rawVer = (pkg.version || '1.22.9').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -244,6 +244,22 @@ export default defineConfig(() => {
               JSON.stringify({version: appVersion, buildId, buildTime}, null, 2)
             );
           }
+        },
+      },
+      {
+        name: 'vite-client-hmr-guard',
+        apply: 'serve',
+        transform(code, id) {
+          if (hmrEnabled) return null;
+          if (!id.includes('vite/dist/client/client.mjs') && id !== '/@vite/client') return null;
+          if (!code.includes('ws.send(JSON.stringify(data))')) return null;
+          return {
+            code: code.replace(
+              /ws\.send\(JSON\.stringify\(data\)\);?/g,
+              'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+            ),
+            map: null,
+          };
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like
