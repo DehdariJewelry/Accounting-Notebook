@@ -116,27 +116,62 @@ header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
 .shop-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  background: rgba(255,255,255,.12);
+  gap: 8px;
+  background: color-mix(in srgb, var(--ac) 16%, rgba(255,255,255,.08));
   color: var(--hfg);
-  border: 1px solid rgba(255,255,255,.28);
-  border-radius: 8px;
-  padding: 4px 10px;
-  min-height: 34px;
+  border: 1.5px solid color-mix(in srgb, var(--ac) 65%, rgba(255,255,255,.32));
+  border-radius: 10px;
+  padding: 5px 11px;
+  min-height: 38px;
   font-size: 13px;
   font-weight: 700;
-  max-width: 210px;
+  max-width: 245px;
   min-width: 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
 }
-.shop-btn:hover { background: rgba(255,255,255,.2); filter: none; }
-.shop-btn #shop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shop-caret { font-size: 11px; opacity: .85; flex: none; }
+.shop-btn:hover { background: color-mix(in srgb, var(--ac) 25%, rgba(255,255,255,.12)); filter: none; }
+.shop-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--d);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--d) 30%, transparent);
+  flex: none;
+}
+.shop-meta { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.2; }
+.shop-kicker { font-size: 10px; font-weight: 600; color: color-mix(in srgb, var(--hfg) 72%, transparent); }
+.shop-btn #shop-label { font-size: 13px; font-weight: 800; color: var(--hfg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.shop-caret { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; opacity: .88; flex: none; }
 .srch-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; max-width: 100%; min-width: 0; }
 .srch-kpi { background: var(--hd); border-radius: 10px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .srch-kpi small { display: block; font-size: 12px; color: var(--mut); }
 .srch-kpi b { font-size: 15px; }
-.shop-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--bd); border-radius: 10px; margin-bottom: 8px; background: var(--bg); flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
-.shop-card.act { border-color: var(--ac); background: var(--hd); }
+.shop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1.5px solid var(--bd);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  background: var(--bg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.shop-card.act {
+  border: 2px solid var(--ac);
+  background: color-mix(in srgb, var(--ac) 10%, var(--card));
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--ac) 16%, transparent);
+}
+.shop-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.shop-card-title { font-size: 16px; font-weight: 800; color: var(--fg); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.shop-act-mark { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--ac); }
+.shop-act-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--d); display: inline-block; }
+.shop-card-info { font-size: 13px; color: var(--mut); line-height: 1.6; display: flex; flex-direction: column; gap: 2px; }
+.shop-card-acts { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 6px; border-top: 1px dashed var(--bd); }
+details.calc-acc > summary { padding: 2px 0; }
+.calc-body { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--bd); }
 #tabs { display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; }
 button,
 label.btn,
@@ -231,7 +266,7 @@ input:focus, textarea:focus, select:focus {
 }
 input, textarea, select, button, .f, details > summary { scroll-margin-top: 70px; scroll-margin-bottom: 150px; }
 input.n { direction: ltr; text-align: right; }
-input[readonly] { background: var(--hd); font-weight: 700; }
+input[readonly] { background: var(--hd); font-weight: 700; color: var(--fg); border-style: dashed; cursor: default; }
 input:disabled { background: var(--hd); color: var(--mut); opacity: .92; cursor: not-allowed; }
 
 /* ---- دکمه‌ها ---- */
@@ -430,7 +465,9 @@ small, .wd { color: var(--mut); }
   .hbar { width: 100%; justify-content: space-between; }
   .brand-ico { width: 24px; height: 24px; }
   header b { font-size: 15.5px; }
-  .shop-btn { max-width: 58%; min-height: 30px; padding: 3px 8px; font-size: 12px; }
+  .shop-btn { max-width: 58%; min-height: 34px; padding: 3px 9px; gap: 6px; }
+  .shop-kicker { font-size: 9.5px; }
+  .shop-btn #shop-label { font-size: 12px; }
   #tabs {
     position: fixed;
     left: 0;
@@ -624,8 +661,12 @@ small, .wd { color: var(--mut); }
       <b>دفتر حساب</b>
     </div>
     <button type="button" id="shop-btn" class="shop-btn" onclick="openShopModal()" title="تغییر یا مدیریت مغازه">
-      <span id="shop-label">مغازه اصلی</span>
-      <span class="shop-caret">▾</span>
+      <span class="shop-dot" aria-hidden="true"></span>
+      <span class="shop-meta">
+        <span class="shop-kicker">مغازه فعال</span>
+        <span id="shop-label">مغازه اصلی</span>
+      </span>
+      <svg class="shop-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
   </div>
   <nav id="tabs">
@@ -701,6 +742,23 @@ const fresh = () => ({ people: [], tx: [], units: U.map(u => u.slice()), cw: Obj
 const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clone = x => JSON.parse(JSON.stringify(x));
 
+const cleanShopTxt = (v, mx) => String(v == null ? '' : v).replace(/[<>&"`']/g, '').trim().slice(0, mx || 120);
+
+function normalizeShopObj(s) {
+  const o = {
+    id: String(s.id).replace(/[^a-zA-Z0-9_-]/g, '') || 'default',
+    name: cleanShopTxt(s.name, 50) || 'مغازه',
+    created: Math.round(+s.created) || Date.now()
+  };
+  const addr = cleanShopTxt(s.addr, 140);
+  const phone = cleanShopTxt(s.phone, 40);
+  const note = cleanShopTxt(s.note, 140);
+  if (addr) o.addr = addr;
+  if (phone) o.phone = phone;
+  if (note) o.note = note;
+  return o;
+}
+
 function loadShops() {
   let x = null;
   try { x = JSON.parse(localStorage.getItem(SHOPS_KEY) || 'null'); } catch (e) {}
@@ -708,11 +766,7 @@ function loadShops() {
     const seen = {};
     const list = x.shops
       .filter(s => s && typeof s.id === 'string' && s.id.trim())
-      .map(s => ({
-        id: String(s.id).replace(/[^a-zA-Z0-9_-]/g, '') || 'default',
-        name: String(s.name || 'مغازه').trim().slice(0, 50) || 'مغازه',
-        created: Math.round(+s.created) || Date.now()
-      }))
+      .map(normalizeShopObj)
       .filter(s => !seen[s.id] && (seen[s.id] = 1));
     if (list.length) {
       const act = list.some(s => s.id === x.activeId) ? x.activeId : list[0].id;
@@ -829,6 +883,10 @@ function san(X) {
         arch: p.arch ? 1 : 0,
         mt: Math.round(+p.mt) || 0
       };
+      if (p.note) {
+        const nt = String(p.note).replace(/[<>&"`']/g, '').trim().slice(0, 120);
+        if (nt) o.note = nt;
+      }
       if (p.ob && typeof p.ob === 'object' && ['pending', 'zero', 'set'].includes(p.ob.st)) {
         o.ob = { st: p.ob.st, at: Math.round(+p.ob.at) || 0 };
       }
@@ -1637,19 +1695,22 @@ function sw(el) {
 }
 
 function mi(el) {
+  if (!el || el.readOnly) return;
   lv(el);
   el.dataset.r = Math.round(num(el.value) * mu());
   sw(el);
   if (V === 'form') {
-    if (el.id !== 'tot' || GA()) rc();
-    else if (F.mode === 'cv') cvUpd('tot');
+    if (F.mode === 'cv' && F.u === 'irr' && F.tu !== 'g') cvUpd(el.id);
+    else if (el.id !== 'tot' || GA()) rc(el.id);
   }
 }
 
 function sd(el, r) {
-  el.dataset.r = r;
-  el.value = String(r / mu());
-  lv(el);
+  if (!el) return;
+  const val = Math.round(+r || 0);
+  el.dataset.r = val;
+  el.value = val ? String(val / mu()) : '';
+  if (val) lv(el);
   sw(el);
 }
 
@@ -1856,9 +1917,17 @@ function cvFillAll() {
     }
     rc();
   } else if (F.u === 'irr') {
-    if ($('fq')) sd($('fq'), Math.abs(b));
-    if (F.tu === 'g') rc('fq');
-    else cvUpd('fq');
+    if (F.tu === 'g') {
+      if ($('fq')) sd($('fq'), Math.abs(b));
+      rc('fq');
+    } else {
+      const rt = $('rt') ? (+$('rt').dataset.r || 0) : 0;
+      if (!rt) return al('ابتدا نرخ توافقی را وارد کنید تا مقدار تبدیل با کل مانده محاسبه شود.');
+      const decT = un(F.tu)[3];
+      const maxQ2 = CC(F.tu) ? Math.floor(Math.abs(b) / rt) : Math.round((Math.abs(b) / rt) * 10 ** decT) / 10 ** decT;
+      if ($('fq2')) { $('fq2').value = maxQ2 ? String(maxQ2) : ''; lv($('fq2')); }
+      cvUpd('fq2');
+    }
   } else {
     if ($('fq')) {
       $('fq').value = String(absHuman);
@@ -1878,9 +1947,17 @@ function cvApplyRem() {
   if (F.u === 'irr') {
     const remIrr = Math.round(wantRem * (S.cur === 'irt' ? 10 : 1));
     const convIrr = Math.max(0, absB - remIrr);
-    if ($('fq')) sd($('fq'), convIrr);
-    if (F.tu === 'g') rc('fq');
-    else cvUpd('fq');
+    if (F.tu === 'g') {
+      if ($('fq')) sd($('fq'), convIrr);
+      rc('fq');
+    } else {
+      const rt = $('rt') ? (+$('rt').dataset.r || 0) : 0;
+      if (!rt) return;
+      const decT = un(F.tu)[3];
+      const q2 = CC(F.tu) ? Math.floor(convIrr / rt) : Math.round((convIrr / rt) * 10 ** decT) / 10 ** decT;
+      if ($('fq2')) { $('fq2').value = q2 ? String(q2) : ''; lv($('fq2')); }
+      cvUpd('fq2');
+    }
     return;
   }
   const absHuman = absB / 10 ** dec;
@@ -1962,7 +2039,8 @@ function cvUpd(srcField) {
     if (q2El && rtEl && totEl) {
       const q2 = CC(tu) ? Math.round(num(q2El.value)) : num(q2El.value);
       const r = +rtEl.dataset.r || 0;
-      if (srcField !== 'tot' && q2 && r) sd(totEl, Math.round(q2 * r));
+      if (q2 && r) sd(totEl, Math.round(q2 * r));
+      else sd(totEl, 0);
       const hint = $('cv_hint');
       if (hint) {
         const b = Math.abs(cvBalOf('irr'));
@@ -1995,16 +2073,11 @@ function rc(srcField) {
     if (fqEl && mzEl && fwEl) {
       const m = +mzEl.dataset.r || 0;
       const irr = +fqEl.dataset.r || 0;
-      if (srcField === 'fw') {
-        const w = num(fwEl.value);
-        if (m && w) sd(fqEl, Math.round(w * m / dv()));
+      if (m && irr) {
+        const w = Math.round(irr * dv() / m * 1000) / 1000;
+        fwEl.value = String(w);
       } else {
-        if (m && irr) {
-          const w = Math.round(irr * dv() / m * 1000) / 1000;
-          fwEl.value = String(w);
-        } else if (!irr) {
-          fwEl.value = '';
-        }
+        fwEl.value = '';
       }
     }
     cvUpd();
@@ -2038,11 +2111,13 @@ function rc(srcField) {
     }
     const w = num($('fw').value);
     if (m && w) sd(t, Math.round(w * m / dv()));
+    else sd(t, 0);
     if (F.mode === 'cv') cvUpd();
     return;
   }
   const r = +$('rt').dataset.r || 0, q = qd().q;
   if (r && q) sd(t, Math.round(r * q));
+  else sd(t, 0);
   if (F.mode === 'cv') cvUpd();
 }
 
@@ -2624,13 +2699,7 @@ function np(k) {
     F[k] = ex.id;
     return rp(k);
   }
-  const id = S.n++;
-  S.people.push({ id, uid: nid(), name: n, arch: 0, mt: Date.now(), ob: { st: 'pending', at: Date.now() } });
-  lg('شخص جدید: ' + n);
-  save();
-  const snapF = clone(F);
-  snapF[k] = id;
-  openOb(id, 'form', snapF, k);
+  openNewPerson(n, 'form', clone(F), k);
 }
 
 function rpm() {
@@ -2720,30 +2789,30 @@ function rf() {
     if (u !== 'irr' && tu === 'irr') {
       if (u === 'g') {
         f += duo(fi('fw', 'وزن تبدیل (گرم)', 'inputmode="decimal" oninput="lv(this);rc()"'), mf('mz', 'مظنه (قیمت مثقال)')) +
-          remHelper + '<div class="eq" id="pg"></div>' + mf('tot', 'مبلغ معادل (' + cn() + ')');
+          remHelper + '<div class="eq" id="pg"></div>' + mf('tot', 'مبلغ معادل — محاسبه خودکار', 'readonly tabindex="-1"');
       } else {
         const q = fi('fq', CC(u) ? 'تعداد سکه' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ ارز' : 'تعداد', 'inputmode="decimal" oninput="lv(this);rc()"');
         const cw = CC(u) ? '<div class="eq" id="cw"></div>' : '';
-        f += duo(q, mf('rt', 'نرخ توافقی هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + remHelper + cw + mf('tot', 'مبلغ معادل (' + cn() + ')');
+        f += duo(q, mf('rt', 'نرخ توافقی هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + remHelper + cw + mf('tot', 'مبلغ معادل — محاسبه خودکار', 'readonly tabindex="-1"');
       }
     } else if (u === 'irr' && tu === 'g') {
       f += mf('fq', 'مبلغ پولی تبدیل‌شونده (' + cn() + ')') + remHelper +
-        duo(mf('mz', 'مظنه توافقی (قیمت مثقال)'), fi('fw', 'وزن طلای معادل ۷۵۰ (گرم)', 'inputmode="decimal" oninput="lv(this);rc(\'fw\')"')) +
+        duo(mf('mz', 'مظنه توافقی (قیمت مثقال)'), fi('fw', 'وزن طلای معادل ۷۵۰ (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) +
         '<div class="eq" id="pg"></div>';
     } else if (u === 'irr') {
       f += duo(fi('fq2', (CC(tu) ? 'تعداد ' : tgtD === 3 ? 'وزن ' : 'مقدار ') + un(tu)[1], 'inputmode="decimal" oninput="lv(this);cvUpd(\'fq2\')"'), mf('rt', 'نرخ توافقی هر ' + (CC(tu) ? 'عدد' : tgtD === 3 ? 'گرم' : 'واحد'))) +
-        '<div class="eq" id="cv_hint"></div>' + mf('tot', 'مبلغ پولی تبدیل‌شونده (' + cn() + ')');
+        '<div class="eq" id="cv_hint"></div>' + mf('tot', 'مبلغ پولی تبدیل‌شونده — محاسبه خودکار', 'readonly tabindex="-1"');
     } else if (u !== 'irr' && tu === 'g') {
       const q = fi('fq', CC(u) ? 'تعداد سکه برای طلایی کردن' : 'وزن پارسیان (گرم)', 'inputmode="decimal" oninput="lv(this);cvUpd(\'fq\')"');
       const ckDef = grp(u) === 'cp' ? '750' : '900';
       const cwFld = CC(u) ? fi('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (S.cw[u] || 0) + '" inputmode="decimal" oninput="cvUpd()"') : '';
       const ckFld = fi('cv_ck', 'عیار (هزارم)', 'value="' + ckDef + '" inputmode="decimal" oninput="cvUpd()"');
-      f += q + remHelper + (cwFld ? duo(cwFld, ckFld) : ckFld) + fi('fw', 'وزن معادل ۷۵۰ ثبت‌شده در حساب طلا (گرم)', 'readonly');
+      f += q + remHelper + (cwFld ? duo(cwFld, ckFld) : ckFld) + fi('fw', 'وزن معادل ۷۵۰ ثبت‌شده در حساب طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
     } else if (u === 'g' && CC(tu)) {
       const q2 = fi('fq2', 'تعداد سکه ' + un(tu)[1], 'inputmode="numeric" oninput="lv(this);cvUpd()"');
       const cwFld = fi('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (S.cw[tu] || 0) + '" inputmode="decimal" oninput="cvUpd()"');
       const ckFld = fi('cv_ck', 'عیار (هزارم)', 'value="900" inputmode="decimal" oninput="cvUpd()"');
-      f += q2 + duo(cwFld, ckFld) + fi('fw', 'وزن ۷۵۰ کسر/تبدیل‌شده از مانده طلا (گرم)', 'readonly');
+      f += q2 + duo(cwFld, ckFld) + fi('fw', 'وزن ۷۵۰ کسر/تبدیل‌شده از مانده طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
     }
     f += '<div class="cv-prev" id="cv_prev"></div>';
     $('fl').innerHTML = f;
@@ -2772,8 +2841,8 @@ function rf() {
   if (u === 'g' && pm) {
     f = `<div class="cards two"><button type="button" class="chip${ga ? '' : ' on'}" onclick="gmode('w')">ورود بر اساس وزن</button><button type="button" class="chip${ga ? ' on' : ''}" onclick="gmode('a')">ورود بر اساس مبلغ</button></div>`;
     f += ga
-      ? duo(mf('mz', 'مظنه (قیمت مثقال)'), mf('tot', 'مبلغ معامله')) + fi('fw', 'وزن معادل (گرم) — خودکار', 'readonly') + '<div class="eq" id="eq" style="display:none"></div><div class="eq" id="pg"></div>'
-      : duo(fi('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="lv(this);rc()"'), mf('mz', 'مظنه (قیمت مثقال)')) + '<div class="eq" id="pg"></div>' + mf('tot', 'مبلغ کل');
+      ? duo(mf('mz', 'مظنه (قیمت مثقال)'), mf('tot', 'مبلغ معامله')) + fi('fw', 'وزن معادل (گرم) — محاسبه خودکار', 'readonly tabindex="-1"') + '<div class="eq" id="eq" style="display:none"></div><div class="eq" id="pg"></div>'
+      : duo(fi('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="lv(this);rc()"'), mf('mz', 'مظنه (قیمت مثقال)')) + '<div class="eq" id="pg"></div>' + mf('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"');
   } else if (u === 'g' && WO()) {
     f = fi('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="lv(this);rc()"');
   } else if (u === 'g') {
@@ -2788,7 +2857,7 @@ function rf() {
   } else {
     const q = fi('fq', CC(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد', 'inputmode="decimal" oninput="lv(this);rc()"');
     const cw = CC(u) ? '<div class="eq" id="cw"></div>' : '';
-    f = pm ? duo(q, mf('rt', 'نرخ هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + mf('tot', 'مبلغ کل') : q + cw;
+    f = pm ? duo(q, mf('rt', 'نرخ هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + mf('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw;
   }
 
   $('fl').innerHTML = f;
@@ -3096,14 +3165,13 @@ function fillEdit(x, all) {
       setm('fq', Math.abs(x.v));
       if (tu === 'g') {
         setm('mz', d.m || 0);
-        setv('fw', String((d.q || 0) / 1000));
         rc('fq');
       } else {
         setv('fq2', String((d.q || 0) / 10 ** (CC(tu) ? 0 : un(tu)[3])));
         lv($('fq2'));
         setm('rt', d.r || 0);
-        setm('tot', Math.abs(x.v));
-        cvUpd('tot');
+        cvUpd('fq2');
+        if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
       }
     } else if (tu === 'irr') {
       const qv = d.q != null ? d.q : Math.abs(x.v);
@@ -3112,13 +3180,13 @@ function fillEdit(x, all) {
         setv('fw', String(qv / 1000));
         lv($('fw'));
         rc();
-        setm('tot', Math.abs(x.v));
+        if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
       } else {
         setv('fq', String(qv / 10 ** (CC(u) ? 0 : dec)));
         lv($('fq'));
         setm('rt', d.r || 0);
         rc();
-        setm('tot', Math.abs(x.v));
+        if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
       }
       cvUpd();
     } else {
@@ -3162,7 +3230,7 @@ function fillEdit(x, all) {
       if (GA()) setm('tot', Math.abs(x.v));
       else { setv('fw', String(qv / 1000)); lv($('fw')); }
       rc();
-      setm('tot', Math.abs(x.v));
+      if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
     } else {
       setv('fw', String(qv / 1000));
       lv($('fw'));
@@ -3188,8 +3256,11 @@ function fillEdit(x, all) {
   } else {
     setv('fq', String(qv / 10 ** (CC() ? 0 : dec)));
     lv($('fq'));
-    if (pmd) { setm('rt', d.r || 0); rc(); setm('tot', Math.abs(x.v)); }
-    else rc();
+    if (pmd) {
+      setm('rt', d.r || 0);
+      rc();
+      if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
+    } else rc();
   }
   setv('fd', jd(x.t));
   dwu('fd');
@@ -3401,18 +3472,104 @@ const dupN = (n, ex) => {
   return S.people.find(p => normSearch(p.name) === nn && p.id !== ex) || null;
 };
 
-function addP() {
-  const n = $('nm').value.trim();
-  if (!n) return al('نام شخص را بنویسید.');
-  const dup = dupN(n);
-  if (dup) return al(dup.arch ? `شخصی با نام «${dup.name}» در بایگانی وجود دارد. از بخش تنظیمات می‌توانید او را بازگردانید.` : 'شخصی با این نام از قبل هست.');
+let NPF = { name: '', note: '', obMode: 'ob', ret: 'people', retForm: null, retKey: null };
+
+function openNewPerson(prefillName, ret, retForm, retKey) {
+  V = 'newperson';
+  NPF = {
+    name: String(prefillName || '').trim(),
+    note: '',
+    obMode: 'ob',
+    ret: ret || 'people',
+    retForm: retForm || null,
+    retKey: retKey || null
+  };
+  render();
+  window.scrollTo(0, 0);
+}
+
+function npSetOb(mode) {
+  NPF.name = $('np_name') ? $('np_name').value : NPF.name;
+  NPF.note = $('np_note') ? $('np_note').value : NPF.note;
+  NPF.obMode = mode === 'zero' ? 'zero' : 'ob';
+  render();
+}
+
+function npCheckHint() {
+  const h = $('np_hint'), nEl = $('np_name');
+  if (!h || !nEl) return;
+  const v = nEl.value.trim();
+  if (!v) { h.innerHTML = ''; return; }
+  const dup = dupN(v);
+  if (!dup) { h.innerHTML = ''; return; }
+  h.innerHTML = dup.arch
+    ? `<small class="w">شخصی با نام «${esc(dup.name)}» در بایگانی وجود دارد. با زدن دکمه ثبت می‌توانید او را بازگردانی کنید.</small>`
+    : `<small class="c">طرف حسابی با نام «${esc(dup.name)}» از قبل در دفتر وجود دارد.</small>`;
+}
+
+function cancelNewPerson() {
+  if (NPF.ret === 'form' && NPF.retForm) {
+    V = 'form';
+    F = NPF.retForm;
+    render();
+    return;
+  }
+  go('people');
+}
+
+async function submitNewPerson() {
+  const name = ($('np_name') ? $('np_name').value : NPF.name).trim();
+  const note = ($('np_note') ? $('np_note').value : NPF.note).replace(/[<>&"`']/g, '').trim().slice(0, 120);
+  if (!name) {
+    if ($('np_name')) $('np_name').focus();
+    return al('نام طرف حساب را وارد کنید.');
+  }
+  const dup = dupN(name);
+  if (dup) {
+    if (dup.arch) {
+      if (!await cf(`شخصی با نام «${dup.name}» در بایگانی وجود دارد. از بایگانی خارج و انتخاب شود؟`)) return;
+      dup.arch = 0;
+      dup.mt = Date.now();
+      if (note && !dup.note) dup.note = note;
+      lg('بازگردانی از بایگانی ' + dup.name);
+      save();
+      PQ = '';
+      if (NPF.ret === 'form' && NPF.retForm) {
+        V = 'form';
+        F = NPF.retForm;
+        if (NPF.retKey) F[NPF.retKey] = dup.id;
+        render();
+        return;
+      }
+      return go('person', dup.id);
+    }
+    return al('طرف حسابی با این نام از قبل ثبت شده است.');
+  }
+
+  const now = Date.now();
   const id = S.n++;
-  S.people.push({ id, uid: nid(), name: n, arch: 0, mt: Date.now(), ob: { st: 'pending', at: Date.now() } });
-  lg('شخص جدید: ' + n);
+  const obSt = NPF.obMode === 'zero' ? 'zero' : 'pending';
+  const personObj = { id, uid: nid(), name, arch: 0, mt: now, ob: { st: obSt, at: now } };
+  if (note) personObj.note = note;
+  S.people.push(personObj);
+  lg('شخص جدید: ' + name + (obSt === 'zero' ? ' (حساب صفر)' : ''));
   save();
   PQ = '';
-  openOb(id, 'people');
+
+  if (NPF.obMode === 'zero') {
+    if (NPF.ret === 'form' && NPF.retForm) {
+      V = 'form';
+      F = NPF.retForm;
+      if (NPF.retKey) F[NPF.retKey] = id;
+      render();
+      return;
+    }
+    return go('person', id);
+  }
+  openOb(id, NPF.ret === 'form' ? 'form' : 'people', NPF.retForm, NPF.retKey);
 }
+
+function addP() { openNewPerson(PQ); }
 
 async function rn() {
   const p = S.people.find(x => x.id === PID);
@@ -3777,10 +3934,12 @@ const csvUnit = k => k === 'irr' ? cn() : (un(k)[2] || 'عدد');
 const csvEffLabel = t => t.void ? 'باطل‌شده' : (effT(t) ? 'مؤثر در مانده' : (t.d && t.d.bn ? 'چک برگشتی (بدون اثر)' : 'در انتظار وصول (بدون اثر)'));
 
 function csv(rows, name) {
-  saveBlob(new Blob([rowsCSV(rows)], { type: 'text/csv;charset=utf-8' }), fname(name + '-' + curShop().name) + '-' + tj().replace(/\//g, '-') + '.csv');
+  const filename = fname(name + '-' + curShop().name) + '-' + tj().replace(/\//g, '-') + '.csv';
+  saveBlob(new Blob([rowsCSV(rows)], { type: 'text/csv;charset=utf-8' }), filename);
+  return filename;
 }
 
-function xt() {
+async function xt() {
   const sorted = S.tx.slice().sort((a, b) => a.t - b.t || a.id - b.id);
   const shop = curShop().name;
   const rows = [
@@ -3807,7 +3966,15 @@ function xt() {
       csvEffLabel(t)
     ]);
   });
-  csv(rows, 'transactions');
+  const filename = csv(rows, 'transactions');
+  await al(`✔ خروجی CSV تراکنش‌های مغازه «${shop}» دانلود شد.\nنام فایل: ${filename}\nتعداد رکوردها: ${fa(sorted.length)} تراکنش`);
+}
+
+async function xb() {
+  const shop = curShop().name;
+  const rows = buildStmtAll().csv();
+  const filename = csv(rows, 'balances');
+  await al(`✔ خروجی CSV مانده اشخاص مغازه «${shop}» دانلود شد.\nنام فایل: ${filename}`);
 }
 
 function rs(k, el) {
@@ -3815,6 +3982,11 @@ function rs(k, el) {
   if (v > 0) S.rt[k] = v;
   else delete S.rt[k];
   save();
+  const sm = $('calc_rt_sum');
+  if (sm) {
+    const cnt = S.units.filter(u => u[0] !== 'irr' && S.rt[u[0]] > 0).length;
+    sm.textContent = cnt ? `${fa(cnt)} نرخ ثبت‌شده` : 'نرخی ثبت نشده';
+  }
 }
 
 function stt() {
@@ -4508,12 +4680,15 @@ const rowsCSV = rows => '\ufeff' + rows.map(r => r.map(c => {
 }).join(',')).join('\r\n');
 
 function saveBlob(blob, fn) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = fn;
+  a.rel = 'noopener';
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { try { a.remove(); URL.revokeObjectURL(a.href); } catch (e) {} }, 3000);
+  setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (e) {} }, 10000);
 }
 
 const fname = b => String(b).replace(/[\\/:*?"<>|\u200f\u200e]/g, '-').replace(/\s+/g, '-').slice(0, 120);
@@ -5007,9 +5182,136 @@ function csvToImportPlan(text) {
 }
 
 // ================= مدیریت مغازه‌ها (کاملاً ایزوله و مستقل) =================
-async function switchShop(id) {
+let SHF = { editId: '', name: '', addr: '', phone: '', note: '', ret: 'set' };
+
+function shopCardHTML(s, inModal) {
+  const act = s.id === CUR_SHOP_ID;
+  const infoParts = [];
+  if (s.addr) infoParts.push(`<span>آدرس: ${esc(s.addr)}</span>`);
+  if (s.phone) infoParts.push(`<span>تلفن: <span class="num">${esc(s.phone)}</span></span>`);
+  if (s.note) infoParts.push(`<span>توضیح: ${esc(s.note)}</span>`);
+  if (!infoParts.length) infoParts.push(`<span>ثبت‌شده در ${jd(s.created || Date.now())}</span>`);
+
+  const swAttr = inModal ? `data-sw="${esc(s.id)}"` : `onclick="switchShop('${esc(s.id)}')"`;
+  const edAttr = inModal ? `data-ed="${esc(s.id)}"` : `onclick="openShopForm('${esc(s.id)}','set')"`;
+  const dlAttr = inModal ? `data-dl="${esc(s.id)}"` : `onclick="deleteShop('${esc(s.id)}')"`;
+
+  return `<div class="shop-card${act ? ' act' : ''}">
+    <div class="shop-card-top">
+      <div class="shop-card-title">${esc(s.name)}</div>
+      ${act ? '<span class="shop-act-mark"><span class="shop-act-dot" aria-hidden="true"></span>مغازه فعال</span>' : '<small>غیرفعال</small>'}
+    </div>
+    <div class="shop-card-info">${infoParts.join('')}</div>
+    <div class="shop-card-acts">
+      ${act ? '' : `<button type="button" class="pri sm" ${swAttr}>انتخاب و ورود به مغازه</button>`}
+      <button type="button" class="sm" ${edAttr}>ویرایش مشخصات</button>
+      ${SHOPS.shops.length > 1 ? `<button type="button" class="sm bad" ${dlAttr}>حذف</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function openShopForm(editId, ret) {
+  const ex = editId ? SHOPS.shops.find(x => x.id === editId) : null;
+  V = 'newshop';
+  SHF = {
+    editId: ex ? ex.id : '',
+    name: ex ? ex.name : '',
+    addr: ex ? (ex.addr || '') : '',
+    phone: ex ? (ex.phone || '') : '',
+    note: ex ? (ex.note || '') : '',
+    ret: ret || 'set'
+  };
+  render();
+  window.scrollTo(0, 0);
+}
+
+function shCheckHint() {
+  const h = $('sh_hint'), nEl = $('sh_name');
+  if (!h || !nEl) return;
+  const v = nEl.value.trim();
+  if (!v) { h.innerHTML = ''; return; }
+  const dup = SHOPS.shops.find(x => normSearch(x.name) === normSearch(v) && x.id !== SHF.editId);
+  h.innerHTML = dup ? `<small class="c">مغازه‌ای با نام «${esc(dup.name)}» از قبل وجود دارد.</small>` : '';
+}
+
+function cancelShopForm() {
+  if (SHF.ret === 'set') {
+    SET_TAB = 'shops';
+    return go('set');
+  }
+  go('home');
+}
+
+async function submitShopForm() {
+  const name = cleanShopTxt($('sh_name') ? $('sh_name').value : SHF.name, 50);
+  const addr = cleanShopTxt($('sh_addr') ? $('sh_addr').value : SHF.addr, 140);
+  const phone = cleanShopTxt($('sh_phone') ? $('sh_phone').value : SHF.phone, 40);
+  const note = cleanShopTxt($('sh_note') ? $('sh_note').value : SHF.note, 140);
+  if (!name) {
+    if ($('sh_name')) $('sh_name').focus();
+    return al('نام مغازه را وارد کنید.');
+  }
+  if (SHOPS.shops.some(x => x.id !== SHF.editId && normSearch(x.name) === normSearch(name))) {
+    return al('مغازه‌ای با این نام از قبل وجود دارد.');
+  }
+
+  if (SHF.editId) {
+    const sh = SHOPS.shops.find(x => x.id === SHF.editId);
+    if (!sh) return cancelShopForm();
+    sh.name = name;
+    if (addr) sh.addr = addr; else delete sh.addr;
+    if (phone) sh.phone = phone; else delete sh.phone;
+    if (note) sh.note = note; else delete sh.note;
+    saveShops();
+    updateShopBadge();
+    SET_TAB = 'shops';
+    go(SHF.ret === 'home' ? 'home' : 'set');
+    return;
+  }
+
+  const id = 's_' + nid();
+  const obj = { id, name, created: Date.now() };
+  if (addr) obj.addr = addr;
+  if (phone) obj.phone = phone;
+  if (note) obj.note = note;
+  SHOPS.shops.push(obj);
+  saveShops();
+  const retView = SHF.ret === 'set' ? 'set' : 'home';
+  if (retView === 'set') SET_TAB = 'shops';
+  await switchShop(id, retView);
+  await al(`✔ مغازه «${name}» ساخته و به‌عنوان مغازه فعال انتخاب شد.`);
+}
+
+function vNewShop() {
+  const isEd = !!SHF.editId;
+  return `<div class="mob-pane">
+    <div class="top"><button class="sm" onclick="cancelShopForm()">بازگشت</button><h2>${isEd ? 'ویرایش مشخصات مغازه' : 'ساخت مغازه جدید'}</h2></div>
+    <div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">اطلاعات مغازه</div>
+        ${fi('sh_name', 'نام مغازه یا شعبه *', `value="${esc(SHF.name)}" placeholder="مثلاً گالری طلای زرین / شعبه بازار" oninput="SHF.name=this.value;shCheckHint()"`, '')}
+        <div id="sh_hint" style="margin:2px 0 6px"></div>
+        ${fi('sh_addr', 'آدرس مغازه (اختیاری)', `value="${esc(SHF.addr)}" placeholder="مثلاً بازار بزرگ، پاساژ …، پلاک ۱۲" oninput="SHF.addr=this.value"`, '')}
+        ${fi('sh_phone', 'شماره تماس (اختیاری)', `value="${esc(SHF.phone)}" placeholder="مثلاً ۰۲۱۵۵۵۵ یا ۰۹۱۲…" oninput="SHF.phone=this.value"`, '')}
+        ${fi('sh_note', 'توضیح یا مشخصات (اختیاری)', `value="${esc(SHF.note)}" placeholder="مثلاً حساب اصلی آبشده یا صندوق شعبه" oninput="SHF.note=this.value"`, '')}
+      </div>
+      <div class="card">
+        <small class="hint">حساب، اشخاص، معاملات، چک‌ها و گزارش‌های هر مغازه کاملاً مستقل و بدون تداخل با سایر مغازه‌ها نگهداری می‌شود.</small>
+      </div>
+    </div>
+    <div class="subbar">
+      <button type="button" class="pri wide" onclick="submitShopForm()">${isEd ? 'ذخیره تغییرات مغازه' : 'ثبت و ورود به مغازه جدید'}</button>
+    </div>
+  </div>`;
+}
+
+async function switchShop(id, targetView) {
   if (!SHOPS.shops.some(s => s.id === id)) return;
-  if (id === CUR_SHOP_ID) return;
+  const tv = targetView || 'home';
+  if (id === CUR_SHOP_ID) {
+    if (V !== tv) go(tv);
+    return;
+  }
   await flush();
   unlisten();
   if (DB) {
@@ -5019,7 +5321,7 @@ async function switchShop(id) {
   S = null; RAW = null; SF = false; CORR = 0; KNOWN = 0; NOTE = 0; DIRTY = 0; PUMP = null;
   GEN++;
   BC = { g: -1, m: {} };
-  V = 'home'; PID = 0; F = {}; PQ = ''; TXN = 40; CQ = 'open'; RS = 'per'; CUR_DOC = null;
+  V = tv; PID = 0; F = {}; PQ = ''; TXN = 40; CQ = 'open'; RS = 'per'; CUR_DOC = null;
   SET_EDIT = { dv: false, cw: false };
   PRS.rep = { k: 'day', a: null };
   PRS.pst = { k: 'all', a: null };
@@ -5033,7 +5335,7 @@ async function switchShop(id) {
 }
 
 async function createShop(rawName) {
-  const name = String(rawName || '').trim().slice(0, 50);
+  const name = cleanShopTxt(rawName, 50);
   if (!name) return al('نام مغازه را وارد کنید.');
   if (SHOPS.shops.some(s => normSearch(s.name) === normSearch(name))) {
     return al('مغازه‌ای با این نام از قبل وجود دارد.');
@@ -5047,7 +5349,7 @@ async function createShop(rawName) {
 async function renameShop(id, rawName) {
   const s = SHOPS.shops.find(x => x.id === id);
   if (!s) return;
-  const name = String(rawName || '').trim().slice(0, 50);
+  const name = cleanShopTxt(rawName, 50);
   if (!name || name === s.name) return;
   if (SHOPS.shops.some(x => x.id !== id && normSearch(x.name) === normSearch(name))) {
     return al('مغازه دیگری با این نام وجود دارد.');
@@ -5104,24 +5406,10 @@ function openShopModal() {
   const draw = () => {
     mo.innerHTML = `<div class="md">
       <div class="top" style="margin-bottom:6px"><h3 style="margin:0">انتخاب و مدیریت مغازه</h3><button type="button" class="sm" id="shm-x">بستن</button></div>
-      <p class="hint" style="margin-bottom:10px">حساب، اشخاص، تراکنش‌ها، چک‌ها و سود و زیان هر مغازه کاملاً جداگانه ذخیره می‌شود و هیچ تداخلی با مغازه‌های دیگر ندارد.</p>
-      <div id="shm-list">${SHOPS.shops.map(s => {
-        const act = s.id === CUR_SHOP_ID;
-        return `<div class="shop-card${act ? ' act' : ''}">
-          <div><b>${esc(s.name)}</b>${act ? ' <small class="d">(فعال)</small>' : ''}</div>
-          <div class="row" style="margin:0">
-            ${act ? '' : `<button type="button" class="pri sm" data-sw="${esc(s.id)}">ورود به مغازه</button>`}
-            <button type="button" class="sm" data-rn="${esc(s.id)}">تغییر نام</button>
-            ${SHOPS.shops.length > 1 ? `<button type="button" class="sm bad" data-dl="${esc(s.id)}">حذف</button>` : ''}
-          </div>
-        </div>`;
-      }).join('')}</div>
-      <div style="border-top:1px solid var(--bd);padding-top:10px;margin-top:6px">
-        <div class="lbl">افزودن مغازه جدید</div>
-        <div class="row" style="flex-wrap:nowrap">
-          <input id="shm-new" placeholder="نام مغازه (مثلاً شعبه ۲ / طلای آریا)">
-          <button type="button" class="pri" id="shm-add" style="white-space:nowrap">افزودن</button>
-        </div>
+      <p class="hint" style="margin-bottom:10px">حساب، اشخاص، تراکنش‌ها، چک‌ها و سود و زیان هر مغازه کاملاً جداگانه ذخیره می‌شود.</p>
+      <div id="shm-list" style="max-height:55vh;overflow-y:auto">${SHOPS.shops.map(s => shopCardHTML(s, true)).join('')}</div>
+      <div style="border-top:1px solid var(--bd);padding-top:10px;margin-top:8px">
+        <button type="button" class="pri wide" id="shm-new-btn">+ افزودن مغازه جدید</button>
       </div>
     </div>`;
 
@@ -5133,15 +5421,11 @@ function openShopModal() {
         await switchShop(sid);
       };
     });
-    mo.querySelectorAll('[data-rn]').forEach(b => {
-      b.onclick = async () => {
-        const sid = b.getAttribute('data-rn');
-        const sh = curShop(sid);
-        const nn = await pr('نام جدید مغازه:', sh.name);
-        if (nn !== null) {
-          await renameShop(sid, nn);
-          draw();
-        }
+    mo.querySelectorAll('[data-ed]').forEach(b => {
+      b.onclick = () => {
+        const sid = b.getAttribute('data-ed');
+        mo.remove();
+        openShopForm(sid, 'home');
       };
     });
     mo.querySelectorAll('[data-dl]').forEach(b => {
@@ -5151,16 +5435,10 @@ function openShopModal() {
         await deleteShop(sid);
       };
     });
-    const addBtn = mo.querySelector('#shm-add');
-    const inp = mo.querySelector('#shm-new');
-    const doAdd = async () => {
-      const v = inp.value;
-      if (!v.trim()) return al('نام مغازه را وارد کنید.');
+    mo.querySelector('#shm-new-btn').onclick = () => {
       mo.remove();
-      await createShop(v);
+      openShopForm(null, 'home');
     };
-    addBtn.onclick = doAdd;
-    inp.onkeydown = e => { if (e.key === 'Enter') doAdd(); };
   };
   document.body.appendChild(mo);
   draw();
@@ -5172,13 +5450,14 @@ function vHome() {
   return `<div class="mob-pane">
     <div class="top"><h2>ثبت تراکنش <small style="font-weight:700">(${esc(curShop().name)})</small></h2><small>${jfull(Date.now())}${hh(Date.now()) ? ' — تعطیل: ' + hh(Date.now()) : ''}</small></div>
     <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openF('${m}')"><b>${TT[m]}</b><small>${(m === 'buy' || m === 'sell') ? 'طلا، سکه و ارز با مبلغ' : 'نقد، چک، طلا، حواله و تبدیل'}</small></button>`).join('')}</div>
-    <div class="card"><div class="lbl">جستجو و گزارش مالی</div><div class="duo"><button onclick="openSearch()">جستجوی هوشمند معاملات</button><button onclick="openChart()">نمودار سود و زیان</button></div></div>` +
-    (c.length ? `<div class="card mob-scroll"><div class="lbl">چک‌های در جریان (${fa(c.length)})</div>${c.map(t => {
-      const n = Math.round((day0(t.d.cd) - t0) / 864e5);
-      const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + fa(n) + ' روز دیگر', 'w'] : ['', ''];
-      return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · <span class="num">${fm(t.v, 'irr')}</span> · ${dd(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="cl(${t.id})">وصول</button><button class="bad sm" onclick="bnc(${t.id})">برگشت</button></span></div>`;
-    }).join('')}</div>` : '') +
-  `</div>`;
+    <div class="mob-scroll">` +
+      (c.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${fa(c.length)})</div>${c.map(t => {
+        const n = Math.round((day0(t.d.cd) - t0) / 864e5);
+        const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + fa(n) + ' روز دیگر', 'w'] : ['', ''];
+        return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${esc(nm(t.p))} · <span class="num">${fm(t.v, 'irr')}</span> · ${dd(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="cl(${t.id})">وصول</button><button class="bad sm" onclick="bnc(${t.id})">برگشت</button></span></div>`;
+      }).join('')}</div>` : '') +
+    `</div>
+  </div>`;
 }
 
 function vForm() {
@@ -5209,7 +5488,34 @@ function plist() {
   $('plist').innerHTML = L.map(p => {
     const pend = p.ob && p.ob.st === 'pending';
     return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
-  }).join('') || '<p><small>شخصی پیدا نشد.</small></p>';
+  }).join('') || `<div class="card"><small>شخصی پیدا نشد.</small>${PQ.trim() ? `<div style="margin-top:8px"><button type="button" class="pri sm" onclick="openNewPerson(PQ)">+ ساخت طرف حساب «${esc(PQ.trim())}»</button></div>` : ''}</div>`;
+}
+
+function vNewPerson() {
+  return `<div class="mob-pane">
+    <div class="top"><button class="sm" onclick="cancelNewPerson()">بازگشت</button><h2>ساخت طرف حساب جدید</h2></div>
+    <div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">مشخصات طرف حساب</div>
+        ${fi('np_name', 'نام طرف حساب (شخص یا همکار) *', `value="${esc(NPF.name)}" placeholder="مثلاً آقای محمدی / گالری طلا" oninput="NPF.name=this.value;npCheckHint()"`, '')}
+        <div id="np_hint" style="margin:2px 0 6px"></div>
+        ${fi('np_note', 'شماره تماس یا توضیح (اختیاری)', `value="${esc(NPF.note)}" placeholder="مثلاً ۰۹۱۲... یا همکار بازار" oninput="NPF.note=this.value"`, '')}
+      </div>
+      <div class="card">
+        <div class="lbl">وضعیت شروع حساب</div>
+        <div class="cards two">
+          <button type="button" class="opt${NPF.obMode === 'ob' ? ' on' : ''}" onclick="npSetOb('ob')">ثبت مانده اول دوره</button>
+          <button type="button" class="opt${NPF.obMode === 'zero' ? ' on' : ''}" onclick="npSetOb('zero')">شروع با حساب صفر</button>
+        </div>
+        <p class="hint">${NPF.obMode === 'ob'
+          ? 'پس از ساخت طرف حساب، وارد صفحه ثبت مانده اول دوره می‌شوید تا بدهی یا طلب قبلی را ثبت کنید.'
+          : 'حساب این طرف حساب بدون بدهی و طلب اولیه (با موجودی صفر) فوراً آماده ثبت تراکنش می‌شود.'}</p>
+      </div>
+    </div>
+    <div class="subbar">
+      <button type="button" class="pri wide" onclick="submitNewPerson()">${NPF.obMode === 'ob' ? 'ثبت طرف حساب و ورود مانده اول دوره' : 'ثبت طرف حساب جدید (حساب صفر)'}</button>
+    </div>
+  </div>`;
 }
 
 function vPeople() {
@@ -5217,7 +5523,7 @@ function vPeople() {
   return `<div class="mob-pane">
     <div class="top"><h2>اشخاص</h2><small>${fa(cnt)} نفر</small></div>
     <div class="card">
-      <div class="row" style="flex-wrap:nowrap;margin:0 0 6px"><input id="nm" placeholder="نام شخص جدید…"><button class="pri" onclick="addP()" style="white-space:nowrap">+ افزودن</button></div>
+      <button type="button" class="pri wide" style="margin:0 0 8px" onclick="openNewPerson(PQ)">+ افزودن شخص جدید</button>
       <input id="pq" placeholder="جستجو در اشخاص…" value="${esc(PQ)}" oninput="PQ=this.value;plist()">
     </div>
     <div class="swipe-hint">لمس و کشیدن کارت به چپ: ورود به حساب · به راست: صورتحساب</div>
@@ -5273,7 +5579,7 @@ function vPerson() {
   let body = '';
   if (PER_TAB === 'ops') {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF / PNG / CSV / TXT)</button></div>
+      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${esc(p.note)}</small>` : ''}${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF / PNG / CSV / TXT)</button></div>
       <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
     </div>`;
   } else if (PER_TAB === 'ob') {
@@ -5548,7 +5854,7 @@ function repPer() {
 }
 
 function repVal() {
-  return `<div class="card"><div class="lbl">نرخ روز</div><p class="hint">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری خودکار به‌روز می‌شود.</p><div class="duo">${S.units.filter(u => u[0] !== 'irr').map(u => mf('rt_' + u[0], esc(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="rs('${u[0]}',this)"`)).join('')}</div></div>`;
+  return `<div class="duo">${S.units.filter(u => u[0] !== 'irr').map(u => mf('rt_' + u[0], esc(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="rs('${u[0]}',this)"`)).join('')}</div><p class="hint" style="margin-top:6px">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری گزارش‌ها خودکار به‌روز می‌شود.</p>`;
 }
 
 function repPos() {
@@ -5598,12 +5904,13 @@ function repLog() {
 }
 
 function vRep() {
-  const RSN = [['per', 'دوره‌ای'], ['search', 'جستجو'], ['val', 'نرخ روز'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  const RSN = [['per', 'دوره‌ای'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  if (!RSN.some(x => x[0] === RS)) RS = 'per';
   CUR_DOC = null;
   return `<div class="mob-pane">
     <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${esc(curShop().name)})</small></h2><button type="button" class="pri sm" onclick="openChart()">نمودار سود و زیان</button></div>
     <div class="cards seg">${RSN.map(([k, n]) => `<button class="chip${RS === k ? ' on' : ''}" onclick="RS='${k}';render()">${n}</button>`).join('')}</div>
-    <div class="mob-scroll">${({ per: repPer, search: repSearch, val: repVal, pos: repPos, chq: repChq, log: repLog })[RS]()}</div>
+    <div class="mob-scroll">${({ per: repPer, search: repSearch, pos: repPos, chq: repChq, log: repLog })[RS]()}</div>
   </div>`;
 }
 
@@ -5628,7 +5935,7 @@ function vBak() {
         <div class="kpi2-box"><small>آخرین پشتیبان</small><b class="num">${lb ? pd(lb.j) : 'دانلود نشده'}</b></div>
       </div>
       <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${esc(curShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="bakDownload()">دانلود فایل پشتیبان (JSON)</button></div>
-      <div class="card"><div class="lbl">خروجی جدول تراکنش‌ها (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌های مغازه فعلی با فرمت CSV.</p><button class="wide" onclick="xt()">خروجی تراکنش‌ها (CSV)</button></div>
+      <div class="card"><div class="lbl">خروجی اکسل و جدول مالی (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌ها و مانده حساب‌های مغازه فعلی با فرمت CSV.</p><div class="duo"><button onclick="xt()">خروجی تراکنش‌ها (CSV)</button><button onclick="xb()">خروجی مانده اشخاص (CSV)</button></div></div>
       <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${fa(SHOPS.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="bakAllDownload()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
     </div>`;
   } else if (BAK_TAB === 'restore') {
@@ -5649,6 +5956,7 @@ function vBak() {
 }
 
 let SET_EDIT = { dv: false, cw: false };
+let CALC_OPEN = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
 
 function setDp(n) {
   const valDp = n === 2 ? 2 : 3;
@@ -5661,6 +5969,7 @@ function setDp(n) {
 function unlockSet(k) {
   SET_TAB = 'rates';
   SET_EDIT[k] = true;
+  CALC_OPEN[k] = true;
   render();
 }
 
@@ -5774,7 +6083,7 @@ function vSet() {
   const tabs = `<div class="subtabs">
     <button type="button" class="${SET_TAB === 'general' ? 'on' : ''}" onclick="SET_TAB='general';render()">ظاهر و نمایش</button>
     <button type="button" class="${SET_TAB === 'shops' ? 'on' : ''}" onclick="SET_TAB='shops';render()">مغازه‌ها (${fa(SHOPS.shops.length)})</button>
-    <button type="button" class="${SET_TAB === 'rates' ? 'on' : ''}" onclick="SET_TAB='rates';render()">مظنه، سکه، ارز</button>
+    <button type="button" class="${SET_TAB === 'rates' ? 'on' : ''}" onclick="SET_TAB='rates';render()">محاسبات</button>
     <button type="button" class="${SET_TAB === 'update' ? 'on' : ''}" onclick="SET_TAB='update';render()">بروزرسانی</button>
   </div>`;
 
@@ -5802,76 +6111,81 @@ function vSet() {
   } else if (SET_TAB === 'shops') {
     body = `<div class="mob-scroll">
       <div class="card">
-        <div class="lbl">مغازه‌های دفتر حساب (کاملاً جداگانه)</div>
-        <p class="hint">اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل است.</p>
-        <div class="row" style="flex-wrap:nowrap;margin-top:6px">
-          <input id="shop_rn_in" value="${esc(curShop().name)}" placeholder="نام مغازه فعلی">
-          <button type="button" class="pri" style="white-space:nowrap" onclick="renameShop(CUR_SHOP_ID,$('shop_rn_in').value)">ذخیره نام</button>
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">مغازه‌های دفتر حساب</div>
+          <small>${fa(SHOPS.shops.length)} مغازه</small>
         </div>
-        <div style="margin-top:6px">${SHOPS.shops.map(s => {
-          const act = s.id === CUR_SHOP_ID;
-          return `<div class="shop-card${act ? ' act' : ''}"><span><b>${esc(s.name)}</b>${act ? ' <small class="d">(فعال)</small>' : ''}</span><span class="row" style="margin:0">${act ? '' : `<button type="button" class="pri sm" onclick="switchShop('${esc(s.id)}')">انتخاب</button>`}${SHOPS.shops.length > 1 ? `<button type="button" class="sm bad" onclick="deleteShop('${esc(s.id)}')">حذف</button>` : ''}</span></div>`;
-        }).join('')}</div>
-        <div class="row" style="flex-wrap:nowrap;margin-top:6px">
-          <input id="shop_add_in" placeholder="نام مغازه جدید…">
-          <button type="button" class="pri" style="white-space:nowrap" onclick="createShop($('shop_add_in').value)">+ افزودن</button>
-        </div>
+        <p class="hint">حساب، اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل ذخیره می‌شود.</p>
+        <button type="button" class="pri wide" style="margin:8px 0 4px" onclick="openShopForm(null,'set')">+ افزودن مغازه جدید</button>
       </div>
+      ${SHOPS.shops.map(s => shopCardHTML(s, false)).join('')}
     </div>`;
   } else if (SET_TAB === 'rates') {
+    const rtCnt = S.units.filter(u => u[0] !== 'irr' && S.rt[u[0]] > 0).length;
+    const xUnits = S.units.filter(u => u[0].startsWith('x'));
+    const archList = S.people.filter(p => p.arch);
     body = `<div class="mob-scroll">
-      <div class="card" style="${SET_EDIT.dv ? 'border-color:var(--w)' : ''}">
-        <div class="top" style="margin-bottom:4px">
-          <div class="lbl" style="margin:0">ضریب مظنه (فرمول ۷۵۰)</div>
-          <small class="${isDvStd ? 'd' : 'w'}">${isDvStd ? 'استاندارد (۴٫۳۳۱۸)' : 'دستی: ' + curDv.toLocaleString('fa-IR', { maximumFractionDigits: 4 })}</small>
-        </div>
-        ${fi('dvf', 'مظنه ÷ ضریب = هر گرم ۷۵۰', `value="${curDv}" ${lockAttr(SET_EDIT.dv)}`)}
-        <div class="row" style="margin-top:6px">
-          ${SET_EDIT.dv
-            ? `<button type="button" class="pri sm" onclick="confirmSaveDv()">تأیید و ذخیره</button>
-               <button type="button" class="sm" onclick="resetDvStd()">استاندارد (۴٫۳۳۱۸)</button>
-               <button type="button" class="bad sm" onclick="cancelSet('dv')">انصراف</button>`
-            : `<button type="button" class="pri sm" onclick="unlockSet('dv')">تغییر و تأیید ضریب مظنه</button>` +
-              (!isDvStd ? `<button type="button" class="sm" onclick="resetDvStd()">استاندارد</button>` : '')}
-        </div>
-      </div>
+      <details class="card calc-acc"${CALC_OPEN.rt ? ' open' : ''} ontoggle="CALC_OPEN.rt=this.open">
+        <summary><span>نرخ روز (ارزش‌گذاری و پوزیشن)</span><small id="calc_rt_sum">${rtCnt ? fa(rtCnt) + ' نرخ ثبت‌شده' : 'نرخی ثبت نشده'}</small></summary>
+        <div class="calc-body">${repVal()}</div>
+      </details>
 
-      <div class="card" style="${SET_EDIT.cw ? 'border-color:var(--w)' : ''}">
-        <div class="top" style="margin-bottom:4px">
-          <div class="lbl" style="margin:0">وزن سکه‌ها (گرم)</div>
-          <small class="${isCwStd ? 'd' : 'w'}">${isCwStd ? 'استاندارد (۸٫۱۳۳ / ۴٫۰۶۶ / ۲٫۰۳۳ / ۱٫۰۱)' : 'دستی'}</small>
+      <details class="card calc-acc"${CALC_OPEN.dv || SET_EDIT.dv ? ' open' : ''} ontoggle="CALC_OPEN.dv=this.open" style="${SET_EDIT.dv ? 'border-color:var(--w)' : ''}">
+        <summary><span>ضریب مظنه (فرمول ۷۵۰)</span><small class="${isDvStd ? 'd' : 'w'}">${isDvStd ? 'استاندارد (۴٫۳۳۱۸)' : 'دستی: ' + curDv.toLocaleString('fa-IR', { maximumFractionDigits: 4 })}</small></summary>
+        <div class="calc-body">
+          ${fi('dvf', 'مظنه ÷ ضریب = هر گرم ۷۵۰', `value="${curDv}" ${lockAttr(SET_EDIT.dv)}`)}
+          <div class="row" style="margin-top:6px">
+            ${SET_EDIT.dv
+              ? `<button type="button" class="pri sm" onclick="confirmSaveDv()">تأیید و ذخیره</button>
+                 <button type="button" class="sm" onclick="resetDvStd()">استاندارد (۴٫۳۳۱۸)</button>
+                 <button type="button" class="bad sm" onclick="cancelSet('dv')">انصراف</button>`
+              : `<button type="button" class="pri sm" onclick="unlockSet('dv')">تغییر و تأیید ضریب مظنه</button>` +
+                (!isDvStd ? `<button type="button" class="sm" onclick="resetDvStd()">استاندارد</button>` : '')}
+          </div>
         </div>
-        <div class="duo">${CW_GROUPS.map(g => fi('cw_g' + g.id, esc(g.label.replace(' (بانکی و غیربانکی)', '')), `value="${S.cw[g.keys[0]] || g.std}" ${lockAttr(SET_EDIT.cw)}`)).join('')}</div>
-        <div class="row" style="margin-top:6px">
-          ${SET_EDIT.cw
-            ? `<button type="button" class="pri sm" onclick="confirmSaveCw()">تأیید و ذخیره</button>
-               <button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>
-               <button type="button" class="bad sm" onclick="cancelSet('cw')">انصراف</button>`
-            : `<button type="button" class="pri sm" onclick="unlockSet('cw')">تغییر و تأیید وزن سکه‌ها</button>` +
-              (!isCwStd ? `<button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>` : '')}
+      </details>
+
+      <details class="card calc-acc"${CALC_OPEN.cw || SET_EDIT.cw ? ' open' : ''} ontoggle="CALC_OPEN.cw=this.open" style="${SET_EDIT.cw ? 'border-color:var(--w)' : ''}">
+        <summary><span>وزن سکه‌ها (گرم)</span><small class="${isCwStd ? 'd' : 'w'}">${isCwStd ? 'استاندارد' : 'دستی'}</small></summary>
+        <div class="calc-body">
+          <div class="duo">${CW_GROUPS.map(g => fi('cw_g' + g.id, esc(g.label.replace(' (بانکی و غیربانکی)', '')), `value="${S.cw[g.keys[0]] || g.std}" ${lockAttr(SET_EDIT.cw)}`)).join('')}</div>
+          <div class="row" style="margin-top:6px">
+            ${SET_EDIT.cw
+              ? `<button type="button" class="pri sm" onclick="confirmSaveCw()">تأیید و ذخیره</button>
+                 <button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>
+                 <button type="button" class="bad sm" onclick="cancelSet('cw')">انصراف</button>`
+              : `<button type="button" class="pri sm" onclick="unlockSet('cw')">تغییر و تأیید وزن سکه‌ها</button>` +
+                (!isCwStd ? `<button type="button" class="sm" onclick="resetCwStd()">استاندارد</button>` : '')}
+          </div>
         </div>
-      </div>
+      </details>
 
-      <div class="card">
-        <div class="top" style="margin-bottom:4px">
-          <div class="lbl" style="margin:0">ارزهای دفتر حساب</div>
-          <small>${fa(S.units.filter(u => u[0].startsWith('x')).length)} ارز افزوده‌شده</small>
+      <details class="card calc-acc"${CALC_OPEN.cur ? ' open' : ''} ontoggle="CALC_OPEN.cur=this.open">
+        <summary><span>ارزهای دفتر حساب</span><small>${fa(xUnits.length)} ارز افزوده‌شده</small></summary>
+        <div class="calc-body">
+          ${xUnits.length ? `<div class="cards" style="margin:0 0 6px">${xUnits.map(u => `<span class="chip">${esc(u[1])}</span>`).join('')}</div>` : '<p class="hint">ارزهای پیش‌فرض فعال هستند؛ برای ثبت معامله با ارز دلخواه می‌توانید ارز جدید اضافه کنید.</p>'}
+          <button type="button" class="pri wide" style="margin-top:4px" onclick="ac()">+ افزودن ارز جدید</button>
         </div>
-        ${S.units.some(u => u[0].startsWith('x')) ? `<div class="cards" style="margin:4px 0 6px">${S.units.filter(u => u[0].startsWith('x')).map(u => `<span class="chip">${esc(u[1])}</span>`).join('')}</div>` : '<p class="hint">ارزهای پیش‌فرض فعال هستند؛ برای ثبت معامله با ارز دلخواه می‌توانید ارز جدید اضافه کنید.</p>'}
-        <button type="button" class="pri wide" style="margin-top:4px" onclick="ac()">+ افزودن ارز جدید</button>
-      </div>
+      </details>
 
-      <div class="card">
-        <div class="lbl">نام کاربر فعلی</div>
-        ${fi('usr', 'در گزارش تغییرات ثبت می‌شود', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save()"`, '')}
-      </div>
+      <details class="card calc-acc"${CALC_OPEN.usr ? ' open' : ''} ontoggle="CALC_OPEN.usr=this.open">
+        <summary><span>نام کاربر فعلی</span><small>${S.user ? esc(S.user) : 'ثبت‌نشده'}</small></summary>
+        <div class="calc-body">
+          ${fi('usr', 'در گزارش تغییرات ثبت می‌شود', `value="${esc(S.user || '')}" onchange="S.user=this.value.trim();save();render()"`, '')}
+        </div>
+      </details>
 
-      <div class="card">
-        <div class="lbl">آزمون سلامت محاسبات</div>
-        <p class="hint">بررسی خودکار صحت فرمول‌های طلا، سکه، مانده اول دوره و تراز حساب‌ها.</p>
-        <button type="button" class="wide" style="margin-top:4px" onclick="stt()">اجرای آزمون خودکار محاسبات</button>
-      </div>` +
-      (S.people.some(p => p.arch) ? `<div class="card"><div class="lbl">اشخاص بایگانی‌شده</div>${S.people.filter(p => p.arch).map(p => `<div class="r"><span>${esc(p.name)}</span><button type="button" class="sm" onclick="unarch(${p.id})">بازگردانی</button></div>`).join('')}</div>` : '') +
+      <details class="card calc-acc"${CALC_OPEN.test ? ' open' : ''} ontoggle="CALC_OPEN.test=this.open">
+        <summary><span>آزمون سلامت محاسبات</span><small>بررسی فرمول‌ها</small></summary>
+        <div class="calc-body">
+          <p class="hint">بررسی خودکار صحت فرمول‌های طلا، سکه، مانده اول دوره و تراز حساب‌ها.</p>
+          <button type="button" class="wide" style="margin-top:4px" onclick="stt()">اجرای آزمون خودکار محاسبات</button>
+        </div>
+      </details>` +
+      (archList.length ? `<details class="card calc-acc"${CALC_OPEN.arch ? ' open' : ''} ontoggle="CALC_OPEN.arch=this.open">
+        <summary><span>اشخاص بایگانی‌شده</span><small>${fa(archList.length)} نفر</small></summary>
+        <div class="calc-body">${archList.map(p => `<div class="r"><span>${esc(p.name)}</span><button type="button" class="sm" onclick="unarch(${p.id})">بازگردانی</button></div>`).join('')}</div>
+      </details>` : '') +
     `</div>`;
   } else {
     body = `<div class="mob-scroll">
@@ -6025,7 +6339,7 @@ async function imm(e) {
       const inc = r.migration.shopsData[sh.id];
       if (!inc) continue;
       if (!SHOPS.shops.some(x => x.id === sh.id)) {
-        SHOPS.shops.push({ id: sh.id, name: sh.name, created: sh.created || Date.now() });
+        SHOPS.shops.push(normalizeShopObj(sh));
         await writeShopSnapshot(sh.id, inc);
         addedShops++;
         addedPpl += (inc.people || []).length;
@@ -6065,7 +6379,7 @@ async function im(e) {
       activeId: r.migration.activeId && r.migration.shops.some(x => x.id === r.migration.activeId)
         ? r.migration.activeId
         : r.migration.shops[0].id,
-      shops: r.migration.shops.map(s => ({ id: s.id, name: s.name, created: s.created || Date.now() }))
+      shops: r.migration.shops.map(normalizeShopObj)
     };
     saveShops();
     for (const sh of SHOPS.shops) {
@@ -6138,21 +6452,32 @@ function render() {
   updateShopBadge();
   if ((V === 'person' || V === 'pst') && !S.people.find(x => x.id === PID)) V = 'people';
   ['home', 'people', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
-    const isPplForm = (V === 'form' && (F.mode === 'open' || F.ret === 'people' || F.ret === 'person')) || V === 'openbal';
-    $('t-' + k).className = (V === k || ((V === 'person' || V === 'pst') && k === 'people') || (isPplForm && k === 'people') || (V === 'form' && !isPplForm && k === 'home')) ? 'on' : '';
+    const isPplForm = (V === 'form' && (F.mode === 'open' || F.ret === 'people' || F.ret === 'person')) || V === 'openbal' || V === 'newperson';
+    const isShopSet = V === 'newshop';
+    $('t-' + k).className = (V === k || ((V === 'person' || V === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isShopSet && k === 'set') || (V === 'form' && !isPplForm && k === 'home')) ? 'on' : '';
   });
-  $('m').innerHTML = ({ home: vHome, form: vForm, openbal: vOpenBal, people: vPeople, person: vPerson, pst: vPst, stmt: vStmt, rep: vRep, bak: vBak, set: vSet })[V]();
+  $('m').innerHTML = ({ home: vHome, form: vForm, openbal: vOpenBal, newperson: vNewPerson, newshop: vNewShop, people: vPeople, person: vPerson, pst: vPst, stmt: vStmt, rep: vRep, bak: vBak, set: vSet })[V]();
   if (V === 'form') {
     rp('pid');
     if (F.mode === 'tr') rp('pid2');
     rf();
   }
+  if (V === 'newperson') {
+    npCheckHint();
+    if ($('np_name') && !NPF.name) $('np_name').focus();
+  }
+  if (V === 'newshop') {
+    shCheckHint();
+    if ($('sh_name') && !SHF.name) $('sh_name').focus();
+  }
   if (V === 'openbal') {
     obInit();
   }
   if (V === 'people') plist();
-  if (V === 'rep') {
-    if (RS === 'search') rsrch();
+  if (V === 'rep' && RS === 'search') {
+    rsrch();
+  }
+  if (V === 'set' && SET_TAB === 'rates') {
     S.units.forEach(u => {
       const e = $('rt_' + u[0]);
       if (e && S.rt[u[0]]) sd(e, S.rt[u[0]]);
@@ -6191,7 +6516,7 @@ function initTouchGestures() {
     if (V === 'stmt') return { list: ['debtors', 'creditors'], get: () => STMT_TAB, set: v => { STMT_TAB = v; } };
     if (V === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BAK_TAB, set: v => { BAK_TAB = v; } };
     if (V === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SET_TAB, set: v => { SET_TAB = v; } };
-    if (V === 'rep') return { list: ['per', 'search', 'val', 'pos', 'chq', 'log'], get: () => RS, set: v => { RS = v; } };
+    if (V === 'rep') return { list: ['per', 'search', 'pos', 'chq', 'log'], get: () => RS, set: v => { RS = v; } };
     return null;
   };
 
