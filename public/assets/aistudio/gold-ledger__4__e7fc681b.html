@@ -939,6 +939,7 @@ const shopBakKey = id => isDefShop(id) ? 'goldledger.lastbackup' : ('goldledger.
 const shopPreMigKey = id => isDefShop(id) ? 'zd_premig' : ('goldledger.premig.' + (id || CUR_SHOP_ID));
 const shopPreIdbKey = id => isDefShop(id) ? 'goldledger.pre-idb' : ('goldledger.pre-idb.' + (id || CUR_SHOP_ID));
 const shopCorruptKey = id => isDefShop(id) ? 'zd_corrupt' : ('goldledger.corrupt.' + (id || CUR_SHOP_ID));
+const shopShadowKey = id => isDefShop(id) ? 'goldledger.shadow' : ('goldledger.shadow.' + (id || CUR_SHOP_ID));
 
 function updateShopBadge() {
   const lb = $('shop-label');
@@ -1128,6 +1129,8 @@ function mergeInto(A, B) {
           ap.name = bp.name;
           ap.arch = bp.arch;
           ap.mt = bp.mt;
+          if (bp.note) ap.note = bp.note;
+          else delete ap.note;
           if (bp.ob) ap.ob = clone(bp.ob);
         }
       } else {
@@ -1135,6 +1138,7 @@ function mergeInto(A, B) {
       }
     } else {
       const np2 = { id: A.n++, uid: bp.uid, name: bp.name, arch: bp.arch, mt: bp.mt || 0 };
+      if (bp.note) np2.note = bp.note;
       if (bp.ob) np2.ob = clone(bp.ob);
       A.people.push(np2);
       pu[np2.uid] = np2;
@@ -1288,6 +1292,41 @@ const idbGet = (db, k) => new Promise((res, rej) => {
   }
 });
 
+function readShadowSnapshot(shopId) {
+  try {
+    const raw = localStorage.getItem(shopShadowKey(shopId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+      return null;
+    }
+    return {
+      rev: +parsed.rev || 0,
+      unflushed: !!parsed.unflushed,
+      ts: +parsed.ts || 0,
+      data: parsed.data
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeShadowSnapshot(shopId, stateObj, unflushed) {
+  if (!stateObj || typeof stateObj !== 'object') return false;
+  try {
+    const payload = JSON.stringify({
+      rev: +stateObj.rev || 0,
+      unflushed: !!unflushed,
+      ts: Date.now(),
+      data: stateObj
+    });
+    localStorage.setItem(shopShadowKey(shopId), payload);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function persistIDB() {
   const dbRef = DB, bchRef = BCH, chShop = CUR_SHOP_ID;
   return new Promise(res => {
@@ -1316,6 +1355,7 @@ function persistIDB() {
       tx.oncomplete = () => {
         if (chShop !== CUR_SHOP_ID) return fin(true);
         SF = false;
+        writeShadowSnapshot(chShop, S, false);
         bn();
         try { if (bchRef) bchRef.postMessage(KNOWN); } catch (e) {}
         if (NOTE) { NOTE = 0; render(); al(NOTEMSG); }
@@ -1334,6 +1374,7 @@ function persistIDB() {
 function save() {
   GEN++;
   if (!DB) return persistLS();
+  writeShadowSnapshot(CUR_SHOP_ID, S, true);
   DIRTY = 1;
   if (!PUMP) PUMP = pump();
   return true;
@@ -1427,21 +1468,34 @@ async function bootIDB() {
     return true;
   }
   DB = db;
+  const sh = readShadowSnapshot(sid);
   if (s && typeof s === 'object' && !Array.isArray(s)) {
-    S = s;
+    let needsShadowSync = false;
+    if (sh && sh.data && (sh.unflushed || sh.rev > (+s.rev || 0))) {
+      S = mergeStates(s, sh.data).S;
+      needsShadowSync = true;
+    } else {
+      S = s;
+    }
     RAW = null;
     ready();
     listen();
+    if (needsShadowSync) {
+      save();
+      await flush();
+    }
     return true;
   }
-  S = lsLoad() || fresh();
+  const lsData = lsLoad();
   const had = !!RAW;
+  if (lsData && sh && sh.data) S = mergeStates(lsData, sh.data).S;
+  else S = lsData || (sh && sh.data ? sh.data : fresh());
   ready();
   listen();
-  if (had) {
+  if (had || (sh && sh.data)) {
     save();
     await flush();
-    if (!SF) {
+    if (!SF && had) {
       try { localStorage.setItem(shopPreIdbKey(), RAW); localStorage.removeItem(shopLsKey()); } catch (e) {}
     }
   }
@@ -1457,10 +1511,33 @@ async function bootShop() {
   if (!ok) lsMode();
 }
 
+let LIFECYCLE_PERSIST_INIT = false;
+function emergencyPersist() {
+  if (typeof S !== 'object' || !S) return;
+  if (DB && (DIRTY || PUMP)) {
+    writeShadowSnapshot(CUR_SHOP_ID, S, true);
+    flush();
+  }
+}
+
 function boot() {
   loadShops();
   applyTheme();
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch (e) {}
+  if (!LIFECYCLE_PERSIST_INIT) {
+    LIFECYCLE_PERSIST_INIT = true;
+    try {
+      window.addEventListener('pagehide', emergencyPersist);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') emergencyPersist();
+      });
+    } catch (e) {}
+  }
   bootShop();
 }
 
@@ -1862,6 +1939,8 @@ function mi(el) {
   if (V === 'form') {
     if (F.mode === 'cv' && F.u === 'irr' && F.tu !== 'g') cvUpd(el.id);
     else if (el.id !== 'tot' || GA()) rc(el.id);
+  } else if (V === 'set' && SET_TAB === 'rates' && el.id && el.id.startsWith('rt_')) {
+    rs(el.id.slice(3), el);
   }
 }
 
@@ -3686,24 +3765,29 @@ const chq = () => S.tx.filter(t => !t.void && t.d && t.d.pm === 'چک' && !t.d.c
 
 async function bnc(id) {
   const t = S.tx.find(x => x.id === id);
+  if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
   if (!await cf(`برگشت خوردن چک ${t.d.ck || ''} ثبت شود؟` + (t.d.pend ? '\nاین چک هنوز در حساب نیامده بود و تأثیری در مانده ایجاد نمی‌شود.' : '\nمبلغ چک از حساب برگردانده می‌شود (یک ردیف «برگشت چک» ثبت می‌شود).'))) return;
+  const freshTx = S.tx.find(x => x.id === id);
+  if (!freshTx || freshTx.void || !freshTx.d || freshTx.d.bn || freshTx.d.cl) return;
   const now = Date.now();
-  t.d.bn = now;
-  t.mt = now;
-  if (!t.d.pend) {
-    const revRow = { id: S.n++, uid: nid(), g: S.n++, mt: now, t: now, p: t.p, k: 'bounce', u: t.u, v: -t.v, n: 'برگشت چک ' + (t.d.ck || ''), void: 0, d: { rev: t.id } };
+  freshTx.d.bn = now;
+  freshTx.mt = now;
+  if (!freshTx.d.pend) {
+    const revRow = { id: S.n++, uid: nid(), g: S.n++, mt: now, t: now, p: freshTx.p, k: 'bounce', u: freshTx.u, v: -freshTx.v, n: 'برگشت چک ' + (freshTx.d.ck || ''), void: 0, d: { rev: freshTx.id } };
     S.tx.push(revRow);
-    t.d.bnId = revRow.id;
+    freshTx.d.bnId = revRow.id;
   }
-  lg('برگشت چک ' + nm(t.p) + ' ' + (t.d.ck || ''));
+  lg('برگشت چک ' + nm(freshTx.p) + ' ' + (freshTx.d.ck || ''));
   save();
   render();
 }
 
 function cl(id) {
   const t = S.tx.find(x => x.id === id);
-  t.d.cl = Date.now();
-  t.mt = Date.now();
+  if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
+  const now = Date.now();
+  t.d.cl = now;
+  t.mt = now;
   lg('وصول چک ' + nm(t.p) + ' ' + (t.d.ck || ''));
   save();
   render();
@@ -3910,8 +3994,8 @@ function pnl() {
           const avgShort = r.c / (-r.q);
           const costCov = tot * (cov / q);
           r.p += avgShort * cov - costCov;
-          r.c -= avgShort * cov;
-          r.q += cov;
+          if (cov === -r.q) { r.c = 0; r.q = 0; }
+          else { r.c -= avgShort * cov; r.q += cov; }
           const rem = q - cov;
           if (rem > 0) {
             r.c += tot - costCov;
@@ -3929,8 +4013,8 @@ function pnl() {
           const avgLong = r.c / r.q;
           const procCls = tot * (cls / q);
           r.p += procCls - avgLong * cls;
-          r.c -= avgLong * cls;
-          r.q -= cls;
+          if (cls === r.q) { r.c = 0; r.q = 0; }
+          else { r.c -= avgLong * cls; r.q -= cls; }
           const rem = q - cls;
           if (rem > 0) {
             r.c += tot - procCls;
@@ -3962,8 +4046,8 @@ function pnlSeries(gran) {
           const avgShort = r.c / (-r.q);
           const costCov = tot * (cov / q);
           r.p += avgShort * cov - costCov;
-          r.c -= avgShort * cov;
-          r.q += cov;
+          if (cov === -r.q) { r.c = 0; r.q = 0; }
+          else { r.c -= avgShort * cov; r.q += cov; }
           const rem = q - cov;
           if (rem > 0) {
             r.c += tot - costCov;
@@ -3980,8 +4064,8 @@ function pnlSeries(gran) {
           const avgLong = r.c / r.q;
           const procCls = tot * (cls / q);
           r.p += procCls - avgLong * cls;
-          r.c -= avgLong * cls;
-          r.q -= cls;
+          if (cls === r.q) { r.c = 0; r.q = 0; }
+          else { r.c -= avgLong * cls; r.q -= cls; }
           const rem = q - cls;
           if (rem > 0) {
             r.c += tot - procCls;
@@ -4274,6 +4358,8 @@ async function xb() {
 
 function rs(k, el) {
   const v = Math.round(+el.dataset.r || 0);
+  const next = v > 0 ? v : 0;
+  if ((S.rt[k] || 0) === next) return;
   if (v > 0) S.rt[k] = v;
   else delete S.rt[k];
   save();
@@ -5712,6 +5798,7 @@ async function deleteShop(id) {
     localStorage.removeItem(shopPreMigKey(id));
     localStorage.removeItem(shopPreIdbKey(id));
     localStorage.removeItem(shopCorruptKey(id));
+    localStorage.removeItem(shopShadowKey(id));
   } catch (e) {}
   try { if (window.indexedDB) indexedDB.deleteDatabase(shopIdbName(id)); } catch (e) {}
 
@@ -6126,6 +6213,7 @@ function filterTx(q) {
     if (t.k === 'buy' && t.u === 'irr') buyIrr += Math.abs(t.v);
     if (t.k === 'sell' && t.u === 'irr') sellIrr += Math.abs(t.v);
     if (t.d && t.d.it === 'g') goldMg += t.d.q || 0;
+    else if (t.d && t.d.tu === 'g') goldMg += t.d.tq || 0;
     else if (t.u === 'g' && !(t.d && t.d.lg)) goldMg += Math.abs(t.v);
   });
 
@@ -6619,21 +6707,31 @@ const readText = f => new Promise((res, rej) => {
 
 async function readShopSnapshot(shopId) {
   if (shopId === CUR_SHOP_ID && S) return clone(S);
+  const sh = readShadowSnapshot(shopId);
   if (window.indexedDB) {
     try {
       const db = await idbOpen(shopId);
       const val = await idbGet(db, 'S');
       try { db.close(); } catch (e) {}
-      if (val && typeof val === 'object') return norm(clone(val));
+      if (val && typeof val === 'object') {
+        if (sh && sh.data && (sh.unflushed || sh.rev > (+val.rev || 0))) {
+          return mergeStates(val, sh.data).S;
+        }
+        return norm(clone(val));
+      }
     } catch (e) {}
   }
   try {
     const raw = localStorage.getItem(shopLsKey(shopId));
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') return norm(clone(parsed));
+      if (parsed && typeof parsed === 'object') {
+        if (sh && sh.data) return mergeStates(parsed, sh.data).S;
+        return norm(clone(parsed));
+      }
     }
   } catch (e) {}
+  if (sh && sh.data) return norm(clone(sh.data));
   return fresh();
 }
 
@@ -6659,6 +6757,7 @@ async function writeShopSnapshot(shopId, dataObj) {
       savedIdb = true;
     } catch (e) {}
   }
+  writeShadowSnapshot(shopId, clean, !savedIdb);
   if (!savedIdb) {
     try { localStorage.setItem(shopLsKey(shopId), JSON.stringify(clean)); } catch (e) {}
   }
