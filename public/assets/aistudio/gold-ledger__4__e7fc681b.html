@@ -1048,6 +1048,14 @@ function san(X) {
       t.u = String(t.u).replace(/\W/g, '');
       t.void = t.void ? 1 : 0;
       if (!t.d || typeof t.d !== 'object') t.d = {};
+      if (t.d.rf != null) {
+        const srf = String(t.d.rf).replace(/[<>&"`']/g, '').trim().slice(0, 80);
+        if (srf) t.d.rf = srf; else delete t.d.rf;
+      }
+      if (t.d.pt != null) {
+        const spt = String(t.d.pt).replace(/[<>&"`']/g, '').trim().slice(0, 80);
+        if (spt) t.d.pt = spt; else delete t.d.pt;
+      }
       t.uid = String(t.uid || '') || ('t' + t.id + '-' + t.t);
       t.mt = Math.round(+t.mt) || 0;
       return t;
@@ -2404,7 +2412,7 @@ function openF(m, pid, ret) {
   V = 'form';
   const defaultRet = pid ? 'person' : 'home';
   const baseMode = (m === 'tr' || m === 'cv') ? 'recv' : m;
-  F = { mode: m, baseMode, pid: pid || 0, pid2: 0, step: pid ? 2 : 1, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, ret: ret || defaultRet };
+  F = { mode: m, baseMode, pid: pid || 0, pid2: 0, step: pid ? 2 : 1, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, party: '', ret: ret || defaultRet };
   render();
   window.scrollTo(0, 0);
 }
@@ -2434,7 +2442,7 @@ function swMode(m) {
     const tgs = cvTargets(u);
     if (!tgs.includes(tu)) tu = tgs[0];
   }
-  F = { mode: m, baseMode: keepBase, pid: keepPid, pid2: 0, step: keepStep, u, tu, dir: 'd', pm: F.pm || 'نقد', goldCoin: false, ret: keepRet };
+  F = { mode: m, baseMode: keepBase, pid: keepPid, pid2: 0, step: keepStep, u, tu, dir: 'd', pm: F.pm || 'نقد', goldCoin: false, party: '', ret: keepRet };
   render();
 }
 
@@ -3081,7 +3089,17 @@ function pf() {
   rc();
 }
 
+function partyFieldHTML() {
+  if (!(F.mode === 'recv' || F.mode === 'pay') || F.u === 'irr') return '';
+  const lbl = F.mode === 'recv' ? 'از:' : 'به:';
+  const ph = F.mode === 'recv' ? 'نام شخص یا تحویل‌دهنده' : 'نام شخص یا تحویل‌گیرنده';
+  const opts = S.people.filter(p => !p.arch).map(p => `<option value="${esc(p.name)}"></option>`).join('');
+  return fi('fp_party', lbl, `list="dl_people" value="${esc(F.party || '')}" placeholder="${ph}" oninput="F.party=this.value"`, '') +
+    `<datalist id="dl_people">${opts}</datalist>`;
+}
+
 function rf() {
+  if ($('fp_party')) F.party = $('fp_party').value;
   const u = F.u, g = grp(u), pm = PM(), isCv = F.mode === 'cv', d = un(u)[3], ga = GA();
   const duo = (a, b) => `<div class="duo">${a}${b}</div>`;
   const hideCash = pm && !isCv;
@@ -3149,7 +3167,8 @@ function rf() {
       f += `<div class="gc-box"><div class="lbl">تعداد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'} (تمام، نیم یا ربع)</div>` +
         codes.map(c => `<div class="gc-row"><b>${esc(un(c)[1])}</b><div><label for="gcq_${c}" style="font-size:12px">تعداد</label><input class="n" id="gcq_${c}" placeholder="۰" inputmode="numeric" oninput="gcu()"></div><div><label for="gcw_${c}" style="font-size:12px">وزن هر عدد (گرم)</label><input class="n" id="gcw_${c}" value="${S.cw[c] || 0}" inputmode="decimal" oninput="gcu()"></div></div>`).join('') +
         `<div style="margin-top:8px"><div class="lbl">عیار سکه (هزارم)</div><div class="row" style="margin:0"><input class="n" id="gc_k" value="900" inputmode="decimal" oninput="gcu()"><button type="button" class="sm" onclick="$('gc_k').value='900';gcu()">۹۰۰</button><button type="button" class="sm" onclick="$('gc_k').value='895';gcu()">۸۹۵</button><button type="button" class="sm" onclick="$('gc_k').value='750';gcu()">۷۵۰</button></div></div>` +
-        `<div id="gc_sum" style="margin-top:8px"></div></div>`;
+        `<div id="gc_sum" style="margin-top:8px"></div></div>` +
+        partyFieldHTML();
       $('fl').innerHTML = f;
       rpm();
       gcu();
@@ -3170,13 +3189,14 @@ function rf() {
       fi('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="digitsOnly(this)"') +
       fi('fk', 'عیار *', 'value="750" inputmode="decimal" oninput="ge()"') +
       fi('fl2', 'آزمایشگاه (اختیاری)', '', '') +
-      '</div><div class="eq" id="eq"></div>';
+      '</div><div class="eq" id="eq"></div>' +
+      partyFieldHTML();
   } else if (u === 'irr') {
     f = mf('fq', 'مبلغ') + '<div id="pmx"></div>' + fi('fb', 'بابت', '', '');
   } else {
     const q = fi('fq', CC(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد', 'inputmode="decimal" oninput="lv(this);rc()"');
     const cw = CC(u) ? '<div class="eq" id="cw"></div>' : '';
-    f = pm ? duo(q, mf('rt', 'نرخ هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + mf('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw;
+    f = pm ? duo(q, mf('rt', 'نرخ هر ' + (CC(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + mf('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw + partyFieldHTML();
   }
 
   $('fl').innerHTML = f;
@@ -3362,6 +3382,12 @@ async function sub2() {
           }
         }
       }
+    } else if (m === 'recv' || m === 'pay') {
+      const ptVal = ($('fp_party') ? $('fp_party').value : (F.party || '')).replace(/[<>&"`']/g, '').trim().slice(0, 80);
+      if (ptVal) {
+        if (m === 'recv') d.rf = ptVal;
+        else d.pt = ptVal;
+      }
     }
     mk(F.pid, effU, (m === 'pay' ? 1 : m === 'open' ? (F.dir === 'c' ? -1 : 1) : -1) * q.v, d);
   }
@@ -3414,6 +3440,8 @@ const dx = t => {
   if (d.edOf) p.push('ویرایش‌شده');
   if (d.to) p.push('حواله به ' + nm(d.to));
   if (d.from) p.push('حواله از ' + nm(d.from));
+  if (d.rf) p.push('از: ' + d.rf);
+  if (d.pt) p.push('به: ' + d.pt);
   if (d.wt && !d.it && !d.tu) p.push('وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: dp() }) + ' گرم');
   if (d.pm && d.pm !== 'نقد') {
     p.push(d.pm + (d.ck ? ' شماره ' + d.ck : '') + (d.cd ? ' · سررسید ' + dd(d.cd) : '') +
@@ -3467,6 +3495,7 @@ function editTx(id) {
     cm: md.pend ? 'clear' : 'now',
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
+    party: md.rf || md.pt || '',
     edit: { ids: all.map(t => t.id), main: main.id }
   };
   PID = main.p;
@@ -3538,6 +3567,7 @@ function fillEdit(x, all) {
       setv('gcw_' + it.u, String(it.w));
     });
     gcu();
+    setv('fp_party', d.rf || d.pt || '');
     setv('fd', jd(x.t));
     dwu('fd');
     setv('nt', x.n || '');
@@ -3583,6 +3613,7 @@ function fillEdit(x, all) {
       if ($('tot') && !+$('tot').dataset.r) setm('tot', Math.abs(x.v));
     } else rc();
   }
+  setv('fp_party', d.rf || d.pt || '');
   setv('fd', jd(x.t));
   dwu('fd');
   setv('nt', x.n || '');
@@ -6198,7 +6229,8 @@ function filterTx(q) {
         const p1 = normSearch(nm(t.p)).includes(nq);
         const p2 = t.d && t.d.to && normSearch(nm(t.d.to)).includes(nq);
         const p3n = t.d && t.d.from && normSearch(nm(t.d.from)).includes(nq);
-        if (!p1 && !p2 && !p3n) return false;
+        const p4 = t.d && ((t.d.rf && normSearch(t.d.rf).includes(nq)) || (t.d.pt && normSearch(t.d.pt).includes(nq)));
+        if (!p1 && !p2 && !p3n && !p4) return false;
       }
       if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
       if (tsA && t.t < tsA) return false;
