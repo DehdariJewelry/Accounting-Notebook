@@ -28,10 +28,10 @@
   --hbg: #262b33;
   --hfg: #f3f5f9;
   --w: #a16207;
-  --buy: #1769e0;
-  --sell: #7b2fbe;
-  --recv: #0a8a82;
-  --pay: #b3258f;
+  --buy: #1e6b52;
+  --sell: #9a5b13;
+  --recv: #255c8a;
+  --pay: #8c3b55;
   --tf: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
@@ -51,10 +51,10 @@
     --hbg: #172030;
     --hfg: #e8edf5;
     --w: #f0b04a;
-    --buy: #6aa6ff;
-    --sell: #c79bff;
-    --recv: #4fd6cc;
-    --pay: #ff8fd6;
+    --buy: #58b996;
+    --sell: #dfb067;
+    --recv: #6da9dc;
+    --pay: #db8aa3;
     --tf: #0b1220;
   }
 }
@@ -74,10 +74,10 @@
   --hbg: #172030;
   --hfg: #e8edf5;
   --w: #f0b04a;
-  --buy: #6aa6ff;
-  --sell: #c79bff;
-  --recv: #4fd6cc;
-  --pay: #ff8fd6;
+  --buy: #58b996;
+  --sell: #dfb067;
+  --recv: #6da9dc;
+  --pay: #db8aa3;
   --tf: #0b1220;
 }
 
@@ -336,14 +336,149 @@ label.btn:active { transform: scale(0.968); filter: brightness(.92); }
 .opt.on, .chip.on { background: var(--ac); border-color: var(--ac); color: var(--acf); }
 
 /* ---- صفحه خانه ---- */
+.home-hero {
+  background: var(--card);
+  border: 1.5px solid var(--bd);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-shop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--bd);
+}
+.home-shop-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.home-shop-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--d);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--d) 24%, transparent);
+  flex: none;
+}
+.home-shop-name {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.home-dt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.home-date {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--fg);
+}
+.home-time {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ac);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+}
 .hc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; max-width: 100%; min-width: 0; }
-.big { padding: 24px 10px; border-radius: 14px; display: flex; flex-direction: column; gap: 4px; font-size: 24px; border-width: 3px; }
+.big {
+  min-height: 118px;
+  padding: 28px 12px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 27px;
+  font-weight: 800;
+  border-width: 2px;
+}
 .big:not(:disabled):active { transform: scale(0.962); box-shadow: inset 0 2px 8px rgba(0,0,0,.14); }
-.big small { font-size: 13px; font-weight: 400; line-height: 1.4; }
-.big.buy { border-color: var(--buy); color: var(--buy); }
-.big.sell { border-color: var(--sell); color: var(--sell); }
-.big.recv { border-color: var(--recv); color: var(--recv); }
-.big.pay { border-color: var(--pay); color: var(--pay); }
+.big.buy {
+  border-color: color-mix(in srgb, var(--buy) 55%, var(--bd));
+  background: color-mix(in srgb, var(--buy) 8%, var(--card));
+  color: var(--buy);
+}
+.big.sell {
+  border-color: color-mix(in srgb, var(--sell) 55%, var(--bd));
+  background: color-mix(in srgb, var(--sell) 8%, var(--card));
+  color: var(--sell);
+}
+.big.recv {
+  border-color: color-mix(in srgb, var(--recv) 55%, var(--bd));
+  background: color-mix(in srgb, var(--recv) 8%, var(--card));
+  color: var(--recv);
+}
+.big.pay {
+  border-color: color-mix(in srgb, var(--pay) 55%, var(--bd));
+  background: color-mix(in srgb, var(--pay) 8%, var(--card));
+  color: var(--pay);
+}
+
+/* ---- تم رنگی و جریان دو مرحله‌ای ثبت تراکنش ---- */
+.mob-pane.mode-buy { --mc: var(--buy); }
+.mob-pane.mode-sell { --mc: var(--sell); }
+.mob-pane.mode-recv { --mc: var(--recv); }
+.mob-pane.mode-pay { --mc: var(--pay); }
+.mob-pane.mode-tr, .mob-pane.mode-cv { --mc: var(--recv); }
+.mob-pane[class*="mode-"] .opt.on,
+.mob-pane[class*="mode-"] .chip.on {
+  background: var(--mc);
+  border-color: var(--mc);
+  color: var(--tf);
+}
+.mob-pane[class*="mode-"] input:focus,
+.mob-pane[class*="mode-"] textarea:focus,
+.mob-pane[class*="mode-"] select:focus {
+  border-color: var(--mc);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc) 18%, transparent);
+}
+.form-hero-person {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--mc, var(--ac)) 42%, var(--bd));
+  background: color-mix(in srgb, var(--mc, var(--ac)) 8%, var(--card));
+}
+.fhp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fhp-pp {
+  display: none;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--mc, var(--ac)) 35%, var(--bd));
+}
+.fhp-pp.open { display: block; }
+.fhp-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.fhp-role { font-size: 13.5px; font-weight: 700; color: var(--mc, var(--ac)); }
+.fhp-name { font-size: 18px; font-weight: 800; color: var(--fg); overflow-wrap: anywhere; }
+.step1-card { display: flex; flex-direction: column; flex: 1; min-height: 0; border-color: color-mix(in srgb, var(--mc, var(--ac)) 35%, var(--bd)); }
+.step1-prompt { font-size: 18px; font-weight: 800; color: var(--mc, var(--ac)); margin-bottom: 8px; }
+.step1-list { flex: 1; min-height: 160px; max-height: none; overflow-y: auto; align-content: flex-start; padding: 4px 0; }
+.step1-list .chip { font-size: 15px; font-weight: 700; padding: 8px 14px; min-height: 42px; }
+.pcard-name { font-size: 19px; font-weight: 800; color: var(--fg); line-height: 1.45; overflow-wrap: anywhere; }
 
 /* ---- جزئیات بازشو، کارنامه و جدول ---- */
 details.card > summary {
@@ -519,9 +654,16 @@ small, .wd { color: var(--mut); }
   .row3, .row4 { gap: 5px; }
   .row3 button, .row4 button { padding: 6px 2px; font-size: 12.5px; min-height: 36px; }
   .cards.g4 button { padding: 5px 2px; font-size: 12px; min-height: 34px; }
-  .hc { gap: 8px; margin-bottom: 8px; }
-  .big { padding: 14px 8px; font-size: 17px; border-radius: 12px; gap: 2px; }
-  .big small { font-size: 11px; line-height: 1.3; }
+  .home-hero { padding: 10px 12px; margin-bottom: 9px; gap: 6px; }
+  .home-shop-name { font-size: 16.5px; }
+  .home-date { font-size: 15px; }
+  .home-time { font-size: 19px; }
+  .hc { gap: 10px; margin-bottom: 9px; }
+  .big { min-height: 102px; padding: 20px 8px; font-size: 22px; border-radius: 14px; }
+  .form-hero-person { padding: 8px 10px; margin-bottom: 7px; }
+  .fhp-name { font-size: 16px; }
+  .step1-prompt { font-size: 16.5px; }
+  .pcard-name { font-size: 17.5px; }
   .lg { font-size: 11px; gap: 3px 10px; margin: 2px 2px 6px; }
   .b b { font-size: 14.5px; }
   .r { padding: 6px 2px; font-size: 13px; }
@@ -1328,7 +1470,10 @@ let V = 'home', PID = 0, F = {}, PQ = '', TXN = 40, CQ = 'open';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dg = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
 const normSearch = s => dg(s).replace(/[يكى]/g, c => c === 'ك' ? 'ک' : 'ی').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-const num = s => parseFloat(dg(s).replace(/[٫]/g, '.').replace(/[,،٬]/g, '')) || 0;
+const num = s => {
+  const t = dg(s).replace(/\u2212/g, '-').replace(/[٫\/]/g, '.').replace(/[,،٬\s\u200c]/g, '');
+  return parseFloat(t) || 0;
+};
 const pd = s => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const un = k => S.units.find(u => u[0] === k) || [k, k, '', 0];
 const mu = () => S.cur === 'irt' ? 10 : 1;
@@ -1665,11 +1810,11 @@ function lv(el) {
   const hasSel = typeof el.selectionStart === 'number' && typeof el.setSelectionRange === 'function';
   let sigBefore = 0;
   if (hasSel) {
-    const head = dg(raw.slice(0, el.selectionStart)).replace(/٫/g, '.').replace(/[^0-9.]/g, '');
+    const head = dg(raw.slice(0, el.selectionStart)).replace(/[٫\/]/g, '.').replace(/[^0-9.]/g, '');
     sigBefore = head.length;
   }
 
-  let s = dg(raw).replace(/٫/g, '.').replace(/[^0-9.]/g, '');
+  let s = dg(raw).replace(/[٫\/]/g, '.').replace(/[^0-9.]/g, '');
   const i = s.indexOf('.');
   let a = i < 0 ? s : s.slice(0, i);
   const b = i < 0 ? '' : '.' + s.slice(i + 1).replace(/\./g, '');
@@ -1686,6 +1831,21 @@ function lv(el) {
       pos++;
     }
     try { el.setSelectionRange(pos, pos); } catch (e) {}
+  }
+}
+
+function digitsOnly(el) {
+  if (!el) return;
+  const raw = String(el.value || '');
+  const hasSel = typeof el.selectionStart === 'number' && typeof el.setSelectionRange === 'function';
+  let keptBefore = 0;
+  if (hasSel) {
+    keptBefore = dg(raw.slice(0, el.selectionStart)).replace(/\D/g, '').length;
+  }
+  const cleaned = dg(raw).replace(/\D/g, '');
+  if (el.value !== cleaned) el.value = cleaned;
+  if (hasSel && document.activeElement === el) {
+    try { el.setSelectionRange(keptBefore, keptBefore); } catch (e) {}
   }
 }
 
@@ -2143,6 +2303,16 @@ const go = (v, p) => {
   window.scrollTo(0, 0);
 };
 
+const PERSON_ROLE = {
+  buy: 'خرید از',
+  sell: 'فروش به',
+  recv: 'دریافت از',
+  pay: 'پرداخت به',
+  tr: 'حواله از',
+  cv: 'تبدیل حساب',
+  open: 'شخص'
+};
+
 function openF(m, pid, ret) {
   if (m === 'open') return openOb(pid || 0, ret || (pid ? 'person' : 'people'));
   if (pid) {
@@ -2154,15 +2324,24 @@ function openF(m, pid, ret) {
   }
   V = 'form';
   const defaultRet = pid ? 'person' : 'home';
-  F = { mode: m, pid: pid || 0, pid2: 0, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, ret: ret || defaultRet };
+  const baseMode = (m === 'tr' || m === 'cv') ? 'recv' : m;
+  F = { mode: m, baseMode, pid: pid || 0, pid2: 0, step: pid ? 2 : 1, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, ret: ret || defaultRet };
   render();
   window.scrollTo(0, 0);
+}
+
+function togSubMode(target) {
+  if (F.edit || !['tr', 'cv'].includes(target)) return;
+  const fallback = (F.baseMode === 'pay' || F.baseMode === 'recv') ? F.baseMode : 'recv';
+  swMode(F.mode === target ? fallback : target);
 }
 
 function swMode(m) {
   if (F.edit || F.mode === m || !['recv', 'pay', 'tr', 'cv'].includes(m)) return;
   const keepPid = F.pid || 0;
+  const keepStep = F.step || (keepPid ? 2 : 1);
   const keepRet = F.ret || (keepPid ? 'person' : 'home');
+  const keepBase = F.baseMode || ((m === 'tr' || m === 'cv') ? 'recv' : m);
   let u = F.u || 'g';
   let tu = F.tu || 'irr';
   if (m === 'cv') {
@@ -2176,7 +2355,7 @@ function swMode(m) {
     const tgs = cvTargets(u);
     if (!tgs.includes(tu)) tu = tgs[0];
   }
-  F = { mode: m, pid: keepPid, pid2: 0, u, tu, dir: 'd', pm: F.pm || 'نقد', goldCoin: false, ret: keepRet };
+  F = { mode: m, baseMode: keepBase, pid: keepPid, pid2: 0, step: keepStep, u, tu, dir: 'd', pm: F.pm || 'نقد', goldCoin: false, ret: keepRet };
   render();
 }
 
@@ -2394,6 +2573,7 @@ function obFinishNav() {
     V = 'form';
     F = OBF.retForm;
     if (OBF.retKey) F[OBF.retKey] = OBF.pid;
+    if (F.pid && F.step === 1) F.step = 2;
     render();
     window.scrollTo(0, 0);
     return;
@@ -2641,24 +2821,85 @@ function sdir(x) {
   $('dd2').className = 'opt' + (x === 'c' ? ' on' : '');
 }
 
+function topPersonBannerHTML() {
+  const m = F.mode;
+  const role = PERSON_ROLE[m] || 'شخص';
+  const p = S.people.find(x => x.id === F.pid);
+  const p2 = m === 'tr' ? S.people.find(x => x.id === F.pid2) : null;
+  const nameTxt = p ? esc(p.name) : '<small style="font-weight:600;color:var(--c)">(انتخاب نشده)</small>';
+  const toPart = m === 'tr' && p2 ? `<span class="fhp-role" style="margin-inline-start:6px">به:</span><b class="fhp-name">${esc(p2.name)}</b>` : '';
+  const isOpen = !p || !!F.pickOpen;
+  return `<div class="fhp-main"><span class="fhp-role">${role}:</span><b class="fhp-name">${nameTxt}</b>${toPart}</div>${p ? `<button type="button" class="sm" onclick="toggleTopPersonPicker()">${isOpen ? 'بستن' : 'تغییر شخص'}</button>` : ''}`;
+}
+
+function updateTopPersonCard() {
+  const el = $('top_person_head');
+  if (el) el.innerHTML = topPersonBannerHTML();
+  const ppWrap = $('pp');
+  if (ppWrap && !(F.step === 1 && !F.edit)) {
+    const show = !F.pid || !!F.pickOpen;
+    ppWrap.className = 'fhp-pp' + (show ? ' open' : '');
+  }
+}
+
+function toggleTopPersonPicker() {
+  F.pickOpen = !F.pickOpen;
+  rp('pid');
+  if (F.pickOpen && $('pspid')) {
+    try { $('pspid').focus(); } catch (e) {}
+  }
+}
+
+function pickFormPerson(id, k) {
+  F[k] = id;
+  if (k === 'pid') F.pickOpen = false;
+  if (k === 'pid' && F.step === 1 && !F.edit) {
+    F.step = 2;
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  rp(k);
+}
+
 function rp(k) {
   k = k || 'pid';
-  const e = $(k === 'pid' ? 'pp' : 'pp2'), p = S.people.find(x => x.id === F[k]);
+  const e = $(k === 'pid' ? 'pp' : 'pp2');
+  if (!e) return;
+  const p = S.people.find(x => x.id === F[k]);
+  const isStep1 = k === 'pid' && F.step === 1 && !F.edit;
+  if (k === 'pid') {
+    if (isStep1) {
+      e.className = '';
+      e.innerHTML = `<input id="pspid" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('pid')"><div class="cards step1-list" id="plpid"></div>`;
+      rl('pid');
+      return;
+    }
+    const showPicker = !p || !!F.pickOpen;
+    e.className = 'fhp-pp' + (showPicker ? ' open' : '');
+    e.innerHTML = showPicker
+      ? `<input id="pspid" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('pid')"><div class="cards pl-scroll" id="plpid"></div>`
+      : '';
+    if (showPicker) rl('pid');
+    updateTopPersonCard();
+    if (F.mode === 'cv') {
+      if (F.pid && !F.edit && !cvBalOf(F.u)) {
+        const b = bal(F.pid);
+        const firstU = S.units.map(x => x[0]).find(uk => b[uk]);
+        if (firstU) {
+          F.u = firstU;
+          F.tu = cvTargets(firstU)[0];
+        }
+      }
+      rf();
+    }
+    return;
+  }
   e.innerHTML = p
     ? `<div class="row"><b style="font-size:18px">${esc(p.name)}</b><button type="button" class="sm" onclick="F.${k}=0;rp('${k}')">تغییر شخص</button></div>`
     : `<input id="ps${k}" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('${k}')"><div class="cards pl-scroll" id="pl${k}"></div>`;
   if (!p) rl(k);
-  if (k === 'pid' && F.mode === 'cv') {
-    if (F.pid && !F.edit && !cvBalOf(F.u)) {
-      const b = bal(F.pid);
-      const firstU = S.units.map(x => x[0]).find(uk => b[uk]);
-      if (firstU) {
-        F.u = firstU;
-        F.tu = cvTargets(firstU)[0];
-      }
-    }
-    rf();
-  }
+  updateTopPersonCard();
 }
 
 function unarchAndPick(id, k) {
@@ -2668,8 +2909,7 @@ function unarchAndPick(id, k) {
   p.mt = Date.now();
   lg('بازگردانی از بایگانی ' + p.name);
   save();
-  F[k] = id;
-  rp(k);
+  pickFormPerson(id, k);
 }
 
 function rl(k) {
@@ -2680,7 +2920,7 @@ function rl(k) {
   const exactAny = nq && S.people.some(p => normSearch(p.name) === nq);
 
   $('pl' + k).innerHTML =
-    active.map(p => `<button type="button" class="chip" onclick="F.${k}=${p.id};rp('${k}')">${esc(p.name)}${p.ob && p.ob.st === 'pending' ? ' <small class="w">(بدون اول دوره)</small>' : ''}</button>`).join('') +
+    active.map(p => `<button type="button" class="chip${F[k] === p.id ? ' on' : ''}" onclick="pickFormPerson(${p.id},'${k}')">${esc(p.name)}${p.ob && p.ob.st === 'pending' ? ' <small class="w">(بدون اول دوره)</small>' : ''}</button>`).join('') +
     archived.map(p => `<button type="button" class="chip" onclick="unarchAndPick(${p.id},'${k}')">بازگردانی و انتخاب: ${esc(p.name)}</button>`).join('') +
     (rawQ && !exactAny ? `<button type="button" class="chip pri" onclick="np('${k}')">+ افزودن «${esc(rawQ)}»</button>` : '');
 }
@@ -2694,10 +2934,10 @@ function np(k) {
     if (ex.ob && ex.ob.st === 'pending') {
       const snap0 = clone(F);
       snap0[k] = ex.id;
+      if (snap0.pid && snap0.step === 1) snap0.step = 2;
       return openOb(ex.id, 'form', snap0, k);
     }
-    F[k] = ex.id;
-    return rp(k);
+    return pickFormPerson(ex.id, k);
   }
   openNewPerson(n, 'form', clone(F), k);
 }
@@ -2848,7 +3088,7 @@ function rf() {
   } else if (u === 'g') {
     f = '<div class="duo">' +
       fi('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" oninput="lv(this);ge()"') +
-      fi('fs', 'انگ *', '', '') +
+      fi('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="digitsOnly(this)"') +
       fi('fk', 'عیار *', 'value="750" inputmode="decimal" oninput="ge()"') +
       fi('fl2', 'آزمایشگاه (اختیاری)', '', '') +
       '</div><div class="eq" id="eq"></div>';
@@ -2983,8 +3223,9 @@ async function sub2() {
     if (!q.v) return al('مقدار معادل ۷۵۰ معتبر نیست.');
     d.cg = { grp: gc.g, items: gc.items, w: gc.w, k: gc.k, eq: gc.eq };
   } else if (u === 'g' && !WO()) {
-    const st = $('fs').value.trim();
+    const st = dg($('fs').value).replace(/\s+/g, '');
     if (!q.w || !q.kr || !st) return al('وزن ترازو، انگ و عیار الزامی است.');
+    if (!/^\d+$/.test(st)) return al('انگ باید فقط شامل عدد باشد.');
     if (q.kr < 100 || q.kr > 1000) return al('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
     d.g = { w: q.w, k: q.kr, st, lab: $('fl2').value.trim(), eq: q.eq };
   }
@@ -3139,6 +3380,7 @@ function editTx(id) {
     mode: m,
     pid: main.p,
     pid2: other ? other.p : 0,
+    step: 2,
     u: u0,
     tu: tu0,
     dir: main.v < 0 ? 'c' : 'd',
@@ -3538,6 +3780,7 @@ async function submitNewPerson() {
         V = 'form';
         F = NPF.retForm;
         if (NPF.retKey) F[NPF.retKey] = dup.id;
+        if (F.pid && F.step === 1) F.step = 2;
         render();
         return;
       }
@@ -3561,6 +3804,7 @@ async function submitNewPerson() {
       V = 'form';
       F = NPF.retForm;
       if (NPF.retKey) F[NPF.retKey] = id;
+      if (F.pid && F.step === 1) F.step = 2;
       render();
       return;
     }
@@ -3829,7 +4073,21 @@ let HOST_VER = '';
 let HOST_BUILD = '';
 let HOST_UPD = false;
 let HOST_REM_VER = '';
+let HOST_REM_NOTES = null;
+let HOST_CUR_NOTES = null;
 let HOST_CHK = false;
+
+function formatReleaseNotesText(notes) {
+  if (!notes || typeof notes !== 'object') return '';
+  const parts = [];
+  if (notes.added && notes.added.length) {
+    parts.push('امکانات جدید:\n• ' + notes.added.join('\n• '));
+  }
+  if (notes.changed && notes.changed.length) {
+    parts.push('تغییرات:\n• ' + notes.changed.join('\n• '));
+  }
+  return parts.join('\n\n');
+}
 
 function hostVerCardHTML() {
   if (!window.parent || window.parent === window) return '';
@@ -3841,15 +4099,29 @@ function hostVerCardHTML() {
   const st = HOST_UPD
     ? '<small class="w">● نسخه جدید آماده نصب</small>'
     : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : '<small>در حال استعلام…</small>');
+  const remSummary = HOST_UPD && HOST_REM_NOTES && HOST_REM_NOTES.summary
+    ? `<div style="margin:6px 0;padding:7px 9px;border-radius:8px;background:rgba(217,119,6,.1);font-size:12px;line-height:1.6"><b>تغییرات نسخه جدید:</b> ${esc(HOST_REM_NOTES.summary)}</div>`
+    : '';
   const btn = HOST_UPD
     ? `<button type="button" class="pri wide" onclick="applyAppUpd()">نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})</button>`
     : `<button type="button" class="wide" onclick="checkAppUpd()"${HOST_CHK ? ' disabled' : ''}>${HOST_CHK ? 'در حال بررسی نسخه جدید…' : 'بررسی مجدد نسخه جدید'}</button>`;
+  const notesBtn = HOST_CUR_NOTES
+    ? `<button type="button" class="wide" style="margin-top:6px" onclick="showWhatsNew()">تغییرات این نسخه</button>`
+    : '';
   return `<div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">نسخه و به‌روزرسانی برنامه</div>${st}</div>
     <div class="kpi2" style="margin-bottom:6px">
       <div class="kpi2-box"><small>نسخه فعلی شما</small><b class="num">${curTxt}</b></div>
       <div class="kpi2-box"><small>بروزترین نسخه</small><b class="num ${latestCls}">${latestTxt}</b></div>
     </div>
-    ${btn}`;
+    ${remSummary}
+    ${btn}${notesBtn}`;
+}
+
+function showWhatsNew() {
+  if (!window.parent || window.parent === window) return;
+  try {
+    window.parent.postMessage({ type: 'gl:show-whats-new' }, window.location.origin);
+  } catch (e) {}
 }
 
 function reqHostInfo() {
@@ -3895,15 +4167,19 @@ try {
       HOST_BUILD = d.buildTime || HOST_BUILD;
       HOST_UPD = !!d.updateAvailable;
       HOST_REM_VER = d.remoteVersion || HOST_REM_VER;
+      if (d.remoteReleaseNotes !== undefined) HOST_REM_NOTES = d.remoteReleaseNotes;
+      if (d.currentReleaseNotes !== undefined) HOST_CUR_NOTES = d.currentReleaseNotes;
       updateHostVerUI();
     } else if (d.type === 'gl:update-status') {
       HOST_CHK = false;
       if (d.version) HOST_VER = d.version;
       if (d.remoteVersion) HOST_REM_VER = d.remoteVersion;
+      if (d.remoteReleaseNotes !== undefined) HOST_REM_NOTES = d.remoteReleaseNotes;
       if (d.status === 'update-available') {
         HOST_UPD = true;
         updateHostVerUI();
-        al(`نسخه جدید برنامه (${d.remoteVersion || 'جدید'}) آماده است. روی «نصب نسخه جدید» یا دکمه «به‌روزرسانی» در بالای صفحه بزنید.`);
+        const details = formatReleaseNotesText(d.remoteReleaseNotes);
+        al(`نسخه جدید برنامه (${d.remoteVersion || 'جدید'}) آماده است.${details ? '\n\n' + details : ''}\n\nروی «نصب نسخه جدید» یا دکمه «به‌روزرسانی» در بالای صفحه بزنید.`);
       } else if (d.status === 'up-to-date') {
         HOST_UPD = false;
         updateHostVerUI();
@@ -3942,6 +4218,18 @@ function csv(rows, name) {
 async function xt() {
   const sorted = S.tx.slice().sort((a, b) => a.t - b.t || a.id - b.id);
   const shop = curShop().name;
+  const filename = fname('transactions-' + shop) + '-' + tj().replace(/\//g, '-') + '.csv';
+  const rangeTxt = sorted.length
+    ? `از ${dd(sorted[0].t)} تا ${dd(sorted[sorted.length - 1].t)} (${fa(sorted.length)} ردیف)`
+    : `تا ${dd(Date.now())} (بدون تراکنش)`;
+  if (!await confirmExportDownload({
+    title: 'خروجی تراکنش‌های دفتر حساب',
+    fmtLabel: 'جدول اکسل (CSV)',
+    fmtUpper: 'CSV',
+    person: `همه اشخاص (${shop})`,
+    range: rangeTxt,
+    fileName: filename
+  })) return;
   const rows = [
     ['ردیف', 'مغازه', 'شماره سند', 'تاریخ شمسی', 'ساعت', 'طرف حساب', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'اثر خالص', 'شرح', 'وضعیت']
   ];
@@ -3966,15 +4254,22 @@ async function xt() {
       csvEffLabel(t)
     ]);
   });
-  const filename = csv(rows, 'transactions');
-  await al(`✔ خروجی CSV تراکنش‌های مغازه «${shop}» دانلود شد.\nنام فایل: ${filename}\nتعداد رکوردها: ${fa(sorted.length)} تراکنش`);
+  csv(rows, 'transactions');
 }
 
 async function xb() {
   const shop = curShop().name;
+  const filename = fname('balances-' + shop) + '-' + tj().replace(/\//g, '-') + '.csv';
+  if (!await confirmExportDownload({
+    title: 'خروجی مانده حساب اشخاص',
+    fmtLabel: 'جدول اکسل (CSV)',
+    fmtUpper: 'CSV',
+    person: `همه اشخاص (${shop})`,
+    range: `وضعیت فعلی تا ${dd(Date.now())}`,
+    fileName: filename
+  })) return;
   const rows = buildStmtAll().csv();
-  const filename = csv(rows, 'balances');
-  await al(`✔ خروجی CSV مانده اشخاص مغازه «${shop}» دانلود شد.\nنام فایل: ${filename}`);
+  csv(rows, 'balances');
 }
 
 function rs(k, el) {
@@ -4000,8 +4295,9 @@ function stt() {
   ok('وزن معادل ۷۵۰ (۱۰۰ گرم، عیار ۷۴۰)', Math.round(100 * 740 / 750 * 1000) / 1000 === 98.667);
   ok('مظنه به قیمت هر گرم', Math.round(2e8 / 4.3318) === 46170183);
   ok('ارزش‌گذاری نقد', val('irr', 123) === 123);
-  ok('ارقام فارسی و جستجو', num('۱٬۲۳۴٫۵') === 1234.5 && normSearch('علي‌اكبر') === 'علی اکبر');
-  ok('جداسازی سه‌رقمی', (() => { const e = { value: '1234567.5' }; lv(e); return e.value === '1,234,567.5'; })());
+  ok('ارقام فارسی و انگلیسی و ممیز', num('۱٬۲۳۴٫۵') === 1234.5 && num('۱۲/۵') === 12.5 && num('١٠٫٢٥') === 10.25 && normSearch('علي‌اكبر') === 'علی اکبر');
+  ok('جداسازی سه‌رقمی و فارسی', (() => { const e = { value: '۱۲۳۴٫۵' }; lv(e); const f = { value: '۱۲/۲۵' }; lv(f); return e.value === '1,234.5' && f.value === '12.25'; })());
+  ok('انگ فقط عددی (فارسی و انگلیسی)', (() => { const e = { value: '۱۴۰۵ الف-۲۳' }; digitsOnly(e); return e.value === '140523'; })());
   ok('وزن معادل ۷۵۰ سکه', Math.abs(wt({ cb1: 20 }).e - wt({ cb1: 20 }).g * 1.2) < 1e-9);
   ok('تعطیلات رسمی', hol(1405, 4, 4).indexOf('عاشورا') >= 0 && hol(1406, 1, 1) === 'نوروز' && hol(1406, 4, 4) === '' && hol(1405, 1, 1).indexOf('نوروز') >= 0 && hol(1405, 12, 29).indexOf('نفت') >= 0);
   al(R.join('\n'));
@@ -4893,7 +5189,43 @@ async function exportDoc(m, fmt, base) {
 
 const sl2 = () => new Promise(r => setTimeout(r, 60));
 let CUR_DOC = null;
-function exo(fmt) { if (CUR_DOC) exportDoc(CUR_DOC.m(), fmt, CUR_DOC.name()); }
+
+function confirmExportDownload(info) {
+  const html = `<div style="line-height:1.85">
+    <div class="lbl" style="font-size:15.5px;color:var(--fg);margin-bottom:8px">تأیید دانلود فایل خروجی</div>
+    <div class="b"><span>نوع فایل:</span><b>${esc(info.title)} — ${esc(info.fmtLabel)}</b></div>
+    <div class="b"><span>مربوط به:</span><b>${esc(info.person)}</b></div>
+    <div class="b"><span>بازه زمانی:</span><b class="num">${esc(info.range)}</b></div>
+    <small style="display:block;margin-top:8px;word-break:break-word">نام فایل: <span class="num">${esc(info.fileName)}</span></small>
+  </div>`;
+  return cfHtml(html, 'دانلود ' + esc(info.fmtUpper));
+}
+
+async function exo(fmt) {
+  if (!CUR_DOC) return;
+  const fmtUpper = String(fmt || '').toUpperCase();
+  const fmtLabel = {
+    png: 'تصویر (PNG)',
+    pdf: 'سند PDF',
+    csv: 'جدول اکسل (CSV)',
+    txt: 'فایل متنی (TXT)'
+  }[fmt] || fmtUpper;
+  const docObj = CUR_DOC.m();
+  const baseName = CUR_DOC.name();
+  const fileName = fname(baseName) + '.' + fmt;
+  const meta = typeof CUR_DOC.meta === 'function' ? CUR_DOC.meta() : null;
+  const ok = await confirmExportDownload({
+    title: (meta && meta.title) || docObj.title || 'گزارش',
+    fmtLabel,
+    fmtUpper,
+    person: (meta && meta.person) || `همه اشخاص (${curShop().name})`,
+    range: (meta && meta.range) || `تا ${dd(Date.now())}`,
+    fileName
+  });
+  if (!ok) return;
+  return exportDoc(docObj, fmt, baseName);
+}
+
 function exBar() {
   return `<div class="card exbar"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exo('png')">PNG</button><button class="pri sm" onclick="exo('pdf')">PDF</button><button class="pri sm" onclick="exo('csv')">CSV</button><button class="pri sm" onclick="exo('txt')">TXT</button><button class="sm" onclick="prt()">چاپ</button></div></div>`;
 }
@@ -5446,10 +5778,19 @@ function openShopModal() {
 
 // ================= صفحات و رابط کاربری =================
 function vHome() {
-  const c = chq(), t0 = day0(Date.now());
+  const now = Date.now(), c = chq(), t0 = day0(now), holTxt = hh(now);
   return `<div class="mob-pane">
-    <div class="top"><h2>ثبت تراکنش <small style="font-weight:700">(${esc(curShop().name)})</small></h2><small>${jfull(Date.now())}${hh(Date.now()) ? ' — تعطیل: ' + hh(Date.now()) : ''}</small></div>
-    <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openF('${m}')"><b>${TT[m]}</b><small>${(m === 'buy' || m === 'sell') ? 'طلا، سکه و ارز با مبلغ' : 'نقد، چک، طلا، حواله و تبدیل'}</small></button>`).join('')}</div>
+    <div class="home-hero">
+      <div class="home-shop-row">
+        <div class="home-shop-id"><span class="home-shop-dot" aria-hidden="true"></span><div><small style="display:block;font-size:11.5px;line-height:1.2">مغازه فعال</small><b class="home-shop-name">${esc(curShop().name)}</b></div></div>
+        <button type="button" class="sm" onclick="openShopModal()">تغییر مغازه</button>
+      </div>
+      <div class="home-dt-row">
+        <div><span class="home-date" id="home_date">${jfull(now)}</span>${holTxt ? `<small style="display:block;color:var(--c);font-weight:700">${esc(holTxt)}</small>` : ''}</div>
+        <span class="home-time" id="home_time">${pd(hm(now))}</span>
+      </div>
+    </div>
+    <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openF('${m}')"><b>${TT[m]}</b></button>`).join('')}</div>
     <div class="mob-scroll">` +
       (c.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${fa(c.length)})</div>${c.map(t => {
         const n = Math.round((day0(t.d.cd) - t0) / 864e5);
@@ -5462,19 +5803,29 @@ function vHome() {
 
 function vForm() {
   const m = F.mode;
+  const themeKey = (m === 'tr' || m === 'cv') ? (F.baseMode === 'pay' ? 'pay' : 'recv') : m;
   const backTarget = F.edit ? `go('person',${F.pid})` : (F.ret === 'person' && F.pid ? `go('person',${F.pid})` : `go('${F.ret === 'people' ? 'people' : 'home'}')`);
   const payGroup = ['recv', 'pay', 'tr', 'cv'].includes(m);
-  const modeBar = (payGroup && !F.edit)
-    ? `<div class="card"><div class="row4">${['recv', 'pay', 'tr', 'cv'].map(k => `<button type="button" class="opt${m === k ? ' on' : ''}" onclick="swMode('${k}')">${TT[k]}</button>`).join('')}</div></div>`
+  const subOpsBar = (payGroup && !F.edit)
+    ? `<div class="cards two" id="ops_mode" style="margin-top:6px"><button type="button" class="opt${m === 'tr' ? ' on' : ''}" onclick="togSubMode('tr')">${TT.tr}</button><button type="button" class="opt${m === 'cv' ? ' on' : ''}" onclick="togSubMode('cv')">${TT.cv}</button></div>`
     : '';
-  return `<div class="mob-pane">
+  const isStep1 = F.step === 1 && !F.edit;
+  if (isStep1) {
+    return `<div class="mob-pane mode-${themeKey}">
+      <div class="top"><button class="sm" onclick="${backTarget}">بازگشت</button><h2>${TT[m]}</h2></div>
+      <div class="card step1-card">
+        <div class="step1-prompt">${PERSON_ROLE[m] || 'شخص'}: <small style="font-weight:600;color:var(--mut)">(شخص را انتخاب کنید)</small></div>
+        <div id="pp" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+      </div>
+    </div>`;
+  }
+  return `<div class="mob-pane mode-${themeKey}">
     <div class="top"><button class="sm" onclick="${backTarget}">بازگشت</button><h2>${F.edit ? 'ویرایش ' : ''}${TT[m]}</h2></div>
     <div class="mob-scroll">
+      <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${topPersonBannerHTML()}</div><div id="pp" class="fhp-pp"></div></div>
+      ${m === 'tr' ? '<div class="card" id="pp2_card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
       ${F.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
-      ${modeBar}
-      <div class="card"><div class="lbl">${m === 'tr' ? 'از شخص (کسر از حساب)' : 'شخص'}</div><div id="pp"></div></div>
-      ${m === 'tr' ? '<div class="card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
-      <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${F.dir === 'c' ? '' : ' on'}" id="dd1" onclick="sdir('d')">او به ما بدهکار است</button><button type="button" class="opt${F.dir === 'c' ? ' on' : ''}" id="dd2" onclick="sdir('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div><div class="cards" id="sb"></div><div id="fl"></div></div>
+      <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${F.dir === 'c' ? '' : ' on'}" id="dd1" onclick="sdir('d')">او به ما بدهکار است</button><button type="button" class="opt${F.dir === 'c' ? ' on' : ''}" id="dd2" onclick="sdir('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
       <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${jfull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${dfld('fd', 'تاریخ (شمسی)', tj())}${fi('nt', 'توضیح (اختیاری)', '', '')}</div></details>
       ${HT[m] ? `<p class="hint">${HT[m]}</p>` : ''}
     </div>
@@ -5487,7 +5838,7 @@ function plist() {
   const L = S.people.filter(p => !p.arch && (!q || normSearch(p.name).includes(q)));
   $('plist').innerHTML = L.map(p => {
     const pend = p.ob && p.ob.st === 'pending';
-    return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 4px"><b style="font-size:16px">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
+    return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 6px"><b class="pcard-name">${esc(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="go('person',${p.id})">حساب</button></div>${bh(bal(p.id))}</div>`;
   }).join('') || `<div class="card"><small>شخصی پیدا نشد.</small>${PQ.trim() ? `<div style="margin-top:8px"><button type="button" class="pri sm" onclick="openNewPerson(PQ)">+ ساخت طرف حساب «${esc(PQ.trim())}»</button></div>` : ''}</div>`;
 }
 
@@ -5579,7 +5930,7 @@ function vPerson() {
   let body = '';
   if (PER_TAB === 'ops') {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${esc(p.note)}</small>` : ''}${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی و خروجی (PDF / PNG / CSV / TXT)</button></div>
+      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${fa(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${esc(p.note)}</small>` : ''}${bh(b)}${nvl(b)}${legend()}<button class="pri wide" onclick="openPst(${PID})">صورتحساب تفصیلی</button></div>
       <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${MC[m]}" onclick="openF('${m}',${PID},'person')">${TT[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
     </div>`;
   } else if (PER_TAB === 'ob') {
@@ -5639,7 +5990,15 @@ function st(s1) {
 }
 
 function vStmt() {
-  CUR_DOC = { m: buildStmtAll, name: () => 'صورتحساب-کل_' + jd(Date.now()).replace(/\//g, '-') };
+  CUR_DOC = {
+    m: buildStmtAll,
+    name: () => 'صورتحساب-کل_' + jd(Date.now()).replace(/\//g, '-'),
+    meta: () => ({
+      title: 'صورتحساب مانده حساب‌ها',
+      person: `همه اشخاص (${curShop().name})`,
+      range: `وضعیت فعلی تا ${dd(Date.now())}`
+    })
+  };
   return `<div class="mob-pane">
     <div class="top"><h2>صورتحساب</h2>${legend()}</div>
     ${exBar()}
@@ -5672,7 +6031,23 @@ function vPst() {
   const p = S.people.find(x => x.id === PID), o = PRS.pst, r = prRange(o), m = buildStatement(PID, r[0], r[1]);
   CUR_DOC = {
     m: () => { const q = prRange(PRS.pst); return buildStatement(PID, q[0], q[1]); },
-    name: () => { const q = prRange(PRS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + jd(Date.now()).replace(/\//g, '-') : sfx(q[0], q[1])); }
+    name: () => { const q = prRange(PRS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + jd(Date.now()).replace(/\//g, '-') : sfx(q[0], q[1])); },
+    meta: () => {
+      const q = prRange(PRS.pst);
+      let rangeTxt;
+      if (PRS.pst.k === 'all') {
+        const pTx = S.tx.filter(t => t.p === PID && !t.void);
+        const minT = pTx.length ? Math.min(...pTx.map(t => t.t)) : Date.now();
+        rangeTxt = `از ${dd(minT)} تا ${dd(Date.now())} (همه تراکنش‌ها)`;
+      } else {
+        rangeTxt = `از ${dd(q[0])} تا ${dd(q[1])}`;
+      }
+      return {
+        title: 'صورتحساب تفصیلی',
+        person: p.name,
+        range: rangeTxt
+      };
+    }
   };
   return `<div class="mob-pane"><div class="top"><button class="sm" onclick="go('person',${PID})">بازگشت</button><h2>صورتحساب — ${esc(p.name)}</h2></div>${periodBar('pst', true)}${exBar()}<div class="mob-scroll">${legend()}${docHTML(m)}</div></div>`;
 }
@@ -5849,7 +6224,18 @@ function repPer() {
   const o = PRS.rep, r = prRange(o);
   const T0 = { day: 'گزارش روزانه', week: 'گزارش هفتگی', month: 'گزارش ماهانه', custom: 'گزارش بازه‌ای' }[o.k];
   const m = buildPeriod(r[0], r[1], T0);
-  CUR_DOC = { m: () => { const q = prRange(PRS.rep); return buildPeriod(q[0], q[1], T0); }, name: () => repName(PRS.rep) };
+  CUR_DOC = {
+    m: () => { const q = prRange(PRS.rep); return buildPeriod(q[0], q[1], T0); },
+    name: () => repName(PRS.rep),
+    meta: () => {
+      const q = prRange(PRS.rep);
+      return {
+        title: T0,
+        person: `همه اشخاص (${curShop().name})`,
+        range: `از ${dd(q[0])} تا ${dd(q[1])}`
+      };
+    }
+  };
   return legend() + periodBar('rep', false) + exBar() + docHTML(m);
 }
 
@@ -6302,6 +6688,15 @@ async function bakAllDownload() {
     checksum
   };
   const name = 'دفتر-حساب_مهاجرت-کل_' + jd(now).replace(/\//g, '-') + '.json';
+  const ok = await confirmExportDownload({
+    title: 'بسته مهاجرت کل مغازه‌ها',
+    fmtLabel: 'فایل پشتیبان (JSON)',
+    fmtUpper: 'JSON',
+    person: `همه مغازه‌ها (${fa(shops.length)} مغازه، ${fa(totalPeople)} شخص)`,
+    range: `وضعیت فعلی تا ${dd(now)}`,
+    fileName: name
+  });
+  if (!ok) return;
   saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json;charset=utf-8' }), name);
   await al(`✔ بسته مهاجرت همه مغازه‌ها ساخته شد.\nتعداد مغازه‌ها: ${fa(shops.length)}\nمجموع ${fa(totalPeople)} شخص و ${fa(totalTx)} تراکنش\nکد کنترل (SHA-256): ${checksum.slice(0, 16)}…`);
 }
@@ -6309,6 +6704,19 @@ async function bakAllDownload() {
 async function bakDownload() {
   const r = bakMake();
   if (!r.ok) return al('ساخت فایل پشتیبان با خطا روبه‌رو شد: بازخوانی فایل با اطلاعات فعلی نمی‌خواند. چیزی دانلود نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.');
+  const txSorted = (S.tx || []).slice().sort((a, b) => a.t - b.t);
+  const rangeTxt = txSorted.length
+    ? `از ${dd(txSorted[0].t)} تا ${dd(txSorted[txSorted.length - 1].t)} (${fa(txSorted.length)} تراکنش)`
+    : `وضعیت فعلی تا ${dd(r.body.created)}`;
+  const ok = await confirmExportDownload({
+    title: 'پشتیبان کامل مغازه',
+    fmtLabel: 'فایل پشتیبان (JSON)',
+    fmtUpper: 'JSON',
+    person: `همه اشخاص (${curShop().name})`,
+    range: rangeTxt,
+    fileName: r.name
+  });
+  if (!ok) return;
   saveBlob(new Blob([r.text], { type: 'application/json;charset=utf-8' }), r.name);
   try { localStorage.setItem(shopBakKey(), JSON.stringify({ t: r.body.created, j: r.body.createdJalali, name: r.name, counts: r.body.counts })); } catch (e) {}
   render();
@@ -6458,9 +6866,14 @@ function render() {
   });
   $('m').innerHTML = ({ home: vHome, form: vForm, openbal: vOpenBal, newperson: vNewPerson, newshop: vNewShop, people: vPeople, person: vPerson, pst: vPst, stmt: vStmt, rep: vRep, bak: vBak, set: vSet })[V]();
   if (V === 'form') {
-    rp('pid');
-    if (F.mode === 'tr') rp('pid2');
-    rf();
+    if (F.step === 1 && !F.edit) {
+      rp('pid');
+    } else {
+      rp('pid');
+      if (F.mode === 'tr') rp('pid2');
+      rf();
+      updateTopPersonCard();
+    }
   }
   if (V === 'newperson') {
     npCheckHint();
@@ -6635,6 +7048,15 @@ function initTouchGestures() {
     sw = null;
   }, { passive: true });
 }
+
+setInterval(() => {
+  if (typeof V !== 'undefined' && V === 'home') {
+    const now = Date.now();
+    const ht = $('home_time'), hd = $('home_date');
+    if (ht) ht.textContent = pd(hm(now));
+    if (hd) hd.textContent = jfull(now);
+  }
+}, 15000);
 
 initTouchGestures();
 boot();

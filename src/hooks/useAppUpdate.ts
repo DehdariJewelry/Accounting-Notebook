@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import type { ReleaseNoteEntry } from '../types/releaseNotes';
 
 export type UpdateCheckOutcome =
   | 'update-available'
@@ -11,11 +12,13 @@ interface VersionManifest {
   version?: string;
   buildId?: string;
   buildTime?: string;
+  releaseNotes?: Partial<ReleaseNoteEntry> | null;
 }
 
 export interface UpdateCheckResult {
   status: UpdateCheckOutcome;
   remoteVersion: string | null;
+  remoteReleaseNotes: ReleaseNoteEntry | null;
 }
 
 export type CheckForUpdatesOptions =
@@ -27,6 +30,34 @@ export type CheckForUpdatesOptions =
 
 const AUTO_CHECK_COOLDOWN_MS = 10_000;
 const PERIODIC_CHECK_MS = 15 * 60 * 1000;
+const SEEN_VERSION_KEY = 'goldledger.seenVersion';
+const JUST_UPDATED_KEY = 'goldledger.justUpdatedFrom';
+
+function normalizeVersionTag(version: string | null | undefined): string {
+  const cleaned = String(version ?? '').trim().replace(/^v/i, '');
+  return cleaned ? `v${cleaned}` : '';
+}
+
+function sanitizeNoteList(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean);
+}
+
+function normalizeReleaseNote(
+  raw: Partial<ReleaseNoteEntry> | null | undefined,
+  fallbackVersion?: string | null
+): ReleaseNoteEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const version = normalizeVersionTag(raw.version || fallbackVersion);
+  const changed = sanitizeNoteList(raw.changed);
+  const added = sanitizeNoteList(raw.added);
+  const summary = typeof raw.summary === 'string' ? raw.summary.trim() : undefined;
+  const date = typeof raw.date === 'string' ? raw.date.trim() : undefined;
+  if (!version || (!changed.length && !added.length && !summary)) return null;
+  return { version, date, summary, changed, added };
+}
 
 function parseSemver(version: string | null | undefined): [number, number, number] | null {
   if (!version) return null;
@@ -56,11 +87,33 @@ function isNewerVersion(
 }
 
 export function useAppUpdate() {
+  const allReleaseNotes = useMemo<ReleaseNoteEntry[]>(() => {
+    const rawList = typeof __APP_RELEASE_NOTES__ !== 'undefined' && Array.isArray(__APP_RELEASE_NOTES__)
+      ? __APP_RELEASE_NOTES__
+      : [];
+    return rawList
+      .map((entry) => normalizeReleaseNote(entry))
+      .filter((entry): entry is ReleaseNoteEntry => entry !== null);
+  }, []);
+
+  const currentReleaseNotes = useMemo<ReleaseNoteEntry | null>(() => {
+    const target = normalizeVersionTag(__APP_VERSION__);
+    return (
+      allReleaseNotes.find((entry) => normalizeVersionTag(entry.version) === target) ??
+      allReleaseNotes[0] ??
+      null
+    );
+  }, [allReleaseNotes]);
+
   const [needRefresh, setNeedRefresh] = useState(false);
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
+  const [remoteReleaseNotes, setRemoteReleaseNotes] = useState<ReleaseNoteEntry | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [whatsNewIsPostUpdate, setWhatsNewIsPostUpdate] = useState(false);
+  const [previousVersion, setPreviousVersion] = useState<string | null>(null);
 
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const updateSWRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
@@ -68,9 +121,45 @@ export function useAppUpdate() {
   const inFlightCheckRef = useRef<Promise<UpdateCheckResult> | null>(null);
   const needRefreshRef = useRef(false);
   const remoteVersionRef = useRef<string | null>(null);
+  const remoteReleaseNotesRef = useRef<ReleaseNoteEntry | null>(null);
 
   needRefreshRef.current = needRefresh;
   remoteVersionRef.current = remoteVersion;
+  remoteReleaseNotesRef.current = remoteReleaseNotes;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const currentVer = normalizeVersionTag(__APP_VERSION__);
+      const justUpdatedFrom = window.localStorage.getItem(JUST_UPDATED_KEY);
+      const seenVersion = window.localStorage.getItem(SEEN_VERSION_KEY);
+      const hasExistingUsage = Boolean(
+        window.localStorage.getItem('goldledger.shops') ||
+          window.localStorage.getItem('goldledger.data') ||
+          window.localStorage.getItem('goldledger.theme') ||
+          window.localStorage.getItem('zd')
+      );
+
+      const wasUpdated =
+        Boolean(justUpdatedFrom) ||
+        (Boolean(seenVersion) && normalizeVersionTag(seenVersion) !== currentVer) ||
+        (!seenVersion && hasExistingUsage);
+
+      if (justUpdatedFrom) {
+        window.localStorage.removeItem(JUST_UPDATED_KEY);
+      }
+      window.localStorage.setItem(SEEN_VERSION_KEY, currentVer);
+
+      if (wasUpdated && currentReleaseNotes) {
+        const prev = justUpdatedFrom || seenVersion;
+        setPreviousVersion(prev && normalizeVersionTag(prev) !== currentVer ? normalizeVersionTag(prev) : null);
+        setWhatsNewIsPostUpdate(true);
+        setWhatsNewOpen(true);
+      }
+    } catch {
+      // Ignore storage access errors in restricted modes
+    }
+  }, [currentReleaseNotes]);
 
   const checkForUpdates = useCallback(
     async (options: CheckForUpdatesOptions = false): Promise<UpdateCheckResult> => {
@@ -78,10 +167,18 @@ export function useAppUpdate() {
       const force = typeof options === 'boolean' ? options : Boolean(options.force);
 
       if (typeof window === 'undefined') {
-        return { status: 'up-to-date', remoteVersion: remoteVersionRef.current };
+        return {
+          status: 'up-to-date',
+          remoteVersion: remoteVersionRef.current,
+          remoteReleaseNotes: remoteReleaseNotesRef.current,
+        };
       }
       if (!navigator.onLine) {
-        return { status: 'offline', remoteVersion: remoteVersionRef.current };
+        return {
+          status: 'offline',
+          remoteVersion: remoteVersionRef.current,
+          remoteReleaseNotes: remoteReleaseNotesRef.current,
+        };
       }
 
       const now = Date.now();
@@ -94,6 +191,7 @@ export function useAppUpdate() {
         return {
           status: needRefreshRef.current ? 'update-available' : 'up-to-date',
           remoteVersion: remoteVersionRef.current,
+          remoteReleaseNotes: remoteReleaseNotesRef.current,
         };
       }
 
@@ -106,6 +204,7 @@ export function useAppUpdate() {
         if (manual) setChecking(true);
 
         let latestRemoteVersion = remoteVersionRef.current;
+        let latestRemoteNotes = remoteReleaseNotesRef.current;
 
         try {
           if (registrationRef.current) {
@@ -127,6 +226,7 @@ export function useAppUpdate() {
             return {
               status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
               remoteVersion: latestRemoteVersion,
+              remoteReleaseNotes: latestRemoteNotes,
             };
           }
 
@@ -135,12 +235,17 @@ export function useAppUpdate() {
             return {
               status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
               remoteVersion: latestRemoteVersion,
+              remoteReleaseNotes: latestRemoteNotes,
             };
           }
 
           latestRemoteVersion = data.version;
           remoteVersionRef.current = data.version;
           setRemoteVersion(data.version);
+
+          latestRemoteNotes = normalizeReleaseNote(data.releaseNotes, data.version);
+          remoteReleaseNotesRef.current = latestRemoteNotes;
+          setRemoteReleaseNotes(latestRemoteNotes);
 
           const hasUpdate = isNewerVersion(data.version, __APP_VERSION__);
           needRefreshRef.current = hasUpdate;
@@ -150,17 +255,20 @@ export function useAppUpdate() {
             return {
               status: 'update-available',
               remoteVersion: data.version,
+              remoteReleaseNotes: latestRemoteNotes,
             };
           }
 
           return {
             status: 'up-to-date',
             remoteVersion: data.version,
+            remoteReleaseNotes: latestRemoteNotes,
           };
         } catch {
           return {
             status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
             remoteVersion: latestRemoteVersion,
+            remoteReleaseNotes: latestRemoteNotes,
           };
         } finally {
           if (manual) setChecking(false);
@@ -177,6 +285,12 @@ export function useAppUpdate() {
   const applyUpdate = useCallback(async () => {
     if (updating) return;
     setUpdating(true);
+
+    try {
+      window.localStorage.setItem(JUST_UPDATED_KEY, normalizeVersionTag(__APP_VERSION__));
+    } catch {
+      // Ignore storage errors
+    }
 
     let reloaded = false;
     const triggerReload = () => {
@@ -250,6 +364,15 @@ export function useAppUpdate() {
 
   const dismissBanner = useCallback(() => {
     setDismissed(true);
+  }, []);
+
+  const openWhatsNew = useCallback(() => {
+    setWhatsNewIsPostUpdate(false);
+    setWhatsNewOpen(true);
+  }, []);
+
+  const closeWhatsNew = useCallback(() => {
+    setWhatsNewOpen(false);
   }, []);
 
   useEffect(() => {
@@ -352,12 +475,20 @@ export function useAppUpdate() {
     currentVersion: __APP_VERSION__,
     buildTime: __APP_BUILD_TIME__,
     remoteVersion,
+    remoteReleaseNotes,
+    currentReleaseNotes,
+    allReleaseNotes,
     needRefresh,
     checking,
     updating,
     showBanner: needRefresh && !dismissed,
+    whatsNewOpen,
+    whatsNewIsPostUpdate,
+    previousVersion,
     checkForUpdates,
     applyUpdate,
     dismissBanner,
+    openWhatsNew,
+    closeWhatsNew,
   };
 }

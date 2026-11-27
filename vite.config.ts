@@ -11,11 +11,36 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '1.22.12').replace(/^v/i, '');
+  const rawVer = (pkg.version || '1.22.17').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
   const hmrEnabled = process.env.DISABLE_HMR !== 'true';
+  const notesPath = path.resolve(import.meta.dirname, 'src/data/releaseNotes.json');
+  let releaseNotesList: Array<{
+    version: string;
+    date?: string;
+    summary?: string;
+    changed?: string[];
+    added?: string[];
+  }> = [];
+  try {
+    if (fs.existsSync(notesPath)) {
+      const parsed = JSON.parse(fs.readFileSync(notesPath, 'utf-8'));
+      if (Array.isArray(parsed)) releaseNotesList = parsed;
+    }
+  } catch {
+    releaseNotesList = [];
+  }
+  const normVer = (v: string) => `v${String(v || '').trim().replace(/^v/i, '')}`;
+  const currentReleaseNotes =
+    releaseNotesList.find((item) => normVer(item.version) === normVer(appVersion)) || null;
+  const versionManifestPayload = {
+    version: appVersion,
+    buildId,
+    buildTime,
+    releaseNotes: currentReleaseNotes,
+  };
 
   return {
     base,
@@ -24,6 +49,7 @@ export default defineConfig(() => {
       __APP_BUILD_ID__: JSON.stringify(buildId),
       __APP_BUILD_TIME__: JSON.stringify(buildTime),
       __DEV_PWA_ENABLED__: JSON.stringify(hmrEnabled),
+      __APP_RELEASE_NOTES__: JSON.stringify(releaseNotesList),
     },
     plugins: [
       react(),
@@ -191,7 +217,7 @@ export default defineConfig(() => {
             if (reqPath === `${base}version.json` || reqPath === '/version.json') {
               res.setHeader('Content-Type', 'application/json; charset=utf-8');
               res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-              res.end(JSON.stringify({version: appVersion, buildId, buildTime}));
+              res.end(JSON.stringify(versionManifestPayload));
               return;
             }
             if (!hmrEnabled) {
@@ -241,7 +267,7 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir)) {
             fs.writeFileSync(
               path.join(distDir, 'version.json'),
-              JSON.stringify({version: appVersion, buildId, buildTime}, null, 2)
+              JSON.stringify(versionManifestPayload, null, 2)
             );
           }
         },

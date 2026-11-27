@@ -9,6 +9,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { UpdateBanner } from './components/UpdateBanner';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { useAppUpdate } from './hooks/useAppUpdate';
 
 const LedgerFrame = lazy(() => import('./components/LedgerFrame'));
@@ -41,12 +42,20 @@ export default function App() {
     currentVersion,
     buildTime,
     remoteVersion,
+    remoteReleaseNotes,
+    currentReleaseNotes,
+    allReleaseNotes,
     needRefresh,
     updating,
     showBanner,
+    whatsNewOpen,
+    whatsNewIsPostUpdate,
+    previousVersion,
     checkForUpdates,
     applyUpdate,
     dismissBanner,
+    openWhatsNew,
+    closeWhatsNew,
   } = useAppUpdate();
 
   const postToLedger = useCallback((message: Record<string, unknown>) => {
@@ -64,8 +73,18 @@ export default function App() {
       buildTime,
       updateAvailable: needRefresh,
       remoteVersion,
+      remoteReleaseNotes,
+      currentReleaseNotes,
     });
-  }, [buildTime, currentVersion, needRefresh, postToLedger, remoteVersion]);
+  }, [
+    buildTime,
+    currentReleaseNotes,
+    currentVersion,
+    needRefresh,
+    postToLedger,
+    remoteReleaseNotes,
+    remoteVersion,
+  ]);
 
   const requestSync = useCallback(() => {
     postToLedger({ type: 'gl:request-sync' });
@@ -110,6 +129,7 @@ export default function App() {
             status: result.status,
             version: currentVersion,
             remoteVersion: result.remoteVersion,
+            remoteReleaseNotes: result.remoteReleaseNotes,
           });
         });
       } else if (msg.type === 'gl:request-host-info') {
@@ -122,17 +142,31 @@ export default function App() {
               buildTime,
               updateAvailable: result.status === 'update-available',
               remoteVersion: result.remoteVersion,
+              remoteReleaseNotes: result.remoteReleaseNotes,
+              currentReleaseNotes,
             });
           });
         }
       } else if (msg.type === 'gl:apply-update') {
         void applyUpdate();
+      } else if (msg.type === 'gl:show-whats-new') {
+        openWhatsNew();
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [applyUpdate, buildTime, checkForUpdates, currentVersion, postToLedger, remoteVersion, sendHostInfo]);
+  }, [
+    applyUpdate,
+    buildTime,
+    checkForUpdates,
+    currentReleaseNotes,
+    currentVersion,
+    openWhatsNew,
+    postToLedger,
+    remoteVersion,
+    sendHostInfo,
+  ]);
 
   useEffect(() => {
     if (!chartOpen) return;
@@ -161,10 +195,19 @@ export default function App() {
         visible={showBanner}
         updating={updating}
         remoteVersion={remoteVersion}
+        remoteReleaseNotes={remoteReleaseNotes}
         onUpdate={() => void applyUpdate()}
         onDismiss={dismissBanner}
       />
       <SplashScreen visible={showSplash} />
+      <WhatsNewModal
+        open={whatsNewOpen && !showSplash}
+        isPostUpdate={whatsNewIsPostUpdate}
+        previousVersion={previousVersion}
+        currentNote={currentReleaseNotes}
+        history={allReleaseNotes}
+        onClose={closeWhatsNew}
+      />
       {chartOpen && (
         <Suspense fallback={null}>
           <PnlChartModal
