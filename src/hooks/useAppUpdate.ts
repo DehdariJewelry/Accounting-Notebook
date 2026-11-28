@@ -26,6 +26,7 @@ export type CheckForUpdatesOptions =
   | {
       manual?: boolean;
       force?: boolean;
+      suppressPrompt?: boolean;
     };
 
 const AUTO_CHECK_COOLDOWN_MS = 10_000;
@@ -138,7 +139,7 @@ export function useAppUpdate() {
   const [remoteReleaseNotes, setRemoteReleaseNotes] = useState<ReleaseNoteEntry | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewIsPostUpdate, setWhatsNewIsPostUpdate] = useState(false);
   const [previousVersion, setPreviousVersion] = useState<string | null>(null);
@@ -193,6 +194,7 @@ export function useAppUpdate() {
     async (options: CheckForUpdatesOptions = false): Promise<UpdateCheckResult> => {
       const manual = typeof options === 'boolean' ? options : Boolean(options.manual);
       const force = typeof options === 'boolean' ? options : Boolean(options.force);
+      const suppressPrompt = typeof options === 'object' && Boolean(options.suppressPrompt);
 
       if (typeof window === 'undefined') {
         return {
@@ -284,7 +286,11 @@ export function useAppUpdate() {
           needRefreshRef.current = hasUpdate;
           setNeedRefresh(hasUpdate);
           if (hasUpdate) {
-            setDismissed(false);
+            if (suppressPrompt) {
+              setDismissedVersion(normalizeVersionTag(data.version));
+            } else if (manual) {
+              setDismissedVersion(null);
+            }
             return {
               status: 'update-available',
               remoteVersion: data.version,
@@ -443,7 +449,8 @@ export function useAppUpdate() {
   }, [updating]);
 
   const dismissBanner = useCallback(() => {
-    setDismissed(true);
+    const tag = normalizeVersionTag(remoteVersionRef.current) || '__dismissed__';
+    setDismissedVersion(tag);
   }, []);
 
   const openWhatsNew = useCallback(() => {
@@ -551,6 +558,13 @@ export function useAppUpdate() {
     };
   }, [checkForUpdates]);
 
+  const normalizedRemoteTag = normalizeVersionTag(remoteVersion);
+  const isDismissedForCurrentRemote = Boolean(
+    dismissedVersion &&
+      (dismissedVersion === '__dismissed__' ||
+        (normalizedRemoteTag && dismissedVersion === normalizedRemoteTag))
+  );
+
   return {
     currentVersion: __APP_VERSION__,
     buildTime: __APP_BUILD_TIME__,
@@ -561,7 +575,7 @@ export function useAppUpdate() {
     needRefresh,
     checking,
     updating,
-    showBanner: needRefresh && !dismissed,
+    showBanner: needRefresh && !isDismissedForCurrentRemote,
     whatsNewOpen,
     whatsNewIsPostUpdate,
     previousVersion,

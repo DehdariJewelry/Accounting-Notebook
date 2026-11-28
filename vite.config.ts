@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '0.258509.01').replace(/^v/i, '');
+  const rawVer = (pkg.version || '0.258509.02').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -235,10 +235,6 @@ export default defineConfig(() => {
                     '    } catch {}',
                     '    try {',
                     '      await self.registration.unregister();',
-                    '    } catch {}',
-                    '    try {',
-                    "      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });",
-                    '      clients.forEach((client) => client.navigate(client.url));',
                     '    } catch {}',
                     '  })());',
                     '});',

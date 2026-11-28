@@ -21,6 +21,7 @@ interface LedgerMessage {
 }
 
 const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(__APP_VERSION__)}`;
+const MAX_GUARD_DEPTH = 10;
 
 function LedgerFrameFallback() {
   return (
@@ -39,8 +40,10 @@ export default function App() {
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [appExited, setAppExited] = useState(false);
   const exitingRef = useRef(false);
+  const updatingRef = useRef(false);
   const chartOpenRef = useRef(false);
   const whatsNewOpenRef = useRef(false);
+  const showBannerRef = useRef(false);
 
   const {
     currentVersion,
@@ -64,10 +67,16 @@ export default function App() {
 
   const closeWhatsNewRef = useRef(closeWhatsNew);
   closeWhatsNewRef.current = closeWhatsNew;
+  const dismissBannerRef = useRef(dismissBanner);
+  dismissBannerRef.current = dismissBanner;
   chartOpenRef.current = chartOpen;
   whatsNewOpenRef.current = whatsNewOpen;
+  showBannerRef.current = showBanner;
+  if (updating) {
+    updatingRef.current = true;
+  }
 
-  const ensureBackGuard = useCallback((targetDepth = 3) => {
+  const ensureBackGuard = useCallback((targetDepth = 1) => {
     if (exitingRef.current || typeof window === 'undefined') return;
     try {
       const st = window.history.state as { glRole?: string; glDepth?: number } | null;
@@ -83,10 +92,55 @@ export default function App() {
               ? 1
               : 0;
       }
-      const goal = Math.max(1, Math.min(3, targetDepth));
+      const goal = Math.max(1, Math.min(MAX_GUARD_DEPTH, targetDepth));
       for (let d = curDepth + 1; d <= goal; d += 1) {
         window.history.pushState({ glRole: 'guard', glDepth: d }, '');
       }
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, []);
+
+  const lastGestureFillRef = useRef(0);
+  const topUpGuardOnGesture = useCallback((ev?: Event) => {
+    if (exitingRef.current || typeof window === 'undefined') return;
+    const winUA = navigator.userActivation;
+    const frameUA = iframeRef.current?.contentWindow?.navigator?.userActivation;
+    const supportsUA = Boolean(winUA || frameUA);
+    const hasActivation = supportsUA
+      ? Boolean(winUA?.isActive || frameUA?.isActive)
+      : Boolean(
+          !ev ||
+            ev.type === 'click' ||
+            ev.type === 'touchend' ||
+            ev.type === 'keydown' ||
+            ev.type === 'pointerup'
+        );
+    if (!hasActivation) return;
+
+    const now = Date.now();
+    if (now - lastGestureFillRef.current < 180) return;
+
+    try {
+      const st = window.history.state as { glRole?: string; glDepth?: number } | null;
+      let curDepth = 0;
+      if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
+        window.history.replaceState({ glRole: 'root', glDepth: 0 }, '');
+        curDepth = 0;
+      } else {
+        curDepth =
+          typeof st.glDepth === 'number'
+            ? st.glDepth
+            : st.glRole === 'guard'
+              ? 1
+              : 0;
+      }
+      if (curDepth >= MAX_GUARD_DEPTH) return;
+      lastGestureFillRef.current = now;
+      window.history.pushState(
+        { glRole: 'guard', glDepth: curDepth + 1, g: now },
+        ''
+      );
     } catch {
       // Ignore history API restrictions
     }
@@ -127,9 +181,19 @@ export default function App() {
     exitingRef.current = false;
     setAppExited(false);
     window.setTimeout(() => {
-      ensureBackGuard(3);
+      ensureBackGuard(1);
     }, 60);
   }, [ensureBackGuard]);
+
+  const handleApplyUpdate = useCallback(() => {
+    updatingRef.current = true;
+    return applyUpdate().then((started) => {
+      if (!started) {
+        updatingRef.current = false;
+      }
+      return started;
+    });
+  }, [applyUpdate]);
 
   const postToLedger = useCallback((message: Record<string, unknown>) => {
     try {
@@ -165,15 +229,6 @@ export default function App() {
     postToLedger({ type: 'gl:request-sync' });
   }, [postToLedger]);
 
-  const lastGestureFillRef = useRef(0);
-  const topUpGuardOnGesture = useCallback(() => {
-    if (exitingRef.current) return;
-    const now = Date.now();
-    if (now - lastGestureFillRef.current < 160) return;
-    lastGestureFillRef.current = now;
-    ensureBackGuard(3);
-  }, [ensureBackGuard]);
-
   const iframeDocCleanupRef = useRef<(() => void) | null>(null);
 
   const handleIframeLoad = useCallback(() => {
@@ -184,13 +239,16 @@ export default function App() {
       iframeDocCleanupRef.current?.();
       const doc = iframeRef.current?.contentDocument;
       if (doc) {
-        const onFrameGesture = () => topUpGuardOnGesture();
-        doc.addEventListener('pointerdown', onFrameGesture, { passive: true, capture: true });
-        doc.addEventListener('keydown', onFrameGesture, { passive: true, capture: true });
+        const onFrameGesture = (ev: Event) => topUpGuardOnGesture(ev);
+        const events: Array<keyof DocumentEventMap> = ['click', 'touchend', 'pointerup', 'keydown'];
+        events.forEach((evt) => {
+          doc.addEventListener(evt, onFrameGesture, { passive: true, capture: true });
+        });
         iframeDocCleanupRef.current = () => {
           try {
-            doc.removeEventListener('pointerdown', onFrameGesture, { capture: true });
-            doc.removeEventListener('keydown', onFrameGesture, { capture: true });
+            events.forEach((evt) => {
+              doc.removeEventListener(evt, onFrameGesture, { capture: true });
+            });
           } catch {
             // Ignore detached document
           }
@@ -224,6 +282,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const hostWin = window as unknown as Record<string, unknown>;
+    hostWin.__glOnUserGesture = (ev?: Event) => topUpGuardOnGesture(ev);
+
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.has('_upd')) {
@@ -236,9 +297,23 @@ export default function App() {
 
     ensureBackGuard(1);
 
-    const onHostGesture = () => topUpGuardOnGesture();
-    window.addEventListener('pointerdown', onHostGesture, { passive: true, capture: true });
-    window.addEventListener('keydown', onHostGesture, { passive: true, capture: true });
+    const onHostGesture = (ev: Event) => topUpGuardOnGesture(ev);
+    const gestureEvents: Array<keyof WindowEventMap> = ['click', 'touchend', 'pointerup', 'keydown'];
+    gestureEvents.forEach((evt) => {
+      window.addEventListener(evt, onHostGesture, { passive: true, capture: true });
+    });
+
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (exitingRef.current || updatingRef.current) return;
+      const isStandalone =
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        Boolean((navigator as { standalone?: boolean }).standalone);
+      if (isStandalone) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
 
     const onPopState = () => {
       if (exitingRef.current) return;
@@ -264,12 +339,21 @@ export default function App() {
         closeWhatsNewRef.current();
         return;
       }
+      if (showBannerRef.current && !updatingRef.current) {
+        dismissBannerRef.current();
+        return;
+      }
       postToLedger({ type: 'gl:handle-back' });
     };
     window.addEventListener('popstate', onPopState);
     return () => {
-      window.removeEventListener('pointerdown', onHostGesture, { capture: true });
-      window.removeEventListener('keydown', onHostGesture, { capture: true });
+      if (hostWin.__glOnUserGesture) {
+        delete hostWin.__glOnUserGesture;
+      }
+      gestureEvents.forEach((evt) => {
+        window.removeEventListener(evt, onHostGesture, { capture: true });
+      });
+      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('popstate', onPopState);
     };
   }, [ensureBackGuard, postToLedger, topUpGuardOnGesture]);
@@ -283,7 +367,6 @@ export default function App() {
       if (msg.type === 'gl:user-gesture') {
         topUpGuardOnGesture();
       } else if (msg.type === 'gl:sync' && msg.payload) {
-        ensureBackGuard(1);
         setChartData(msg.payload);
       } else if (msg.type === 'gl:confirm-exit') {
         performExit();
@@ -291,7 +374,7 @@ export default function App() {
         setChartData(msg.payload);
         setChartOpen(true);
       } else if (msg.type === 'gl:check-update') {
-        void checkForUpdates(true).then((result) => {
+        void checkForUpdates({ manual: true, force: true, suppressPrompt: true }).then((result) => {
           postToLedger({
             type: 'gl:update-status',
             status: result.status,
@@ -317,7 +400,7 @@ export default function App() {
           });
         }
       } else if (msg.type === 'gl:apply-update') {
-        void applyUpdate().then((started) => {
+        void handleApplyUpdate().then((started) => {
           if (!started) {
             postToLedger({
               type: 'gl:host-info',
@@ -339,12 +422,11 @@ export default function App() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [
-    applyUpdate,
     buildTime,
     checkForUpdates,
     currentReleaseNotes,
     currentVersion,
-    ensureBackGuard,
+    handleApplyUpdate,
     needRefresh,
     openWhatsNew,
     performExit,
@@ -403,11 +485,12 @@ export default function App() {
         />
       </Suspense>
       <UpdateBanner
-        visible={showBanner}
+        visible={showBanner && !showSplash && !whatsNewOpen}
         updating={updating}
+        currentVersion={currentVersion}
         remoteVersion={remoteVersion}
         remoteReleaseNotes={remoteReleaseNotes}
-        onUpdate={() => void applyUpdate()}
+        onUpdate={() => void handleApplyUpdate()}
         onDismiss={dismissBanner}
       />
       <SplashScreen visible={showSplash} />

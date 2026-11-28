@@ -1532,7 +1532,7 @@ function emergencyPersist() {
   }
 }
 
-function ensureStandaloneBackGuard(goal) {
+function ensureStandaloneBackGuard(goal, pushOnlyOne) {
   if (STANDALONE_EXITING) return;
   try {
     const st = window.history.state;
@@ -1543,9 +1543,11 @@ function ensureStandaloneBackGuard(goal) {
     } else {
       cur = typeof st.glDepth === 'number' ? st.glDepth : (st.glRole === 'guard' ? 1 : 0);
     }
-    const g = Math.max(1, Math.min(3, goal || 3));
+    const maxD = 10;
+    const g = pushOnlyOne ? Math.min(maxD, cur + 1) : Math.max(1, Math.min(maxD, goal || 1));
+    if (cur >= g) return;
     for (let d = cur + 1; d <= g; d++) {
-      window.history.pushState({ glRole: 'guard', glDepth: d }, '');
+      window.history.pushState({ glRole: 'guard', glDepth: d, g: Date.now() }, '');
     }
   } catch (e) {}
 }
@@ -1565,7 +1567,8 @@ function boot() {
       window.addEventListener('pagehide', emergencyPersist);
       window.addEventListener('beforeunload', e => {
         emergencyPersist();
-        if (DIRTY && !STANDALONE_EXITING && !HOST_APPLYING) {
+        const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!navigator.standalone;
+        if ((DIRTY || isStandalone) && !STANDALONE_EXITING && !HOST_APPLYING) {
           e.preventDefault();
           e.returnValue = '';
         }
@@ -1574,18 +1577,30 @@ function boot() {
         if (document.visibilityState === 'hidden') emergencyPersist();
       });
       let lastGest = 0;
-      const onUserGest = () => {
+      const onUserGest = e => {
+        const supportsUA = typeof navigator !== 'undefined' && 'userActivation' in navigator;
+        const active = supportsUA
+          ? !!(navigator.userActivation && navigator.userActivation.isActive)
+          : (!e || e.type === 'click' || e.type === 'touchend' || e.type === 'keydown' || e.type === 'pointerup');
+        if (!active) return;
         const now = Date.now();
-        if (now - lastGest < 150) return;
+        if (now - lastGest < 180) return;
         lastGest = now;
         if (window.parent && window.parent !== window) {
-          try { window.parent.postMessage({ type: 'gl:user-gesture' }, window.location.origin); } catch (x) {}
+          try {
+            if (typeof window.parent.__glOnUserGesture === 'function') {
+              window.parent.__glOnUserGesture(e);
+            } else {
+              window.parent.postMessage({ type: 'gl:user-gesture' }, window.location.origin);
+            }
+          } catch (x) {}
         } else {
-          ensureStandaloneBackGuard(3);
+          ensureStandaloneBackGuard(10, true);
         }
       };
-      document.addEventListener('pointerdown', onUserGest, { passive: true, capture: true });
-      document.addEventListener('keydown', onUserGest, { passive: true, capture: true });
+      ['click', 'touchend', 'pointerup', 'keydown'].forEach(evt => {
+        document.addEventListener(evt, onUserGest, { passive: true, capture: true });
+      });
       if (!(window.parent && window.parent !== window)) {
         ensureStandaloneBackGuard(1);
         window.addEventListener('popstate', () => {
@@ -4267,6 +4282,27 @@ function formatReleaseNotesText(notes) {
   return parts.join('\n\n');
 }
 
+function formatReleaseNotesHtml(notes) {
+  if (!notes || typeof notes !== 'object') return '';
+  let out = '';
+  if (notes.summary) {
+    out += `<div style="margin:6px 0 8px;font-size:12.5px;color:var(--a);font-weight:700;line-height:1.7">${esc(notes.summary)}</div>`;
+  }
+  if (notes.added && notes.added.length) {
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.32);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:#10b981;margin-bottom:4px">چه امکاناتی اضافه شده؟</div>
+      <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.added.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>`;
+  }
+  if (notes.changed && notes.changed.length) {
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.32);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:#d97706;margin-bottom:4px">چه چیزی تغییر کرده؟</div>
+      <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.changed.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>`;
+  }
+  return out;
+}
+
 function hostVerCardHTML() {
   if (!window.parent || window.parent === window) return '';
   const curTxt = HOST_VER ? `<span dir="ltr">${esc(HOST_VER)}</span>` : '—';
@@ -4278,23 +4314,24 @@ function hostVerCardHTML() {
     ? '<small class="w">● در حال نصب نسخه جدید…</small>'
     : (HOST_UPD
       ? '<small class="w">● نسخه جدید آماده نصب</small>'
-      : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : '<small>در حال استعلام…</small>'));
-  const remSummary = HOST_UPD && HOST_REM_NOTES && HOST_REM_NOTES.summary
-    ? `<div style="margin:6px 0;padding:7px 9px;border-radius:8px;background:rgba(217,119,6,.1);font-size:12px;line-height:1.6"><b>تغییرات نسخه جدید:</b> ${esc(HOST_REM_NOTES.summary)}</div>`
+      : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : (navigator.onLine === false ? '<small>آفلاین</small>' : '<small>در حال استعلام…</small>')));
+  const remDetails = HOST_UPD && HOST_REM_NOTES
+    ? `<div style="margin:8px 0">${formatReleaseNotesHtml(HOST_REM_NOTES)}</div>`
     : '';
-  const btn = HOST_UPD
-    ? `<button type="button" class="pri wide" onclick="applyAppUpd()"${HOST_APPLYING ? ' disabled' : ''}>${HOST_APPLYING ? 'در حال نصب و بارگذاری مجدد…' : `نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})`}</button>`
-    : `<button type="button" class="wide" onclick="checkAppUpd()"${HOST_CHK ? ' disabled' : ''}>${HOST_CHK ? 'در حال بررسی نسخه جدید…' : 'بررسی مجدد نسخه جدید'}</button>`;
+  const installBtn = HOST_UPD
+    ? `<button type="button" class="pri wide" onclick="applyAppUpd()"${HOST_APPLYING ? ' disabled' : ''}>${HOST_APPLYING ? 'در حال نصب و بارگذاری مجدد…' : `تأیید و نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})`}</button>`
+    : '';
+  const checkBtn = `<button type="button" class="wide" style="${HOST_UPD ? 'margin-top:6px' : ''}" onclick="checkAppUpd()"${HOST_CHK || HOST_APPLYING ? ' disabled' : ''}>${HOST_CHK ? 'در حال بررسی نسخه جدید…' : 'بررسی دستی نسخه جدید'}</button>`;
   const notesBtn = HOST_CUR_NOTES
     ? `<button type="button" class="wide" style="margin-top:6px" onclick="showWhatsNew()">تغییرات این نسخه</button>`
     : '';
   return `<div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">نسخه و به‌روزرسانی برنامه</div>${st}</div>
     <div class="kpi2" style="margin-bottom:6px">
       <div class="kpi2-box"><small>نسخه فعلی شما</small><b class="num">${curTxt}</b></div>
-      <div class="kpi2-box"><small>بروزترین نسخه</small><b class="num ${latestCls}">${latestTxt}</b></div>
+      <div class="kpi2-box"><small>جدیدترین نسخه</small><b class="num ${latestCls}">${latestTxt}</b></div>
     </div>
-    ${remSummary}
-    ${btn}${notesBtn}`;
+    ${remDetails}
+    ${installBtn}${checkBtn}${notesBtn}`;
 }
 
 function showWhatsNew() {
@@ -4370,8 +4407,19 @@ try {
       if (d.status === 'update-available') {
         HOST_UPD = true;
         updateHostVerUI();
-        const details = formatReleaseNotesText(d.remoteReleaseNotes);
-        al(`نسخه جدید برنامه (${d.remoteVersion || 'جدید'}) آماده است.${details ? '\n\n' + details : ''}\n\nروی «نصب نسخه جدید» یا دکمه «به‌روزرسانی» در بالای صفحه بزنید.`);
+        const verLine = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+          <b style="font-size:14px">نسخه جدید برنامه آماده است</b>
+          <span dir="ltr" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:rgba(245,158,11,.16);color:#d97706">${esc(d.remoteVersion || 'جدید')}</span>
+        </div>`;
+        const curLine = HOST_VER
+          ? `<div class="hint" style="margin:0 0 6px">نسخه فعلی: <span dir="ltr">${esc(HOST_VER)}</span> ← نسخه جدید: <span dir="ltr">${esc(d.remoteVersion || '—')}</span></div>`
+          : '';
+        const notesHtml = formatReleaseNotesHtml(d.remoteReleaseNotes) || '<p class="hint">امکانات و بهبودهای جدید آماده نصب است.</p>';
+        const footerNote = '<div class="hint" style="margin:8px 0 0;font-size:11.5px">تمامی حساب‌ها و اطلاعات شما بدون تغییر حفظ می‌شوند و پس از نصب، فهرست تغییرات نمایش داده می‌شود.</div>';
+        cfHtml(`${verLine}${curLine}<div style="max-height:52vh;overflow-y:auto;padding-left:2px">${notesHtml}</div>${footerNote}`, 'تأیید و نصب نسخه جدید')
+          .then(ok => {
+            if (ok) applyAppUpd();
+          });
       } else if (d.status === 'up-to-date') {
         HOST_UPD = false;
         updateHostVerUI();
@@ -7192,7 +7240,16 @@ async function requestExitApp() {
   } finally {
     EXIT_CONFIRM_OPEN = false;
   }
-  if (!ok) return;
+  if (!ok) {
+    try {
+      if (window.parent && window.parent !== window && typeof window.parent.__glOnUserGesture === 'function') {
+        window.parent.__glOnUserGesture();
+      } else {
+        ensureStandaloneBackGuard(10, true);
+      }
+    } catch (e) {}
+    return;
+  }
   try {
     emergencyPersist();
     await flush();
