@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#262b33">
-<script>try{var t=localStorage.getItem("goldledger.theme");if(t=="dark"||t=="light"||t=="retro"||t=="glass")document.documentElement.setAttribute("data-theme",t);var cr=localStorage.getItem("goldledger.corner");if(cr=="circle"||cr=="round"||cr=="rect")document.documentElement.setAttribute("data-corner",cr)}catch(e){}</script>
+<script>try{var t=localStorage.getItem("goldledger.theme");if(t=="dark"||t=="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <title>دفتر حساب طلافروشی</title>
 <style>
 /* فونت وزیرمتن (Vazirmatn)، مجوز SIL OFL 1.1 */
@@ -33,20 +33,9 @@
   --recv: #255c8a;
   --pay: #8c3b55;
   --tf: #ffffff;
-  --r-card: 12px;
-  --r-hero: 14px;
-  --r-big: 16px;
-  --r-btn: 10px;
-  --r-inp: 8px;
-  --r-ta: 8px;
-  --r-sm: 6px;
-  --r-badge: 8px;
-  --r-tbl: 9px;
-  --r-md: 14px;
-  --r-ico: 7px;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="retro"]) {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0f1520;
     --fg: #e8edf5;
@@ -91,76 +80,6 @@
   --pay: #db8aa3;
   --tf: #0b1220;
 }
-:root[data-theme="retro"] {
-  color-scheme: light;
-  --bg: #efe3c8;
-  --fg: #261b10;
-  --card: #faf2df;
-  --bd: #b39568;
-  --ac: #8f3d14;
-  --acf: #fffaf0;
-  --d: #166534;
-  --c: #a62121;
-  --badf: #fffaf0;
-  --mut: #655138;
-  --hd: #e4d4b0;
-  --hbg: #2a1e13;
-  --hfg: #f8ecd2;
-  --w: #9b5a08;
-  --buy: #166044;
-  --sell: #924b0b;
-  --recv: #1e4b73;
-  --pay: #7a2c48;
-  --tf: #fffaf0;
-}
-:root[data-theme="glass"] {
-  color-scheme: dark;
-  --bg: #0a1324;
-  --fg: #f3f8ff;
-  --card: rgba(24, 39, 68, 0.52);
-  --bd: rgba(255, 255, 255, 0.22);
-  --ac: #7dd3fc;
-  --acf: #061526;
-  --d: #6ee7b7;
-  --c: #fda4af;
-  --badf: #2b0912;
-  --mut: #b6c8e4;
-  --hd: rgba(255, 255, 255, 0.09);
-  --hbg: rgba(12, 22, 42, 0.64);
-  --hfg: #f8fbff;
-  --w: #fcd34d;
-  --buy: #5eead4;
-  --sell: #fbbf24;
-  --recv: #7dd3fc;
-  --pay: #f472b6;
-  --tf: #061221;
-}
-:root[data-corner="circle"] {
-  --r-card: 26px;
-  --r-hero: 28px;
-  --r-big: 34px;
-  --r-btn: 999px;
-  --r-inp: 999px;
-  --r-ta: 20px;
-  --r-sm: 14px;
-  --r-badge: 999px;
-  --r-tbl: 22px;
-  --r-md: 28px;
-  --r-ico: 50%;
-}
-:root[data-corner="rect"] {
-  --r-card: 0px;
-  --r-hero: 0px;
-  --r-big: 0px;
-  --r-btn: 0px;
-  --r-inp: 0px;
-  --r-ta: 0px;
-  --r-sm: 0px;
-  --r-badge: 0px;
-  --r-tbl: 0px;
-  --r-md: 0px;
-  --r-ico: 0px;
-}
 
 /* ---- چیدمان کلی و سربرگ ---- */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -192,7 +111,7 @@ header {
 }
 .hbar { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.brand-ico { width: 28px; height: 28px; flex-shrink: 0; border-radius: var(--r-ico); display: block; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.brand-ico { width: 28px; height: 28px; flex-shrink: 0; border-radius: 7px; display: block; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
 .shop-btn {
   display: inline-flex;
@@ -201,7 +120,7 @@ header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
   background: color-mix(in srgb, var(--ac) 16%, rgba(255,255,255,.08));
   color: var(--hfg);
   border: 1.5px solid color-mix(in srgb, var(--ac) 65%, rgba(255,255,255,.32));
-  border-radius: var(--r-btn);
+  border-radius: 10px;
   padding: 5px 11px;
   min-height: 38px;
   font-size: 13px;
@@ -224,7 +143,7 @@ header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
 .shop-btn #shop-label { font-size: 13px; font-weight: 800; color: var(--hfg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .shop-caret { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; opacity: .88; flex: none; }
 .srch-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; max-width: 100%; min-width: 0; }
-.srch-kpi { background: var(--hd); border-radius: var(--r-btn); padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
+.srch-kpi { background: var(--hd); border-radius: 10px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .srch-kpi small { display: block; font-size: 12px; color: var(--mut); }
 .srch-kpi b { font-size: 15px; }
 .shop-card {
@@ -233,7 +152,7 @@ header b { color: var(--hfg); font-size: 17px; white-space: nowrap; }
   gap: 8px;
   padding: 12px;
   border: 1.5px solid var(--bd);
-  border-radius: var(--r-card);
+  border-radius: 12px;
   margin-bottom: 10px;
   background: var(--bg);
   min-width: 0;
@@ -302,7 +221,7 @@ h3 { margin: 2px 0 10px; font-size: 17px; overflow-wrap: anywhere; }
 .card {
   background: var(--card);
   border: 1px solid var(--bd);
-  border-radius: var(--r-card);
+  border-radius: 12px;
   padding: 14px;
   margin-bottom: 12px;
   max-width: 100%;
@@ -333,14 +252,13 @@ input, textarea, select {
   min-width: 0;
   padding: 10px;
   border: 2px solid var(--bd);
-  border-radius: var(--r-inp);
+  border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
   font: inherit;
   min-height: 44px;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
-textarea { border-radius: var(--r-ta); }
 input:focus, textarea:focus, select:focus {
   border-color: var(--ac);
   outline: none;
@@ -355,7 +273,7 @@ input:disabled { background: var(--hd); color: var(--mut); opacity: .92; cursor:
 button {
   font: inherit;
   cursor: pointer;
-  border-radius: var(--r-btn);
+  border-radius: 10px;
   padding: 10px 16px;
   min-height: 44px;
   font-weight: 700;
@@ -392,7 +310,7 @@ label.btn {
   cursor: pointer;
   border: 2px solid var(--ac);
   color: var(--ac);
-  border-radius: var(--r-btn);
+  border-radius: 10px;
   padding: 10px 16px;
   min-height: 44px;
   font-weight: 700;
@@ -421,7 +339,7 @@ label.btn:active { transform: scale(0.968); filter: brightness(.92); }
 .home-hero {
   background: var(--card);
   border: 1.5px solid var(--bd);
-  border-radius: var(--r-hero);
+  border-radius: 14px;
   padding: 12px 14px;
   margin-bottom: 12px;
   display: flex;
@@ -481,7 +399,7 @@ label.btn:active { transform: scale(0.968); filter: brightness(.92); }
 .big {
   min-height: 118px;
   padding: 28px 12px;
-  border-radius: var(--r-big);
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -535,7 +453,7 @@ label.btn:active { transform: scale(0.968); filter: brightness(.92); }
   align-items: stretch;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: var(--r-card);
+  border-radius: 12px;
   margin-bottom: 10px;
   border: 1.5px solid color-mix(in srgb, var(--mc, var(--ac)) 42%, var(--bd));
   background: color-mix(in srgb, var(--mc, var(--ac)) 8%, var(--card));
@@ -572,7 +490,7 @@ details.card > summary {
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  border-radius: var(--r-inp);
+  border-radius: 8px;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
 }
 details.card > summary:active, details.wdt > summary:active { transform: scale(0.985); opacity: .82; }
@@ -591,16 +509,16 @@ details > summary::after {
 }
 details[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
 details.wdt { margin-top: 6px; border-top: 1px dashed var(--bd); padding-top: 6px; font-size: 14px; }
-details.wdt > summary { cursor: pointer; color: var(--ac); font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; border-radius: var(--r-sm); transition: transform 0.14s ease, opacity 0.14s ease; }
+details.wdt > summary { cursor: pointer; color: var(--ac); font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: center; border-radius: 6px; transition: transform 0.14s ease, opacity 0.14s ease; }
 details.wdt > summary::-webkit-details-marker { display: none; }
 
 .b { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; flex-wrap: wrap; min-width: 0; }
 .b > *, .r > * { min-width: 0; overflow-wrap: anywhere; }
 .b b { font-size: 17px; }
-.tx { background: var(--card); border: 1px solid var(--bd); border-radius: var(--r-btn); padding: 10px; margin-bottom: 8px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.tx { background: var(--card); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin-bottom: 8px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .tx .r1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tx .r1 small { margin-inline-start: auto; }
-.kd { background: transparent; border: 1px solid var(--mut); color: var(--mut); border-radius: var(--r-sm); padding: 0 8px; font-size: 13px; font-weight: 700; }
+.kd { background: transparent; border: 1px solid var(--mut); color: var(--mut); border-radius: 6px; padding: 0 8px; font-size: 13px; font-weight: 700; }
 .kd.k-buy { color: var(--buy); border-color: var(--buy); }
 .kd.k-sell { color: var(--sell); border-color: var(--sell); }
 .kd.k-recv { color: var(--recv); border-color: var(--recv); }
@@ -610,7 +528,7 @@ details.wdt > summary::-webkit-details-marker { display: none; }
 .tx.v { opacity: .55; }
 .tx.v .r1 b { text-decoration: line-through; }
 
-.tbl-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--bd); border-radius: var(--r-tbl); }
+.tbl-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--bd); border-radius: 9px; }
 table.rt { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
 table.rt th { background: var(--hd); text-align: start; font-weight: 700; border-bottom: 2px solid color-mix(in srgb, var(--ac) 35%, var(--bd)); border-inline-end: 1px solid var(--bd); padding: 6px 7px; }
 table.rt th:last-child, table.rt td:last-child { border-inline-end: 0; }
@@ -629,10 +547,10 @@ small, .wd { color: var(--mut); }
 .w { color: var(--w); }
 .lg { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; margin: 4px 2px 8px; }
 .lg span { white-space: nowrap; }
-.aft { background: var(--hd); border-radius: var(--r-inp); padding: 6px 10px; margin: 6px 0; }
+.aft { background: var(--hd); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
 .aft .lbl { margin-bottom: 2px; font-size: 13px; }
 .aft > div { line-height: 1.6; }
-.gc-box, .cv-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: var(--r-btn); padding: 10px; margin: 8px 0; max-width: 100%; min-width: 0; }
+.gc-box, .cv-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin: 8px 0; max-width: 100%; min-width: 0; }
 .gc-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: end; padding: 6px 0; border-bottom: 1px dashed var(--bd); min-width: 0; }
 .gc-row:last-child { border-bottom: 0; }
 @media (max-width: 520px) { .gc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .gc-row > b { grid-column: 1 / -1; } }
@@ -641,16 +559,16 @@ small, .wd { color: var(--mut); }
 
 /* ---- پنجره‌های داخلی و تقویم ---- */
 .mo { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
-.md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: var(--r-md); padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
+.md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
 .md p { margin: 0 0 10px; }
 .duo-card { border-style: dashed; }
 .duo-card.on { border-style: solid; border-color: var(--ac); }
-.duo-tog { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; min-height: 44px; padding: 8px 12px; border-radius: var(--r-btn); background: var(--hd); border: 1.5px solid var(--bd); font-size: 14px; font-weight: 700; }
+.duo-tog { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; min-height: 44px; padding: 8px 12px; border-radius: 10px; background: var(--hd); border: 1.5px solid var(--bd); font-size: 14px; font-weight: 700; }
 .duo-tog.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, var(--card)); color: var(--fg); }
 .duo-tog small { display: block; font-size: 11.5px; font-weight: 500; color: var(--mut); margin-top: 2px; }
-.duo-badge { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: var(--r-badge); background: var(--bd); color: var(--mut); flex: none; }
+.duo-badge { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 8px; background: var(--bd); color: var(--mut); flex: none; }
 .duo-tog.on .duo-badge { background: var(--ac); color: var(--acf); }
-.duo-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: var(--r-btn); padding: 10px; margin-top: 10px; }
+.duo-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin-top: 10px; }
 .duo-prev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 13.5px; border-bottom: 1px dashed var(--bd); flex-wrap: wrap; }
 .duo-prev-row:last-child { border-bottom: 0; }
 .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
@@ -675,7 +593,7 @@ small, .wd { color: var(--mut); }
 .ex-row { display: grid; grid-template-columns: repeat(5, minmax(46px, 1fr)); gap: 6px; flex: 1 1 240px; min-width: 0; max-width: 100%; }
 .ex-row button { min-height: 36px; padding: 4px 6px; font-size: 13px; min-width: 0; }
 .kpi2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; max-width: 100%; min-width: 0; }
-.kpi2-box { background: var(--hd); border-radius: var(--r-tbl); padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
+.kpi2-box { background: var(--hd); border-radius: 9px; padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; }
 .kpi2-box small { display: block; font-size: 11.5px; color: var(--mut); }
 .kpi2-box b { font-size: 14px; }
 .pl-scroll { max-height: 128px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px 0; }
@@ -691,8 +609,6 @@ small, .wd { color: var(--mut); }
 
 @media (max-width: 700px) {
   :root { --nav: 56px; }
-  :root:not([data-corner]), :root[data-corner="round"] { --r-card: 10px; --r-big: 14px; }
-  :root[data-corner="circle"] { --r-card: 22px; --r-hero: 24px; --r-big: 26px; --r-md: 24px; }
   header { position: static; padding: 6px 10px; flex: none; }
   .hbar { width: 100%; justify-content: space-between; }
   .brand-ico { width: 24px; height: 24px; }
@@ -734,7 +650,7 @@ small, .wd { color: var(--mut); }
   h2 { font-size: 16.5px; margin: 0; }
   h3 { font-size: 14px; margin-bottom: 4px; }
   .top { gap: 6px; margin-bottom: 6px; }
-  .card { padding: 9px 10px; margin-bottom: 7px; }
+  .card { padding: 9px 10px; margin-bottom: 7px; border-radius: 10px; }
   .lbl { font-size: 12.5px; margin-bottom: 4px; }
   .hint { font-size: 11.5px; line-height: 1.45; margin: 2px 0; }
   .f { margin: 2px 0; min-width: 0; }
@@ -756,7 +672,7 @@ small, .wd { color: var(--mut); }
   .home-date { font-size: 15px; }
   .home-time { font-size: 19px; }
   .hc { gap: 10px; margin-bottom: 9px; }
-  .big { min-height: 102px; padding: 20px 8px; font-size: 22px; }
+  .big { min-height: 102px; padding: 20px 8px; font-size: 22px; border-radius: 14px; }
   .form-hero-person { padding: 8px 10px; margin-bottom: 7px; }
   .fhp-name { font-size: 16px; }
   .step1-prompt { font-size: 16.5px; }
@@ -784,7 +700,7 @@ small, .wd { color: var(--mut); }
   .tbl-wrap { overflow-x: visible; border: 0; border-radius: 0; }
   table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
   table.rt thead { display: none; }
-  table.rt tr { border: 1px solid var(--bd); border-radius: var(--r-tbl); padding: 5px 9px; margin-bottom: 5px; background: var(--bg); }
+  table.rt tr { border: 1px solid var(--bd); border-radius: 9px; padding: 5px 9px; margin-bottom: 5px; background: var(--bg); }
   table.rt tbody tr:nth-child(even) { background: color-mix(in srgb, var(--hd) 35%, var(--bg)); }
   table.rt td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; border: 0; border-inline-end: 0; padding: 2px 0; font-size: 12.5px; line-height: 1.45; min-width: 0; text-align: end; }
   table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; margin-inline-end: auto; text-align: start; font-size: 12px; }
@@ -837,7 +753,7 @@ small, .wd { color: var(--mut); }
   top: 8px;
   z-index: 2;
   padding: 2px 9px;
-  border-radius: var(--r-badge);
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
   pointer-events: none;
@@ -854,234 +770,6 @@ small, .wd { color: var(--mut); }
   .swipe-hint { display: block; }
 }
 
-/* ---- ظاهر گوشه‌های دایره‌ای (ظرافت حاشیه برای جلوگیری از بریدگی متن) ---- */
-:root[data-corner="circle"] .card,
-:root[data-corner="circle"] .tx,
-:root[data-corner="circle"] .shop-card { padding-inline: 16px; }
-:root[data-corner="circle"] .md { padding: 18px; }
-:root[data-corner="circle"] input,
-:root[data-corner="circle"] select { padding-inline: 15px; }
-:root[data-corner="circle"] textarea { padding: 11px 15px; }
-:root[data-corner="circle"] button,
-:root[data-corner="circle"] label.btn,
-:root[data-corner="circle"] .shop-btn { padding-inline: 16px; }
-:root[data-corner="circle"] .opt { padding-inline: 10px; }
-:root[data-corner="circle"] .chip { padding-inline: 15px; }
-:root[data-corner="circle"] .tbl-wrap { overflow: hidden; }
-@media (max-width: 700px) {
-  :root[data-corner="circle"] .card,
-  :root[data-corner="circle"] .tx,
-  :root[data-corner="circle"] .shop-card { padding-inline: 13px; }
-  :root[data-corner="circle"] button,
-  :root[data-corner="circle"] label.btn { padding-inline: 13px; }
-  :root[data-corner="circle"] #tabs button { padding-inline: 2px; }
-}
-
-/* ---- تم رترو (کلاسیک و لمسی) ---- */
-:root[data-theme="retro"] body {
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(color-mix(in srgb, var(--bd) 48%, transparent) 1px, transparent 1px),
-    radial-gradient(ellipse at 50% 0%, rgba(255, 248, 226, 0.55), transparent 72%);
-  background-size: 18px 18px, 100% 100%;
-}
-:root[data-theme="retro"] header {
-  border-bottom: 2px solid #8a6434;
-  box-shadow: 0 3px 0 rgba(38, 27, 16, 0.22);
-}
-:root[data-theme="retro"] .shop-btn {
-  border-width: 2px;
-  background: linear-gradient(180deg, rgba(255, 242, 208, 0.14), rgba(0, 0, 0, 0.14));
-  border-color: #b78d4a;
-  box-shadow: 0 2px 0 rgba(16, 10, 4, 0.5);
-}
-:root[data-theme="retro"] .card,
-:root[data-theme="retro"] .home-hero,
-:root[data-theme="retro"] .tx,
-:root[data-theme="retro"] .md,
-:root[data-theme="retro"] .shop-card,
-:root[data-theme="retro"] .form-hero-person,
-:root[data-theme="retro"] .tbl-wrap,
-:root[data-theme="retro"] .gc-box,
-:root[data-theme="retro"] .cv-prev,
-:root[data-theme="retro"] .duo-prev {
-  border-width: 2px;
-  box-shadow: 0 3px 0 color-mix(in srgb, var(--bd) 82%, #261b10);
-}
-:root[data-theme="retro"] button,
-:root[data-theme="retro"] label.btn,
-:root[data-theme="retro"] .duo-tog {
-  border-width: 2px;
-  box-shadow: 0 2px 0 color-mix(in srgb, var(--bd) 78%, #261b10);
-}
-:root[data-theme="retro"] button.pri,
-:root[data-theme="retro"] button.ok,
-:root[data-theme="retro"] .opt.on,
-:root[data-theme="retro"] .chip.on,
-:root[data-theme="retro"] .subtabs button.on {
-  box-shadow: 0 2px 0 #4d1e07;
-}
-:root[data-theme="retro"] button:not(:disabled):active,
-:root[data-theme="retro"] label.btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 0 0 transparent;
-  filter: brightness(0.96);
-}
-:root[data-theme="retro"] .big {
-  border-width: 2px;
-  box-shadow: 0 4px 0 color-mix(in srgb, currentColor 38%, #261b10);
-}
-:root[data-theme="retro"] .big:not(:disabled):active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 color-mix(in srgb, currentColor 38%, #261b10);
-}
-:root[data-theme="retro"] input,
-:root[data-theme="retro"] textarea,
-:root[data-theme="retro"] select {
-  background: #fffaf0;
-  box-shadow: inset 0 2px 4px rgba(58, 41, 18, 0.1);
-}
-:root[data-theme="retro"] input[readonly],
-:root[data-theme="retro"] input:disabled {
-  background: var(--hd);
-}
-:root[data-theme="retro"] .home-time { letter-spacing: 0.9px; }
-:root[data-theme="retro"] .srch-kpi,
-:root[data-theme="retro"] .kpi2-box,
-:root[data-theme="retro"] .aft {
-  border: 1.5px solid var(--bd);
-}
-@media (max-width: 700px) {
-  :root[data-theme="retro"] #tabs {
-    background: var(--card);
-    border-top: 2px solid var(--bd);
-    box-shadow: 0 -3px 0 rgba(38, 27, 16, 0.12);
-  }
-  :root[data-theme="retro"] #tabs button { border: 0; box-shadow: none; transform: none; }
-  :root[data-theme="retro"] #tabs button:active { transform: scale(0.95); }
-  :root[data-theme="retro"] #tabs button.on { box-shadow: inset 0 3px 0 var(--ac); }
-  :root[data-theme="retro"] .tbl-wrap { border: 0; box-shadow: none; }
-  :root[data-theme="retro"] table.rt tr { border-width: 2px; box-shadow: 0 2px 0 color-mix(in srgb, var(--bd) 76%, #261b10); }
-}
-
-/* ---- تم شیشه مایع (Liquid Glass) ---- */
-:root[data-theme="glass"] body {
-  background-color: #081122;
-  background-image:
-    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.30), transparent 44%),
-    radial-gradient(circle at 86% 18%, rgba(99, 102, 241, 0.28), transparent 46%),
-    radial-gradient(circle at 52% 84%, rgba(245, 158, 11, 0.15), transparent 48%),
-    linear-gradient(155deg, #070d1a 0%, #0d1a31 52%, #081223 100%);
-  background-attachment: fixed;
-}
-:root[data-theme="glass"] header {
-  backdrop-filter: blur(22px) saturate(185%);
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.10), 0 8px 24px rgba(2, 8, 22, 0.34);
-}
-:root[data-theme="glass"] .card,
-:root[data-theme="glass"] .home-hero,
-:root[data-theme="glass"] .tx,
-:root[data-theme="glass"] .shop-card,
-:root[data-theme="glass"] .form-hero-person,
-:root[data-theme="glass"] .tbl-wrap,
-:root[data-theme="glass"] .gc-box,
-:root[data-theme="glass"] .cv-prev,
-:root[data-theme="glass"] .duo-prev,
-:root[data-theme="glass"] .srch-kpi,
-:root[data-theme="glass"] .kpi2-box,
-:root[data-theme="glass"] .aft {
-  backdrop-filter: blur(20px) saturate(175%);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 10px 28px rgba(2, 8, 22, 0.34);
-}
-:root[data-theme="glass"] .mo {
-  background: rgba(3, 8, 18, 0.56);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-:root[data-theme="glass"] .md {
-  background: rgba(18, 30, 54, 0.78);
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 18px 44px rgba(2, 8, 22, 0.55);
-}
-:root[data-theme="glass"] button,
-:root[data-theme="glass"] label.btn,
-:root[data-theme="glass"] .shop-btn,
-:root[data-theme="glass"] .duo-tog {
-  background: rgba(255, 255, 255, 0.10);
-  border: 1.5px solid rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(12px) saturate(160%);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 12px rgba(2, 8, 22, 0.20);
-}
-:root[data-theme="glass"] .opt,
-:root[data-theme="glass"] .chip,
-:root[data-theme="glass"] .subtabs button {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.20);
-}
-:root[data-theme="glass"] button.pri,
-:root[data-theme="glass"] button.ok,
-:root[data-theme="glass"] .opt.on,
-:root[data-theme="glass"] .chip.on,
-:root[data-theme="glass"] .subtabs button.on,
-:root[data-theme="glass"] #tabs button.on {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--ac) 92%, #ffffff), var(--ac));
-  color: var(--acf);
-  border-color: rgba(255, 255, 255, 0.48);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 4px 18px color-mix(in srgb, var(--ac) 34%, transparent);
-}
-:root[data-theme="glass"] .mob-pane[class*="mode-"] .opt.on,
-:root[data-theme="glass"] .mob-pane[class*="mode-"] .chip.on {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--mc) 88%, #ffffff), var(--mc));
-  color: var(--tf);
-  border-color: rgba(255, 255, 255, 0.44);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 4px 16px color-mix(in srgb, var(--mc) 32%, transparent);
-}
-:root[data-theme="glass"] button.t-buy { background: color-mix(in srgb, var(--buy) 90%, #fff); border-color: rgba(255,255,255,.38); color: var(--tf); }
-:root[data-theme="glass"] button.t-sell { background: color-mix(in srgb, var(--sell) 90%, #fff); border-color: rgba(255,255,255,.38); color: var(--tf); }
-:root[data-theme="glass"] button.t-recv { background: color-mix(in srgb, var(--recv) 90%, #fff); border-color: rgba(255,255,255,.38); color: var(--tf); }
-:root[data-theme="glass"] button.t-pay { background: color-mix(in srgb, var(--pay) 90%, #fff); border-color: rgba(255,255,255,.38); color: var(--tf); }
-:root[data-theme="glass"] button.badf { background: color-mix(in srgb, var(--c) 88%, #fff); border-color: rgba(255,255,255,.35); color: var(--badf); }
-:root[data-theme="glass"] .big {
-  backdrop-filter: blur(18px) saturate(175%);
-  -webkit-backdrop-filter: blur(18px) saturate(175%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 10px 26px rgba(2, 8, 22, 0.30);
-}
-:root[data-theme="glass"] .big.buy { background: color-mix(in srgb, var(--buy) 18%, rgba(16, 26, 48, 0.44)); border-color: color-mix(in srgb, var(--buy) 56%, rgba(255,255,255,0.28)); }
-:root[data-theme="glass"] .big.sell { background: color-mix(in srgb, var(--sell) 18%, rgba(16, 26, 48, 0.44)); border-color: color-mix(in srgb, var(--sell) 56%, rgba(255,255,255,0.28)); }
-:root[data-theme="glass"] .big.recv { background: color-mix(in srgb, var(--recv) 18%, rgba(16, 26, 48, 0.44)); border-color: color-mix(in srgb, var(--recv) 56%, rgba(255,255,255,0.28)); }
-:root[data-theme="glass"] .big.pay { background: color-mix(in srgb, var(--pay) 18%, rgba(16, 26, 48, 0.44)); border-color: color-mix(in srgb, var(--pay) 56%, rgba(255,255,255,0.28)); }
-:root[data-theme="glass"] input,
-:root[data-theme="glass"] textarea,
-:root[data-theme="glass"] select {
-  background: rgba(7, 13, 28, 0.48);
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-}
-:root[data-theme="glass"] input[readonly],
-:root[data-theme="glass"] input:disabled { background: rgba(255, 255, 255, 0.08); }
-:root[data-theme="glass"] select option { background: #121e34; color: #f3f8ff; }
-:root[data-theme="glass"] .subbar { background: linear-gradient(rgba(10, 19, 36, 0), rgba(10, 19, 36, 0.88) 32%); }
-@media (max-width: 700px) {
-  :root[data-theme="glass"] #tabs {
-    background: rgba(12, 22, 42, 0.78);
-    backdrop-filter: blur(22px) saturate(185%);
-    -webkit-backdrop-filter: blur(22px) saturate(185%);
-    border-top: 1px solid rgba(255, 255, 255, 0.20);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 -6px 24px rgba(2, 8, 22, 0.42);
-  }
-  :root[data-theme="glass"] #tabs button { background: transparent !important; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  :root[data-theme="glass"] #tabs button.on { background: transparent !important; color: var(--ac); box-shadow: inset 0 3px 0 var(--ac) !important; }
-  :root[data-theme="glass"] .tbl-wrap { border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  :root[data-theme="glass"] table.rt tr { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.20); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   button, label.btn, #tabs button, #tabs svg, details > summary, details > summary::after, input, textarea, select, .swipe-card {
     transition: none !important;
@@ -1094,9 +782,9 @@ small, .wd { color: var(--mut); }
 @media print {
   html, body, main, .mob-pane, .mob-scroll, .tbl-wrap { height: auto !important; overflow: visible !important; display: block !important; }
   header, button, label.btn, .mo, #bn, .subbar { display: none !important; }
-  body { background: #fff !important; background-image: none !important; color: #000 !important; }
+  body { background: #fff; color: #000; }
   main { padding: 0; max-width: 100%; }
-  .card, .tx { border: 1px solid #999; break-inside: avoid; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .card, .tx { border: 1px solid #999; break-inside: avoid; }
 }
 </style>
 </head>
@@ -1856,7 +1544,6 @@ function emergencyPersist() {
 
 function boot() {
   loadShops();
-  applyCorner();
   applyTheme();
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) {}
   try {
@@ -2309,29 +1996,9 @@ function th() {
   try { return localStorage.getItem('goldledger.theme') || 'auto'; } catch (e) { return 'auto'; }
 }
 
-function cnr() {
-  try {
-    const v = localStorage.getItem('goldledger.corner') || 'round';
-    return (v === 'circle' || v === 'round' || v === 'rect') ? v : 'round';
-  } catch (e) { return 'round'; }
-}
-
-function applyCorner() {
-  const c = cnr(), r = document.documentElement;
-  if (c === 'circle' || c === 'rect') r.setAttribute('data-corner', c);
-  else r.setAttribute('data-corner', 'round');
-  if (typeof S !== 'undefined' && S) syncHost();
-}
-
-function setCorner(c) {
-  try { localStorage.setItem('goldledger.corner', c); } catch (e) {}
-  applyCorner();
-  render();
-}
-
 function applyTheme() {
   const t = th(), r = document.documentElement;
-  if (t === 'dark' || t === 'light' || t === 'retro' || t === 'glass') r.setAttribute('data-theme', t);
+  if (t === 'dark' || t === 'light') r.setAttribute('data-theme', t);
   else r.removeAttribute('data-theme');
   const m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute('content', (getComputedStyle(r).getPropertyValue('--hbg') || '#14211c').trim() || '#14211c');
@@ -4686,14 +4353,12 @@ function getChartSyncPayload() {
   let totalRealized = 0;
   Object.keys(P).forEach(k => { totalRealized += P[k].p || 0; });
   const tMode = th();
-  const dark = tMode === 'dark' || tMode === 'glass' || (tMode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = tMode === 'dark' || (tMode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   return {
     shopId: CUR_SHOP_ID,
     shopName: curShop().name,
     cur: S.cur || 'irt',
     theme: dark ? 'dark' : 'light',
-    themeVariant: tMode,
-    corner: cnr(),
     txCount: S.tx.filter(t => !t.void).length,
     totalRealizedIrr: Math.round(totalRealized),
     daily: pnlSeries('day'),
@@ -7255,7 +6920,6 @@ async function resetCwStd() {
 
 function vSet() {
   const T0 = th();
-  const C0 = cnr();
   const curDp = dp();
   const curDv = dv();
   const isDvStd = Math.abs(curDv - DV_STD) < 1e-9;
@@ -7273,13 +6937,8 @@ function vSet() {
   if (SET_TAB === 'general') {
     body = `<div class="mob-scroll">
       <div class="card">
-        <div class="lbl">ظاهر و تم برنامه</div>
-        <div class="cards g3">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${T0 === k ? ' on' : ''}" onclick="setTheme('${k}')">${n}</button>`).join('')}</div>
-        <div class="cards two" style="margin-top:6px">${[['retro', 'رترو (کلاسیک)'], ['glass', 'شیشه مایع']].map(([k, n]) => `<button type="button" class="opt${T0 === k ? ' on' : ''}" onclick="setTheme('${k}')">${n}</button>`).join('')}</div>
-      </div>
-      <div class="card">
-        <div class="lbl">شکل گوشه‌های کادرها</div>
-        <div class="cards g3">${[['circle', 'دایره‌ای'], ['round', 'گرد'], ['rect', 'مستطیلی']].map(([k, n]) => `<button type="button" class="opt${C0 === k ? ' on' : ''}" onclick="setCorner('${k}')">${n}</button>`).join('')}</div>
+        <div class="lbl">ظاهر برنامه</div>
+        <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${T0 === k ? ' on' : ''}" onclick="setTheme('${k}')">${n}</button>`).join('')}</div>
       </div>
       <div class="card">
         <div class="lbl">واحد پول</div>
