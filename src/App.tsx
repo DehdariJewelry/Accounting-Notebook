@@ -67,15 +67,25 @@ export default function App() {
   chartOpenRef.current = chartOpen;
   whatsNewOpenRef.current = whatsNewOpen;
 
-  const ensureBackGuard = useCallback(() => {
-    if (exitingRef.current) return;
+  const ensureBackGuard = useCallback((targetDepth = 3) => {
+    if (exitingRef.current || typeof window === 'undefined') return;
     try {
-      const st = window.history.state as { glRole?: string } | null;
+      const st = window.history.state as { glRole?: string; glDepth?: number } | null;
+      let curDepth = 0;
       if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
-        window.history.replaceState({ glRole: 'root' }, '');
-        window.history.pushState({ glRole: 'guard' }, '');
-      } else if (st.glRole === 'root') {
-        window.history.pushState({ glRole: 'guard' }, '');
+        window.history.replaceState({ glRole: 'root', glDepth: 0 }, '');
+        curDepth = 0;
+      } else {
+        curDepth =
+          typeof st.glDepth === 'number'
+            ? st.glDepth
+            : st.glRole === 'guard'
+              ? 1
+              : 0;
+      }
+      const goal = Math.max(1, Math.min(3, targetDepth));
+      for (let d = curDepth + 1; d <= goal; d += 1) {
+        window.history.pushState({ glRole: 'guard', glDepth: d }, '');
       }
     } catch {
       // Ignore history API restrictions
@@ -90,8 +100,16 @@ export default function App() {
       // Ignore blocked window.close
     }
     try {
-      if (window.history.length > 2) {
-        window.history.go(-2);
+      const st = window.history.state as { glRole?: string; glDepth?: number } | null;
+      const depth =
+        typeof st?.glDepth === 'number'
+          ? st.glDepth
+          : st?.glRole === 'guard'
+            ? 1
+            : 0;
+      const stepsBack = Math.max(1, depth + 1);
+      if (window.history.length > stepsBack) {
+        window.history.go(-stepsBack);
       } else {
         window.history.back();
       }
@@ -109,7 +127,7 @@ export default function App() {
     exitingRef.current = false;
     setAppExited(false);
     window.setTimeout(() => {
-      ensureBackGuard();
+      ensureBackGuard(3);
     }, 60);
   }, [ensureBackGuard]);
 
@@ -127,6 +145,7 @@ export default function App() {
       version: currentVersion,
       buildTime,
       updateAvailable: needRefresh,
+      updateApplying: updating,
       remoteVersion,
       remoteReleaseNotes,
       currentReleaseNotes,
@@ -139,17 +158,55 @@ export default function App() {
     postToLedger,
     remoteReleaseNotes,
     remoteVersion,
+    updating,
   ]);
 
   const requestSync = useCallback(() => {
     postToLedger({ type: 'gl:request-sync' });
   }, [postToLedger]);
 
+  const lastGestureFillRef = useRef(0);
+  const topUpGuardOnGesture = useCallback(() => {
+    if (exitingRef.current) return;
+    const now = Date.now();
+    if (now - lastGestureFillRef.current < 160) return;
+    lastGestureFillRef.current = now;
+    ensureBackGuard(3);
+  }, [ensureBackGuard]);
+
+  const iframeDocCleanupRef = useRef<(() => void) | null>(null);
+
   const handleIframeLoad = useCallback(() => {
     requestSync();
     sendHostInfo();
     setIframeReady(true);
-  }, [requestSync, sendHostInfo]);
+    try {
+      iframeDocCleanupRef.current?.();
+      const doc = iframeRef.current?.contentDocument;
+      if (doc) {
+        const onFrameGesture = () => topUpGuardOnGesture();
+        doc.addEventListener('pointerdown', onFrameGesture, { passive: true, capture: true });
+        doc.addEventListener('keydown', onFrameGesture, { passive: true, capture: true });
+        iframeDocCleanupRef.current = () => {
+          try {
+            doc.removeEventListener('pointerdown', onFrameGesture, { capture: true });
+            doc.removeEventListener('keydown', onFrameGesture, { capture: true });
+          } catch {
+            // Ignore detached document
+          }
+        };
+      }
+    } catch {
+      // Ignore cross-origin access errors
+    }
+  }, [requestSync, sendHostInfo, topUpGuardOnGesture]);
+
+  useEffect(() => {
+    return () => {
+      iframeDocCleanupRef.current?.();
+      iframeDocCleanupRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (iframeReady) {
@@ -158,8 +215,8 @@ export default function App() {
   }, [iframeReady, sendHostInfo]);
 
   useEffect(() => {
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 650);
-    const maxTimer = window.setTimeout(() => setIframeReady(true), 2500);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1450);
+    const maxTimer = window.setTimeout(() => setIframeReady(true), 2800);
     return () => {
       window.clearTimeout(minTimer);
       window.clearTimeout(maxTimer);
@@ -167,11 +224,35 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    ensureBackGuard();
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('_upd')) {
+        url.searchParams.delete('_upd');
+        window.history.replaceState({ glRole: 'root', glDepth: 0 }, '', url.toString());
+      }
+    } catch {
+      // Ignore URL cleanup errors
+    }
+
+    ensureBackGuard(1);
+
+    const onHostGesture = () => topUpGuardOnGesture();
+    window.addEventListener('pointerdown', onHostGesture, { passive: true, capture: true });
+    window.addEventListener('keydown', onHostGesture, { passive: true, capture: true });
+
     const onPopState = () => {
       if (exitingRef.current) return;
       try {
-        window.history.pushState({ glRole: 'guard' }, '');
+        const st = window.history.state as { glRole?: string; glDepth?: number } | null;
+        const depth =
+          typeof st?.glDepth === 'number'
+            ? st.glDepth
+            : st?.glRole === 'guard'
+              ? 1
+              : 0;
+        if (!st || st.glRole === 'root' || depth <= 0) {
+          window.history.pushState({ glRole: 'guard', glDepth: 1 }, '');
+        }
       } catch {
         // Ignore history push errors
       }
@@ -186,8 +267,12 @@ export default function App() {
       postToLedger({ type: 'gl:handle-back' });
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [ensureBackGuard, postToLedger]);
+    return () => {
+      window.removeEventListener('pointerdown', onHostGesture, { capture: true });
+      window.removeEventListener('keydown', onHostGesture, { capture: true });
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [ensureBackGuard, postToLedger, topUpGuardOnGesture]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {
@@ -195,8 +280,10 @@ export default function App() {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
 
-      if (msg.type === 'gl:sync' && msg.payload) {
-        ensureBackGuard();
+      if (msg.type === 'gl:user-gesture') {
+        topUpGuardOnGesture();
+      } else if (msg.type === 'gl:sync' && msg.payload) {
+        ensureBackGuard(1);
         setChartData(msg.payload);
       } else if (msg.type === 'gl:confirm-exit') {
         performExit();
@@ -222,6 +309,7 @@ export default function App() {
               version: currentVersion,
               buildTime,
               updateAvailable: result.status === 'update-available',
+              updateApplying: updating,
               remoteVersion: result.remoteVersion,
               remoteReleaseNotes: result.remoteReleaseNotes,
               currentReleaseNotes,
@@ -229,7 +317,20 @@ export default function App() {
           });
         }
       } else if (msg.type === 'gl:apply-update') {
-        void applyUpdate();
+        void applyUpdate().then((started) => {
+          if (!started) {
+            postToLedger({
+              type: 'gl:host-info',
+              version: currentVersion,
+              buildTime,
+              updateAvailable: needRefresh,
+              updateApplying: false,
+              remoteVersion,
+              remoteReleaseNotes,
+              currentReleaseNotes,
+            });
+          }
+        });
       } else if (msg.type === 'gl:show-whats-new') {
         openWhatsNew();
       }
@@ -244,11 +345,15 @@ export default function App() {
     currentReleaseNotes,
     currentVersion,
     ensureBackGuard,
+    needRefresh,
     openWhatsNew,
     performExit,
     postToLedger,
+    remoteReleaseNotes,
     remoteVersion,
     sendHostInfo,
+    topUpGuardOnGesture,
+    updating,
   ]);
 
   useEffect(() => {

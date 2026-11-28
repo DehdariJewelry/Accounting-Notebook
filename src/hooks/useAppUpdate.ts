@@ -59,7 +59,7 @@ function normalizeReleaseNote(
   return { version, date, summary, changed, added };
 }
 
-function parseSemver(version: string | null | undefined): [number, number, number] | null {
+function parseVersionParts(version: string | null | undefined): number[] | null {
   if (!version) return null;
   const cleaned = version.trim().replace(/^v/i, '').split('-')[0];
   if (!cleaned) return null;
@@ -67,23 +67,51 @@ function parseSemver(version: string | null | undefined): [number, number, numbe
   if (parts.length < 2 || parts.some((n) => Number.isNaN(n) || n < 0)) {
     return null;
   }
-  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, ...parts.slice(3)];
+}
+
+function isZeroEpochScheme(parts: number[] | null): boolean {
+  return Boolean(parts && parts[0] === 0 && (parts[1] ?? 0) >= 100_000);
 }
 
 function isNewerVersion(
   remote: string | null | undefined,
-  current: string | null | undefined
+  current: string | null | undefined,
+  remoteBuildTime?: string | null,
+  currentBuildTime?: string | null
 ): boolean {
-  const remoteParts = parseSemver(remote);
-  const currentParts = parseSemver(current);
-  if (!remoteParts || !currentParts) {
-    return Boolean(remote && current && remote.trim() !== current.trim());
+  const remoteNorm = normalizeVersionTag(remote);
+  const currentNorm = normalizeVersionTag(current);
+  if (!remoteNorm) return false;
+  if (remoteNorm === currentNorm) return false;
+
+  const remoteParts = parseVersionParts(remoteNorm);
+  const currentParts = parseVersionParts(currentNorm);
+
+  if (remoteParts && currentParts) {
+    const remoteIsNewEpoch = isZeroEpochScheme(remoteParts);
+    const currentIsNewEpoch = isZeroEpochScheme(currentParts);
+    if (remoteIsNewEpoch && !currentIsNewEpoch) return true;
+    if (!remoteIsNewEpoch && currentIsNewEpoch) return false;
+
+    const len = Math.max(remoteParts.length, currentParts.length);
+    for (let i = 0; i < len; i += 1) {
+      const r = remoteParts[i] ?? 0;
+      const c = currentParts[i] ?? 0;
+      if (r > c) return true;
+      if (r < c) return false;
+    }
+    return false;
   }
-  for (let i = 0; i < 3; i += 1) {
-    if (remoteParts[i] > currentParts[i]) return true;
-    if (remoteParts[i] < currentParts[i]) return false;
+
+  if (remoteBuildTime && currentBuildTime) {
+    const rMs = Date.parse(remoteBuildTime);
+    const cMs = Date.parse(currentBuildTime);
+    if (Number.isFinite(rMs) && Number.isFinite(cMs) && rMs !== cMs) {
+      return rMs > cMs;
+    }
   }
-  return false;
+  return Boolean(currentNorm && remoteNorm !== currentNorm);
 }
 
 export function useAppUpdate() {
@@ -247,7 +275,12 @@ export function useAppUpdate() {
           remoteReleaseNotesRef.current = latestRemoteNotes;
           setRemoteReleaseNotes(latestRemoteNotes);
 
-          const hasUpdate = isNewerVersion(data.version, __APP_VERSION__);
+          const hasUpdate = isNewerVersion(
+            data.version,
+            __APP_VERSION__,
+            data.buildTime,
+            __APP_BUILD_TIME__
+          );
           needRefreshRef.current = hasUpdate;
           setNeedRefresh(hasUpdate);
           if (hasUpdate) {
@@ -282,8 +315,13 @@ export function useAppUpdate() {
     []
   );
 
-  const applyUpdate = useCallback(async () => {
-    if (updating) return;
+  const applyUpdate = useCallback(async (): Promise<boolean> => {
+    if (updating) return false;
+    if (typeof window === 'undefined') return false;
+    if (navigator.onLine === false) {
+      return false;
+    }
+
     setUpdating(true);
 
     try {
@@ -293,72 +331,114 @@ export function useAppUpdate() {
     }
 
     let reloaded = false;
-    const triggerReload = () => {
+    const triggerHardReload = () => {
       if (reloaded) return;
       reloaded = true;
-      window.location.reload();
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('_upd', String(Date.now()));
+        window.location.replace(nextUrl.toString());
+      } catch {
+        window.location.reload();
+      }
     };
 
     try {
+      // 1. Delete ALL CacheStorage entries (precache + runtime HTML/static caches)
       if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(
-          keys
-            .filter((k) => k.includes('gold-ledger'))
-            .map((k) => caches.delete(k))
-        );
-      }
-
-      const reg = registrationRef.current;
-      if (reg && !reg.waiting) {
         try {
-          await reg.update();
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
         } catch {
-          // Proceed with fallback cache clearing
+          // Proceed even if cache deletion fails partially
         }
       }
 
-      if (reg && !reg.waiting && reg.installing) {
-        await new Promise<void>((resolve) => {
-          const sw = reg.installing;
-          if (!sw) {
-            resolve();
-            return;
+      // 2. Ask service workers to update, wait briefly if installing, then unregister stale SWs
+      if ('serviceWorker' in navigator) {
+        try {
+          const regs = [...(await navigator.serviceWorker.getRegistrations())];
+          if (registrationRef.current && !regs.includes(registrationRef.current)) {
+            regs.push(registrationRef.current);
           }
-          const timer = window.setTimeout(resolve, 4000);
-          const onStateChange = () => {
-            if (sw.state === 'installed' || sw.state === 'redundant') {
-              window.clearTimeout(timer);
-              sw.removeEventListener('statechange', onStateChange);
-              resolve();
-            }
-          };
-          sw.addEventListener('statechange', onStateChange);
-        });
-      }
 
-      if (reg?.waiting && updateSWRef.current) {
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.addEventListener('controllerchange', triggerReload, {
-            once: true,
-          });
+          await Promise.all(
+            regs.map((reg) =>
+              reg.update().catch(() => {
+                // Ignore transient SW update error
+              })
+            )
+          );
+
+          await Promise.all(
+            regs.map((reg) => {
+              const installing = reg.installing;
+              if (!installing || reg.waiting) return Promise.resolve();
+              return new Promise<void>((resolve) => {
+                const timer = window.setTimeout(resolve, 1800);
+                const onStateChange = () => {
+                  if (installing.state === 'installed' || installing.state === 'redundant') {
+                    window.clearTimeout(timer);
+                    installing.removeEventListener('statechange', onStateChange);
+                    resolve();
+                  }
+                };
+                installing.addEventListener('statechange', onStateChange);
+              });
+            })
+          );
+
+          await Promise.all(
+            regs.map((reg) => reg.unregister().catch(() => false))
+          );
+        } catch {
+          // Proceed with cache-busted reload
         }
-        await updateSWRef.current(true);
-        window.setTimeout(triggerReload, 1500);
-        return;
       }
 
+      // 3. Re-delete caches in case an activating worker re-populated anything
       if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(
-          keys
-            .filter((k) => k.includes('workbox-precache'))
-            .map((k) => caches.delete(k))
-        );
+        try {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        } catch {
+          // Ignore
+        }
       }
-      triggerReload();
+
+      // 4. Prime browser HTTP cache for both host entry and ledger iframe HTML
+      const fetchReload = async (url: string) => {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = window.setTimeout(() => ctrl?.abort(), 2500);
+        try {
+          await fetch(url, {
+            cache: 'reload',
+            signal: ctrl?.signal,
+            headers: {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              Pragma: 'no-cache',
+            },
+          });
+        } catch {
+          // Best effort
+        } finally {
+          window.clearTimeout(timer);
+        }
+      };
+
+      const targetVer = remoteVersionRef.current || __APP_VERSION__;
+      await Promise.all([
+        fetchReload(`${import.meta.env.BASE_URL}`),
+        fetchReload(
+          `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(targetVer)}`
+        ),
+      ]);
+
+      triggerHardReload();
+      return true;
     } catch {
-      triggerReload();
+      triggerHardReload();
+      return true;
     }
   }, [updating]);
 

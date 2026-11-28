@@ -528,10 +528,13 @@ details.wdt > summary::-webkit-details-marker { display: none; }
 .tx.v { opacity: .55; }
 .tx.v .r1 b { text-decoration: line-through; }
 
-.tbl-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-table { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 14px; }
-th { background: var(--hd); text-align: start; }
-th, td { padding: 8px 6px; border-bottom: 1px solid var(--bd); vertical-align: top; text-align: start; overflow-wrap: anywhere; word-break: break-word; }
+.tbl-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--bd); border-radius: 9px; }
+table.rt { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+table.rt th { background: var(--hd); text-align: start; font-weight: 700; border-bottom: 2px solid color-mix(in srgb, var(--ac) 35%, var(--bd)); border-inline-end: 1px solid var(--bd); padding: 6px 7px; }
+table.rt th:last-child, table.rt td:last-child { border-inline-end: 0; }
+table.rt td { padding: 5px 7px; border-bottom: 1px solid var(--bd); border-inline-end: 1px solid color-mix(in srgb, var(--bd) 70%, transparent); vertical-align: top; text-align: start; overflow-wrap: anywhere; word-break: break-word; }
+table.rt tbody tr:nth-child(even) { background: color-mix(in srgb, var(--hd) 45%, transparent); }
+table.rt tbody tr:last-child td { border-bottom: 0; }
 .d { color: var(--d); }
 .c { color: var(--c); }
 small, .wd { color: var(--mut); }
@@ -551,7 +554,7 @@ small, .wd { color: var(--mut); }
 .gc-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; align-items: end; padding: 6px 0; border-bottom: 1px dashed var(--bd); min-width: 0; }
 .gc-row:last-child { border-bottom: 0; }
 @media (max-width: 520px) { .gc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .gc-row > b { grid-column: 1 / -1; } }
-.dh { margin: 16px 2px 8px; color: var(--ac); }
+.dh { margin: 14px 2px 6px; padding-inline-start: 8px; border-inline-start: 3px solid var(--ac); color: var(--ac); font-size: 14.5px; }
 .subbar { position: sticky; bottom: 0; z-index: 4; flex: none; background: linear-gradient(rgba(0,0,0,0), var(--bg) 28%); padding: 10px 0 4px; max-width: 100%; }
 
 /* ---- پنجره‌های داخلی و تقویم ---- */
@@ -684,13 +687,14 @@ small, .wd { color: var(--mut); }
   .srch-kpi b { font-size: 13px; }
 
   /* تبدیل جدول‌ها به کارت در صفحه‌نمایش کوچک */
-  .tbl-wrap { overflow-x: visible; }
+  .tbl-wrap { overflow-x: visible; border: 0; border-radius: 0; }
   table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
   table.rt thead { display: none; }
-  table.rt tr { border: 1px solid var(--bd); border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; background: var(--bg); }
-  table.rt td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; border: 0; padding: 3px 0; font-size: 13px; min-width: 0; text-align: end; }
-  table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; margin-inline-end: auto; text-align: start; }
-  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 4px; margin-bottom: 2px; text-align: start; }
+  table.rt tr { border: 1px solid var(--bd); border-radius: 9px; padding: 5px 9px; margin-bottom: 5px; background: var(--bg); }
+  table.rt tbody tr:nth-child(even) { background: color-mix(in srgb, var(--hd) 35%, var(--bg)); }
+  table.rt td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; border: 0; border-inline-end: 0; padding: 2px 0; font-size: 12.5px; line-height: 1.45; min-width: 0; text-align: end; }
+  table.rt td::before { content: attr(data-label); color: var(--mut); font-weight: 700; flex: none; margin-inline-end: auto; text-align: start; font-size: 12px; }
+  table.rt td:first-child { font-weight: 800; border-bottom: 1px solid var(--bd); padding-bottom: 3px; margin-bottom: 2px; text-align: start; }
   table.rt td:first-child::before { content: none; }
   table.rt td:first-child[data-label="ردیف"]::before { content: attr(data-label); }
   table.rt td[colspan] { border-bottom: 0; font-weight: 400; justify-content: flex-start; text-align: start; }
@@ -1528,6 +1532,24 @@ function emergencyPersist() {
   }
 }
 
+function ensureStandaloneBackGuard(goal) {
+  if (STANDALONE_EXITING) return;
+  try {
+    const st = window.history.state;
+    let cur = 0;
+    if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
+      window.history.replaceState({ glRole: 'root', glDepth: 0 }, '');
+      cur = 0;
+    } else {
+      cur = typeof st.glDepth === 'number' ? st.glDepth : (st.glRole === 'guard' ? 1 : 0);
+    }
+    const g = Math.max(1, Math.min(3, goal || 3));
+    for (let d = cur + 1; d <= g; d++) {
+      window.history.pushState({ glRole: 'guard', glDepth: d }, '');
+    }
+  } catch (e) {}
+}
+
 function boot() {
   loadShops();
   applyTheme();
@@ -1543,7 +1565,7 @@ function boot() {
       window.addEventListener('pagehide', emergencyPersist);
       window.addEventListener('beforeunload', e => {
         emergencyPersist();
-        if (DIRTY && !STANDALONE_EXITING) {
+        if (DIRTY && !STANDALONE_EXITING && !HOST_APPLYING) {
           e.preventDefault();
           e.returnValue = '';
         }
@@ -1551,17 +1573,30 @@ function boot() {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') emergencyPersist();
       });
-      if (!(window.parent && window.parent !== window)) {
-        const st = window.history.state;
-        if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
-          window.history.replaceState({ glRole: 'root' }, '');
-          window.history.pushState({ glRole: 'guard' }, '');
-        } else if (st.glRole === 'root') {
-          window.history.pushState({ glRole: 'guard' }, '');
+      let lastGest = 0;
+      const onUserGest = () => {
+        const now = Date.now();
+        if (now - lastGest < 150) return;
+        lastGest = now;
+        if (window.parent && window.parent !== window) {
+          try { window.parent.postMessage({ type: 'gl:user-gesture' }, window.location.origin); } catch (x) {}
+        } else {
+          ensureStandaloneBackGuard(3);
         }
+      };
+      document.addEventListener('pointerdown', onUserGest, { passive: true, capture: true });
+      document.addEventListener('keydown', onUserGest, { passive: true, capture: true });
+      if (!(window.parent && window.parent !== window)) {
+        ensureStandaloneBackGuard(1);
         window.addEventListener('popstate', () => {
           if (STANDALONE_EXITING) return;
-          try { window.history.pushState({ glRole: 'guard' }, ''); } catch (x) {}
+          try {
+            const st = window.history.state;
+            const d = (st && typeof st.glDepth === 'number') ? st.glDepth : (st && st.glRole === 'guard' ? 1 : 0);
+            if (!st || st.glRole === 'root' || d <= 0) {
+              window.history.pushState({ glRole: 'guard', glDepth: 1 }, '');
+            }
+          } catch (x) {}
           handleAppBack();
         });
       }
@@ -2035,6 +2070,8 @@ function dlg(msg, o) {
     if (i) {
       i.focus();
       i.onkeydown = e => { if (e.key === 'Enter' && ok) ok.click(); };
+    } else if (o.focusNo && no) {
+      no.focus();
     } else if (ok) {
       ok.focus();
     }
@@ -4212,6 +4249,7 @@ function openChart() {
 let HOST_VER = '';
 let HOST_BUILD = '';
 let HOST_UPD = false;
+let HOST_APPLYING = false;
 let HOST_REM_VER = '';
 let HOST_REM_NOTES = null;
 let HOST_CUR_NOTES = null;
@@ -4236,14 +4274,16 @@ function hostVerCardHTML() {
     ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>`
     : (navigator.onLine === false ? 'آفلاین' : 'در حال بررسی…');
   const latestCls = HOST_UPD ? 'w' : (HOST_REM_VER ? 'd' : '');
-  const st = HOST_UPD
-    ? '<small class="w">● نسخه جدید آماده نصب</small>'
-    : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : '<small>در حال استعلام…</small>');
+  const st = HOST_APPLYING
+    ? '<small class="w">● در حال نصب نسخه جدید…</small>'
+    : (HOST_UPD
+      ? '<small class="w">● نسخه جدید آماده نصب</small>'
+      : (HOST_REM_VER ? '<small class="d">✔ به‌روز است</small>' : '<small>در حال استعلام…</small>'));
   const remSummary = HOST_UPD && HOST_REM_NOTES && HOST_REM_NOTES.summary
     ? `<div style="margin:6px 0;padding:7px 9px;border-radius:8px;background:rgba(217,119,6,.1);font-size:12px;line-height:1.6"><b>تغییرات نسخه جدید:</b> ${esc(HOST_REM_NOTES.summary)}</div>`
     : '';
   const btn = HOST_UPD
-    ? `<button type="button" class="pri wide" onclick="applyAppUpd()">نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})</button>`
+    ? `<button type="button" class="pri wide" onclick="applyAppUpd()"${HOST_APPLYING ? ' disabled' : ''}>${HOST_APPLYING ? 'در حال نصب و بارگذاری مجدد…' : `نصب نسخه جدید (${HOST_REM_VER ? `<span dir="ltr">${esc(HOST_REM_VER)}</span>` : 'به‌روزرسانی'})`}</button>`
     : `<button type="button" class="wide" onclick="checkAppUpd()"${HOST_CHK ? ' disabled' : ''}>${HOST_CHK ? 'در حال بررسی نسخه جدید…' : 'بررسی مجدد نسخه جدید'}</button>`;
   const notesBtn = HOST_CUR_NOTES
     ? `<button type="button" class="wide" style="margin-top:6px" onclick="showWhatsNew()">تغییرات این نسخه</button>`
@@ -4291,9 +4331,19 @@ function checkAppUpd() {
 
 function applyAppUpd() {
   if (!window.parent || window.parent === window) return;
+  if (HOST_APPLYING) return;
+  if (navigator.onLine === false) {
+    al('برای دریافت و نصب نسخه جدید، اتصال اینترنت مورد نیاز است.');
+    return;
+  }
+  HOST_APPLYING = true;
+  updateHostVerUI();
   try {
     window.parent.postMessage({ type: 'gl:apply-update' }, window.location.origin);
-  } catch (e) {}
+  } catch (e) {
+    HOST_APPLYING = false;
+    updateHostVerUI();
+  }
 }
 
 try {
@@ -4307,6 +4357,7 @@ try {
       HOST_VER = d.version || HOST_VER;
       HOST_BUILD = d.buildTime || HOST_BUILD;
       HOST_UPD = !!d.updateAvailable;
+      if (typeof d.updateApplying === 'boolean') HOST_APPLYING = d.updateApplying;
       HOST_REM_VER = d.remoteVersion || HOST_REM_VER;
       if (d.remoteReleaseNotes !== undefined) HOST_REM_NOTES = d.remoteReleaseNotes;
       if (d.currentReleaseNotes !== undefined) HOST_CUR_NOTES = d.currentReleaseNotes;
@@ -4611,9 +4662,31 @@ function opsOf(rows) {
   return c;
 }
 
+function exportSpanDates(a, b, rows) {
+  const now = Date.now();
+  const hasStart = a > 0;
+  const hasEnd = isFinite(b);
+  const firstTs = hasStart ? a : (rows && rows.length ? rows[0].t.t : now);
+  const endTs = hasEnd ? b : now;
+  const startShort = hasStart
+    ? pd(jd(a)) + ' (' + pd(hm(a)) + ')'
+    : (rows && rows.length ? pd(jd(firstTs)) + ' (ابتدا)' : 'از ابتدا');
+  const endShort = pd(jd(endTs)) + ' (' + pd(hm(endTs)) + ')';
+  return {
+    startTs: firstTs,
+    endTs,
+    startShort,
+    endShort,
+    rangeText: `از ${startShort} تا ${endShort}`,
+    startCsv: hasStart ? jd(a) : (rows && rows.length ? jd(firstTs) : jd(now)),
+    endCsv: jd(endTs)
+  };
+}
+
 function buildPeriod(a, b, title) {
-  const L = ledger(a, b, 0), R = L.rows, eff = R.filter(r => r.ef), ops = opsOf(R), act = {};
+  const L = ledger(a, b, 0), R = L.rows, R_DISP = R.slice().reverse(), eff = R.filter(r => r.ef), ops = opsOf(R), act = {};
   R.forEach(r => { act[r.t.p] = 1; });
+  const span = exportSpanDates(a, b, R);
   const M = { title, sub: ['مغازه: ' + curShop().name, 'بازه: ' + prLabel(a, b), 'تاریخ تهیه: ' + jfull(Date.now()) + ' ساعت ' + pd(hm(Date.now()))], blocks: [] };
   const B = M.blocks;
 
@@ -4622,6 +4695,7 @@ function buildPeriod(a, b, title) {
     {
       t: 'kv',
       rows: [
+        ['بازه زمانی گزارش', span.rangeText],
         ['عملیات انجام‌شده', Object.keys(ops).map(k => (TT[k] || k) + ': ' + pd(ops[k])).join(' · ') || '—'],
         ['تعداد ردیف‌های حسابداری', pd(eff.length)],
         ['اشخاص فعال در بازه', pd(Object.keys(act).length)],
@@ -4710,12 +4784,12 @@ function buildPeriod(a, b, title) {
     );
   }
 
-  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب هر شخص پس از هر ردیف' });
-  if (R.length) {
+  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب هر شخص پس از هر ردیف (جدیدترین در ابتدا)' });
+  if (R_DISP.length) {
     B.push({
       t: 'tbl',
       cols: [{ h: 'زمان', w: 1.15 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این ردیف', w: 2.7 }],
-      rows: R.map(r => rowCells(r, true))
+      rows: R_DISP.map(r => rowCells(r, true))
     });
   } else {
     B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
@@ -4724,10 +4798,10 @@ function buildPeriod(a, b, title) {
   const ap = Object.keys(act).map(Number);
   if (ap.length) {
     B.push(
-      { t: 'h', x: 'مانده اشخاص فعال: ابتدا و پایان بازه' },
+      { t: 'h', x: `مانده اشخاص فعال (${span.rangeText})` },
       {
         t: 'tbl',
-        cols: [{ h: 'شخص', w: 1.5 }, { h: 'مانده ابتدای بازه', w: 3 }, { h: 'مانده پایان بازه', w: 3 }],
+        cols: [{ h: 'طرف حساب', w: 1.5 }, { h: `مانده ابتدا (${span.startShort})`, w: 3 }, { h: `مانده پایان (${span.endShort})`, w: 3 }],
         rows: ap.sort((x, y) => nm(x) < nm(y) ? -1 : 1).map(pid => [{ x: nm(pid), b: 1 }, balCell(L.open[pid] || {}), balCell(snap(L.cur[pid] || {}))])
       }
     );
@@ -4745,7 +4819,14 @@ function buildPeriod(a, b, title) {
   const tk = S.units.map(u => u[0]).filter(k => tot[k]);
   if (tk.length) {
     B.push(
-      { t: 'h', x: 'جمع مانده همه اشخاص در پایان بازه' },
+      { t: 'h', x: `جمع مانده همه اشخاص در پایان بازه (${span.rangeText})` },
+      {
+        t: 'kv',
+        rows: [
+          ['طرف حساب / دامنه', { x: `همه اشخاص (${curShop().name})`, b: 1 }],
+          ['بازه تاریخ', span.rangeText]
+        ]
+      },
       {
         t: 'tbl',
         cols: [{ h: 'واحد', w: 1.4 }, { h: 'طلب ما (او به ما بدهکار است)', w: 2.6 }, { h: 'بدهی ما (ما به او بدهکاریم)', w: 2.6 }, { h: 'خالص', w: 2 }],
@@ -4763,12 +4844,12 @@ function buildPeriod(a, b, title) {
   }
   M.csv = () => {
     const shop = curShop().name;
-    const periodTxt = !isFinite(b) || a === 0 ? 'از ابتدا تا ' + jd(Date.now()) : (jd(a) + ' تا ' + jd(b));
+    const periodTxt = span.startCsv + ' تا ' + span.endCsv;
     const cr = [
       ['ردیف', 'مغازه', 'بازه گزارش', 'تاریخ شمسی', 'ساعت', 'شماره سند', 'طرف حساب', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده واحد پس از ردیف', 'تشخیص مانده', 'شرح']
     ];
     let idx = 0;
-    R.forEach(r => {
+    R_DISP.forEach(r => {
       idx++;
       const t = r.t, signedVal = csvVal(t.v, t.u), absVal = Math.abs(signedVal);
       const afUnit = r.after[t.u] || 0;
@@ -4799,10 +4880,10 @@ function buildPeriod(a, b, title) {
         idx,
         shop,
         periodTxt,
-        isFinite(b) ? jd(b) : jd(Date.now()),
+        span.endCsv,
         '-',
         '-',
-        'جمع کل اشخاص',
+        'همه اشخاص (' + shop + ')',
         'تراز پایان بازه',
         un(k)[1],
         csvUnit(k),
@@ -4810,7 +4891,7 @@ function buildPeriod(a, b, title) {
         z[1] ? Math.abs(csvVal(z[1], k)) : 0,
         n ? csvVal(n, k) : 0,
         n ? dr(n) : 'تسویه‌شده',
-        'جمع مانده همه اشخاص در پایان بازه'
+        'جمع مانده همه اشخاص (' + periodTxt + ')'
       ]);
     });
     if (!idx) {
@@ -4822,22 +4903,30 @@ function buildPeriod(a, b, title) {
 }
 
 function buildStatement(pid, a, b) {
-  const L = ledger(a, b, pid), p = S.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows;
+  const L = ledger(a, b, pid), p = S.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse();
   const open = snap(L.open[pid] !== undefined ? L.open[pid] : (L.cur[pid] || {}));
   const close = snap(L.cur[pid] || {});
-  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['مغازه: ' + curShop().name, 'بازه: ' + prLabel(a, b), 'تاریخ تهیه: ' + jfull(Date.now()) + ' ساعت ' + pd(hm(Date.now()))], blocks: [] };
+  const span = exportSpanDates(a, b, R);
+  const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
+  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + curShop().name, 'بازه: ' + prLabel(a, b), 'تاریخ تهیه: ' + jfull(Date.now()) + ' ساعت ' + pd(hm(Date.now()))], blocks: [] };
   const B = M.blocks;
 
   B.push({ t: 'h', x: 'مانده ابتدای بازه' });
   const ol = balLines(open);
-  B.push(ol.length ? { t: 'kv', rows: ol.map(x => { const q = x.split(' — '); return [q[1] || '', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; }) } : { t: 'p', x: 'تسویه‌شده (۰)', c: 'm' });
+  const openRows = [
+    ['طرف حساب', { x: pTitle, b: 1 }],
+    ['بازه تاریخ', span.rangeText]
+  ].concat(ol.length
+    ? ol.map(x => { const q = x.split(' — '); return [q[1] || 'مانده ابتدا', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; })
+    : [['وضعیت مانده ابتدا', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
+  B.push({ t: 'kv', rows: openRows });
 
-  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب پس از هر ردیف' });
-  if (R.length) {
+  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب پس از هر ردیف (جدیدترین در ابتدا)' });
+  if (R_DISP.length) {
     B.push({
       t: 'tbl',
-      cols: [{ h: 'ردیف', w: 0.85 }, { h: 'زمان', w: 1.15 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب پس از این ردیف', w: 2.7 }],
-      rows: R.map((r, i) => rowCells(r, false, i + 1))
+      cols: [{ h: 'ردیف', w: 0.75 }, { h: 'زمان', w: 1.15 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.2 }, { h: 'مانده حساب پس از این ردیف', w: 2.7 }],
+      rows: R_DISP.map((r, i) => rowCells(r, false, i + 1))
     });
   } else {
     B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
@@ -4853,7 +4942,7 @@ function buildStatement(pid, a, b) {
   const sk = S.units.map(u => u[0]).filter(k => sm[k]);
   if (sk.length) {
     B.push(
-      { t: 'h', x: 'جمع گردش بازه' },
+      { t: 'h', x: `جمع گردش بازه (${span.startShort} تا ${span.endShort})` },
       {
         t: 'tbl',
         cols: [{ h: 'واحد', w: 1.4 }, { h: 'افزایش بدهکاری او', w: 2.4 }, { h: 'افزایش بستانکاری او', w: 2.4 }, { h: 'خالص تغییر', w: 2.2 }],
@@ -4872,9 +4961,15 @@ function buildStatement(pid, a, b) {
 
   B.push({ t: 'h', x: 'مانده پایان بازه' });
   const cl = balLines(close);
-  B.push(cl.length
-    ? { t: 'kv', rows: cl.map(x => { const q = x.split(' — '); return [q[1] || '', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; }).concat(wtLine(close) ? [['وزن', { x: wtLine(close), c: 'm' }]] : []).concat(nvLine(close) ? [['ارزش‌گذاری', { x: nvLine(close), c: 'm' }]] : []) }
-    : { t: 'p', x: 'تسویه‌شده (۰)', c: 'm' });
+  const closeRows = [
+    ['طرف حساب', { x: pTitle, b: 1 }],
+    ['بازه تاریخ', span.rangeText]
+  ].concat(cl.length
+    ? cl.map(x => { const q = x.split(' — '); return [q[1] || 'مانده پایان', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; })
+      .concat(wtLine(close) ? [['وزن', { x: wtLine(close), c: 'm' }]] : [])
+      .concat(nvLine(close) ? [['ارزش‌گذاری', { x: nvLine(close), c: 'm' }]] : [])
+    : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
+  B.push({ t: 'kv', rows: closeRows });
 
   if (L.voided.length) B.push({ t: 'p', x: pd(L.voided.length) + ' ردیف باطل‌شده در این بازه نمایش داده نشد.', c: 'm' });
   if (!isFinite(b) || b >= Date.now()) {
@@ -4898,10 +4993,9 @@ function buildStatement(pid, a, b) {
   }
   M.csv = () => {
     const shop = curShop().name;
-    const startDateStr = a > 0 ? jd(a) : (R.length ? jd(R[0].t.t) : jd(Date.now()));
-    const endDateStr = isFinite(b) ? jd(b) : jd(Date.now());
+    const periodTxt = span.startCsv + ' تا ' + span.endCsv;
     const cr = [
-      ['ردیف', 'مغازه', 'شخص', 'تاریخ شمسی', 'ساعت', 'شماره سند', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده واحد پس از ردیف', 'تشخیص مانده', 'شرح']
+      ['ردیف', 'مغازه', 'طرف حساب', 'بازه گزارش', 'تاریخ شمسی', 'ساعت', 'شماره سند', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده واحد پس از ردیف', 'تشخیص مانده', 'شرح']
     ];
     let idx = 0;
     const openKeys = S.units.map(u => u[0]).filter(k => open[k]);
@@ -4909,21 +5003,21 @@ function buildStatement(pid, a, b) {
       idx++;
       const v = csvVal(open[k], k);
       cr.push([
-        idx, shop, p.name, startDateStr, '-', '-',
+        idx, shop, p.name, periodTxt, span.startCsv, '-', '-',
         'مانده ابتدای بازه', un(k)[1], csvUnit(k),
         v > 0 ? v : 0, v < 0 ? Math.abs(v) : 0, v,
-        dr(open[k]), 'انتقال مانده از قبل'
+        dr(open[k]), `مانده ابتدای بازه (${periodTxt}) — ${p.name}`
       ]);
     });
 
-    R.forEach(r => {
+    R_DISP.forEach(r => {
       idx++;
       const t = r.t, signedVal = csvVal(t.v, t.u), absVal = Math.abs(signedVal);
       const afUnit = r.after[t.u] || 0;
       const afCsv = afUnit ? csvVal(afUnit, t.u) : 0;
       const det = csvClean(dx(t)) + (r.ef ? '' : ' [' + csvEffLabel(t) + ']');
       cr.push([
-        idx, shop, p.name, jd(t.t), hm(t.t), t.g || t.id,
+        idx, shop, p.name, periodTxt, jd(t.t), hm(t.t), t.g || t.id,
         TT[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'),
         un(t.u)[1], csvUnit(t.u),
         r.ef && t.v > 0 ? absVal : 0,
@@ -4939,18 +5033,18 @@ function buildStatement(pid, a, b) {
       idx++;
       const z = sm[k] || [0, 0], cV = close[k] || 0;
       cr.push([
-        idx, shop, p.name, endDateStr, '-', '-',
+        idx, shop, p.name, periodTxt, span.endCsv, '-', '-',
         'جمع گردش و مانده پایان', un(k)[1], csvUnit(k),
         z[0] ? csvVal(z[0], k) : 0,
         z[1] ? Math.abs(csvVal(z[1], k)) : 0,
         cV ? csvVal(cV, k) : 0,
         cV ? dr(cV) : 'تسویه‌شده',
-        'تراز نهایی واحد'
+        `تراز نهایی واحد (${periodTxt}) — ${p.name}`
       ]);
     });
 
     if (!idx) {
-      cr.push([1, shop, p.name, endDateStr, '-', '-', 'مانده حساب', 'همه واحدها', '-', 0, 0, 0, 'تسویه‌شده', 'حساب تسویه و بدون تراکنش در این بازه']);
+      cr.push([1, shop, p.name, periodTxt, span.endCsv, '-', '-', 'مانده حساب', 'همه واحدها', '-', 0, 0, 0, 'تسویه‌شده', `حساب تسویه و بدون تراکنش (${periodTxt}) — ${p.name}`]);
     }
     return cr;
   };
@@ -4958,6 +5052,8 @@ function buildStatement(pid, a, b) {
 }
 
 function buildStmtAll() {
+  const now = Date.now();
+  const reportDateShort = pd(jd(now)) + ' (' + pd(hm(now)) + ')';
   const side = s1 => {
     const rows = [], Tt = {};
     S.people.forEach(p => {
@@ -4969,17 +5065,21 @@ function buildStmtAll() {
     });
     return { rows, Tt };
   };
-  const M = { title: 'صورتحساب کل بدهکاران و بستانکاران', sub: ['مغازه: ' + curShop().name, 'وضعیت تا لحظه تهیه: ' + jfull(Date.now()) + ' ساعت ' + pd(hm(Date.now()))], blocks: [] };
+  const M = { title: 'صورتحساب کل بدهکاران و بستانکاران', sub: ['مغازه: ' + curShop().name, 'وضعیت تا لحظه تهیه: ' + jfull(now) + ' ساعت ' + pd(hm(now))], blocks: [] };
   const B = M.blocks;
-  [[1, 'بدهکاران (به ما بدهکارند)'], [-1, 'بستانکاران (ما به آن‌ها بدهکاریم)']].forEach(([s1, t]) => {
+  [[1, 'بدهکاران (به ما بدهکارند)', 'همه بدهکاران'], [-1, 'بستانکاران (ما به آن‌ها بدهکاریم)', 'همه بستانکاران']].forEach(([s1, t, grpLbl]) => {
     const o = side(s1);
     B.push({ t: 'h', x: t });
     if (o.rows.length) {
-      B.push({ t: 'tbl', cols: [{ h: 'شخص', w: 2 }, { h: 'مانده', w: 4 }], rows: o.rows });
+      B.push({ t: 'tbl', cols: [{ h: 'طرف حساب', w: 2 }, { h: 'مانده', w: 4 }], rows: o.rows });
       const tl = Object.keys(o.Tt).map(k => fm(o.Tt[k], k));
       B.push({
         t: 'kv',
-        rows: [['جمع', { x: tl.join('\n'), c: s1 > 0 ? 'd' : 'c' }]]
+        rows: [
+          ['طرف حساب / گروه', { x: `${grpLbl} (${curShop().name})`, b: 1 }],
+          ['تاریخ مانده', 'تا ' + reportDateShort],
+          ['جمع', { x: tl.join('\n'), c: s1 > 0 ? 'd' : 'c' }]
+        ]
           .concat(wtLine(o.Tt) ? [['وزن', { x: wtLine(o.Tt), c: 'm' }]] : [])
           .concat(nvLine(o.Tt) ? [['ارزش‌گذاری', { x: nvLine(o.Tt), c: 'm' }]] : [])
       });
@@ -5142,9 +5242,10 @@ function wait(msg) {
 }
 
 async function drawDoc(m, PH, SC, crop) {
-  await document.fonts.load('400 22px VazirEmb');
-  await document.fonts.load('700 22px VazirEmb');
-  const W = 1000, P = 44, pages = [], ends = [], COL = { d: '#15803d', c: '#c62828', w: '#b45309', m: '#64748b', k: '#111827' };
+  await document.fonts.load('400 20px VazirEmb');
+  await document.fonts.load('700 20px VazirEmb');
+  const W = 1000, P = 40, TW = W - 2 * P, pages = [], ends = [];
+  const COL = { d: '#15803d', c: '#c62828', w: '#b45309', m: '#475569', k: '#0f172a' };
   let cv, cx, y;
   const F = (sz, b) => `${b ? 700 : 400} ${sz}px VazirEmb,Vazirmatn,Tahoma,sans-serif`;
   const newPage = () => {
@@ -5185,70 +5286,110 @@ async function drawDoc(m, PH, SC, crop) {
     return out;
   };
   const T = (t, xr, yy, sz, b, col) => { cx.font = F(sz, b); cx.fillStyle = col || COL.k; cx.textAlign = 'right'; cx.fillText(t, xr, yy); };
-  const room = h => { if (y + h > PH - P - 34) newPage(); };
+  const room = h => { if (y + h > PH - P - 30) newPage(); };
 
   newPage();
-  T(m.title, W - P, y, 38, 1, '#233b6e');
-  y += 62;
-  (m.sub || []).forEach(s => lines(s, W - 2 * P, F(21)).forEach(l => { T(l, W - P, y, 21, 0, COL.m); y += 30; }));
-  y += 10;
-  cx.fillStyle = '#233b6e';
-  cx.fillRect(P, y, W - 2 * P, 3);
-  y += 22;
+  T(m.title, W - P, y, 28, 1, '#1e3a5f');
+  y += 42;
+  (m.sub || []).forEach(s => lines(s, TW, F(16)).forEach(l => { T(l, W - P, y, 16, 0, COL.m); y += 23; }));
+  y += 8;
+  cx.fillStyle = '#1e3a5f';
+  cx.fillRect(P, y, TW, 2.5);
+  y += 14;
 
   for (const b of m.blocks) {
     if (b.t === 'h') {
-      room(84);
-      y += 10;
-      T(b.x, W - P, y, 28, 1, '#233b6e');
-      y += 46;
-    } else if (b.t === 'p') {
-      lines(b.x, W - 2 * P, F(22)).forEach(l => { room(36); T(l, W - P, y, 22, 0, COL[cn_(b)] || COL.k); y += 32; });
+      room(64);
       y += 8;
+      cx.fillStyle = '#b45309';
+      cx.fillRect(W - P - 4, y + 3, 4, 21);
+      T(b.x, W - P - 12, y, 20, 1, '#1e3a5f');
+      y += 32;
+    } else if (b.t === 'p') {
+      lines(b.x, TW, F(16.5)).forEach(l => { room(28); T(l, W - P, y, 16.5, 0, COL[cn_(b)] || COL.k); y += 24; });
+      y += 6;
     } else if (b.t === 'kv') {
-      const lw = 300, vw = W - 2 * P - lw - 24;
-      b.rows.forEach((r, ri) => {
-        const ll = lines(r[0], lw - 18, F(21)), lv2 = lines(cx_(r[1]), vw, F(22, 1));
-        const h = Math.max(1, lv2.length, ll.length) * 32 + 12;
-        room(h);
-        if (ri % 2) { cx.fillStyle = '#f4f7fb'; cx.fillRect(P, y, W - 2 * P, h); }
-        ll.forEach((l, i) => T(l, W - P - 8, y + 6 + i * 32, 21, 0, COL.m));
-        lv2.forEach((l, i) => T(l, W - P - lw - 12, y + 6 + i * 32, 22, 1, COL[cn_(r[1])] || COL.k));
-        y += h;
+      const lw = 230, vw = TW - lw - 24;
+      const kvRows = b.rows.map(r => {
+        const ll = lines(r[0], lw - 16, F(15.5, 0));
+        const lv2 = lines(cx_(r[1]), vw, F(16, 1));
+        const h = Math.max(1, lv2.length, ll.length) * 22 + 10;
+        return { r, ll, lv2, h };
       });
-      y += 14;
+      const drawKvFrameTop = () => {
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, TW, 1);
+      };
+      drawKvFrameTop();
+      kvRows.forEach((it, ri) => {
+        if (y + it.h > PH - P - 30) {
+          newPage();
+          drawKvFrameTop();
+        }
+        cx.fillStyle = ri % 2 ? '#f3f6fb' : '#ffffff';
+        cx.fillRect(P, y + 1, TW, it.h - 1);
+        it.ll.forEach((l, i) => T(l, W - P - 9, y + 5 + i * 22, 15.5, 0, COL.m));
+        it.lv2.forEach((l, i) => T(l, W - P - lw - 12, y + 5 + i * 22, 16, 1, COL[cn_(it.r[1])] || COL.k));
+        cx.fillStyle = '#e2e8f0';
+        cx.fillRect(W - P - lw, y, 1, it.h);
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, 1, it.h);
+        cx.fillRect(W - P - 1, y, 1, it.h);
+        cx.fillRect(P, y + it.h - 1, TW, 1);
+        y += it.h;
+      });
+      y += 10;
     } else {
-      const tw = b.cols.reduce((a, c) => a + (c.w || 1), 0), cw = b.cols.map(c => (c.w || 1) / tw * (W - 2 * P));
-      const hlList = b.cols.map((c, i) => lines(c.h, cw[i] - 16, F(19, 1)));
-      const hdrH = Math.max(46, Math.max(...hlList.map(hl => hl.length)) * 26 + 18);
+      const tw = b.cols.reduce((a, c) => a + (c.w || 1), 0), cw = b.cols.map(c => (c.w || 1) / tw * TW);
+      const hlList = b.cols.map((c, i) => lines(c.h, cw[i] - 14, F(15.5, 1)));
+      const hdrH = Math.max(34, Math.max(...hlList.map(hl => hl.length)) * 21 + 12);
+      const drawVerts = (rowTop, rowH, colStr) => {
+        cx.fillStyle = colStr;
+        cx.fillRect(P, rowTop, 1, rowH);
+        let vx = W - P;
+        for (let i = 0; i < cw.length; i++) {
+          cx.fillRect(Math.round(vx), rowTop, 1, rowH);
+          vx -= cw[i];
+        }
+        cx.fillRect(P, rowTop, 1, rowH);
+      };
       const hdr = () => {
-        room(hdrH + 54);
-        cx.fillStyle = '#e6ecf4';
-        cx.fillRect(P, y, W - 2 * P, hdrH);
+        room(hdrH + 38);
+        cx.fillStyle = '#dbe4f0';
+        cx.fillRect(P, y, TW, hdrH);
+        cx.fillStyle = '#94a3b8';
+        cx.fillRect(P, y, TW, 1);
         let xr = W - P;
         b.cols.forEach((c, i) => {
-          hlList[i].forEach((ln, li) => T(ln, xr - 8, y + 9 + li * 26, 19, 1, '#1f2d4a'));
+          hlList[i].forEach((ln, li) => T(ln, xr - 7, y + 6 + li * 21, 15.5, 1, '#1e293b'));
           xr -= cw[i];
         });
+        drawVerts(y, hdrH, '#b8c7dc');
+        cx.fillStyle = '#8fa3bf';
+        cx.fillRect(P, y + hdrH - 1.5, TW, 1.5);
         y += hdrH;
       };
       hdr();
       b.rows.forEach((r, ri) => {
-        const cl = r.map((c, i) => lines(cx_(c), cw[i] - 18, F(20, typeof c === 'object' && c && c.b)));
-        const h = Math.max(...cl.map(l => l.length)) * 28 + 16;
-        if (y + h > PH - P - 34) { newPage(); hdr(); }
-        if (ri % 2) { cx.fillStyle = '#f6f8fb'; cx.fillRect(P, y, W - 2 * P, h); }
+        const cl = r.map((c, i) => lines(cx_(c), cw[i] - 14, F(15, typeof c === 'object' && c && c.b)));
+        const h = Math.max(1, ...cl.map(l => l.length)) * 21 + 10;
+        if (y + h > PH - P - 30) { newPage(); hdr(); }
+        cx.fillStyle = ri % 2 ? '#f7f9fc' : '#ffffff';
+        cx.fillRect(P, y, TW, h);
         let xr = W - P;
         r.forEach((c, i) => {
           const col = COL[cn_(c)] || COL.k, bold = typeof c === 'object' && c && c.b;
-          cl[i].forEach((l, li) => T(l, xr - 9, y + 8 + li * 28, 20, bold, col));
+          cl[i].forEach((l, li) => T(l, xr - 7, y + 5 + li * 21, 15, bold, col));
           xr -= cw[i];
         });
-        cx.fillStyle = '#d5dde8';
-        cx.fillRect(P, y + h - 1, W - 2 * P, 1);
+        drawVerts(y, h, '#e2e8f0');
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, 1, h);
+        cx.fillRect(W - P - 1, y, 1, h);
+        cx.fillRect(P, y + h - 1, TW, 1);
         y += h;
       });
-      y += 18;
+      y += 12;
     }
   }
 
@@ -5256,7 +5397,7 @@ async function drawDoc(m, PH, SC, crop) {
   return pages.map((c, i) => {
     let o = c, hh = PH;
     if (crop && i === pages.length - 1) {
-      hh = Math.min(PH, Math.ceil(ends[i] + P + 26));
+      hh = Math.min(PH, Math.ceil(ends[i] + P + 22));
       o = document.createElement('canvas');
       o.width = c.width;
       o.height = Math.round(hh * SC);
@@ -5268,8 +5409,8 @@ async function drawDoc(m, PH, SC, crop) {
     k.textAlign = 'center';
     k.textBaseline = 'top';
     k.fillStyle = COL.m;
-    k.font = F(17);
-    k.fillText('دفتر حساب (' + curShop().name + ') · صفحه ' + pd(i + 1) + ' از ' + pd(pages.length), W / 2, hh - 34);
+    k.font = F(15);
+    k.fillText('دفتر حساب (' + curShop().name + ') · صفحه ' + pd(i + 1) + ' از ' + pd(pages.length), W / 2, hh - 30);
     return o;
   });
 }
@@ -7045,7 +7186,8 @@ async function requestExitApp() {
   try {
     ok = !!(await dlg('آیا می‌خواهید از برنامه خارج شوید؟\nتمام اطلاعات و تغییرات شما ذخیره شده است.', {
       okLbl: 'خروج از برنامه',
-      noLbl: 'ماندن در برنامه'
+      noLbl: 'ماندن در برنامه',
+      focusNo: true
     }));
   } finally {
     EXIT_CONFIRM_OPEN = false;
@@ -7064,7 +7206,10 @@ async function requestExitApp() {
   STANDALONE_EXITING = true;
   try { window.close(); } catch (e) {}
   try {
-    if (window.history.length > 2) window.history.go(-2);
+    const st = window.history.state;
+    const d = (st && typeof st.glDepth === 'number') ? st.glDepth : (st && st.glRole === 'guard' ? 1 : 0);
+    const steps = Math.max(1, d + 1);
+    if (window.history.length > steps) window.history.go(-steps);
     else window.history.back();
   } catch (e) {}
   setTimeout(() => {
