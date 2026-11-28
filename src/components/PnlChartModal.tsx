@@ -28,6 +28,8 @@ export interface ChartSyncPayload {
   shopName: string;
   cur: 'irt' | 'irr';
   theme: 'dark' | 'light';
+  themeVariant?: string;
+  corner?: 'circle' | 'round' | 'rect';
   txCount: number;
   totalRealizedIrr: number;
   daily: PnlBucket[];
@@ -178,6 +180,12 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
   const [showCumulative, setShowCumulative] = useState<boolean>(true);
 
   const isDark = data?.theme === 'dark';
+  const isRetro = data?.themeVariant === 'retro';
+  const isGlass = data?.themeVariant === 'glass';
+  const corner = data?.corner || 'round';
+  const rModal = corner === 'rect' ? 'rounded-none' : corner === 'circle' ? 'rounded-t-[28px] sm:rounded-[28px]' : 'rounded-t-2xl sm:rounded-xl';
+  const rCard = corner === 'rect' ? 'rounded-none' : corner === 'circle' ? 'rounded-[24px]' : 'rounded-xl';
+  const rCtrl = corner === 'rect' ? 'rounded-none' : corner === 'circle' ? 'rounded-full' : 'rounded-lg';
   const div = data?.cur === 'irt' ? 10 : 1;
   const unitLabel = data?.cur === 'irt' ? 'تومان' : 'ریال';
 
@@ -209,12 +217,36 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
 
   if (!open || !data) return null;
 
-  const profitColor = isDark ? '#22c55e' : '#16a34a';
-  const lossColor = isDark ? '#ef4444' : '#dc2626';
-  const cumColor = isDark ? '#f59e0b' : '#d97706';
-  const gridStroke = isDark ? '#253247' : '#e2e8f0';
-  const axisTickColor = isDark ? '#94a3b8' : '#64748b';
-  const zeroLineColor = isDark ? '#475569' : '#94a3b8';
+  const profitColor = isDark ? '#22c55e' : isRetro ? '#166534' : '#16a34a';
+  const lossColor = isDark ? '#ef4444' : isRetro ? '#a62121' : '#dc2626';
+  const cumColor = isDark ? '#f59e0b' : isRetro ? '#8f3d14' : '#d97706';
+  const gridStroke = isGlass ? 'rgba(255,255,255,0.12)' : isDark ? '#253247' : isRetro ? '#d3be94' : '#e2e8f0';
+  const axisTickColor = isGlass ? '#b6c8e4' : isDark ? '#94a3b8' : isRetro ? '#655138' : '#64748b';
+  const zeroLineColor = isDark ? '#475569' : isRetro ? '#9b7e54' : '#94a3b8';
+
+  const shellCls = isGlass
+    ? 'border-white/25 bg-[#101c34]/80 text-[#f3f8ff] backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_20px_50px_rgba(2,8,22,0.55)]'
+    : isDark
+      ? 'border-[#253247] bg-[#172030] text-[#e6edf7]'
+      : isRetro
+        ? 'border-2 border-[#b39568] bg-[#faf2df] text-[#261b10] shadow-[0_4px_0_#7d6542]'
+        : 'border-[#dde3ec] bg-[#f8fafc] text-[#152033]';
+
+  const hdrCls = isGlass
+    ? 'border-white/15 bg-white/5'
+    : isDark
+      ? 'border-[#253247] bg-[#131b29]'
+      : isRetro
+        ? 'border-b-2 border-[#8a6434] bg-[#2a1e13] text-[#f8ecd2]'
+        : 'border-[#e2e8f0] bg-white';
+
+  const boxCls = isGlass
+    ? 'border-white/20 bg-white/[0.06] backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+    : isDark
+      ? 'border-[#253247] bg-[#131b29]'
+      : isRetro
+        ? 'border-2 border-[#b39568] bg-[#fffaf0] shadow-[0_2px_0_#9d835b]'
+        : 'border-[#dde3ec] bg-white';
 
   return (
     <div
@@ -222,23 +254,17 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
       role="dialog"
       aria-modal="true"
       aria-labelledby="pnl-chart-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-[4px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-xl border shadow-2xl ${
-          isDark
-            ? 'border-[#253247] bg-[#172030] text-[#e6edf7]'
-            : 'border-[#dde3ec] bg-[#f8fafc] text-[#152033]'
-        }`}
+        className={`flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden border shadow-2xl ${rModal} ${shellCls}`}
       >
         {/* Header */}
         <div
-          className={`flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5 ${
-            isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#e2e8f0] bg-white'
-          }`}
+          className={`flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5 ${hdrCls}`}
         >
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div
@@ -275,7 +301,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             type="button"
             onClick={onClose}
             aria-label="بستن نمودار"
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${rCtrl} border transition-colors cursor-pointer ${
               isDark
                 ? 'border-[#253247] bg-[#1c2738] text-[#cbd5e1] hover:bg-[#253247]'
                 : 'border-[#dde3ec] bg-white text-[#475569] hover:bg-[#f1f5f9]'
@@ -290,14 +316,14 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           {/* Controls Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div
-              className={`inline-flex rounded-lg border p-1 ${
+              className={`inline-flex ${rCtrl} border p-1 ${
                 isDark ? 'border-[#253247] bg-[#0f1520]' : 'border-[#dde3ec] bg-white'
               }`}
             >
               <button
                 type="button"
                 onClick={() => setGranularity('day')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer ${
                   granularity === 'day'
                     ? isDark
                       ? 'bg-[#2563eb] text-white'
@@ -313,7 +339,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
               <button
                 type="button"
                 onClick={() => setGranularity('month')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer ${
                   granularity === 'month'
                     ? isDark
                       ? 'bg-[#2563eb] text-white'
@@ -331,7 +357,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             <button
               type="button"
               onClick={() => setShowCumulative((v) => !v)}
-              className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg border px-3.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              className={`inline-flex min-h-[42px] items-center gap-2 ${rCtrl} border px-3.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
                 showCumulative
                   ? isDark
                     ? 'border-[#b45309] bg-[#451a03]/40 text-[#fbbf24]'
@@ -349,9 +375,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           {/* KPI Summary Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             <div
-              className={`rounded-xl border p-3 ${
-                isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#dde3ec] bg-white'
-              }`}
+              className={`${rCard} border p-3 ${boxCls}`}
             >
               <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 سود / زیان محقق کل
@@ -372,9 +396,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
 
             <div
-              className={`rounded-xl border p-3 ${
-                isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#dde3ec] bg-white'
-              }`}
+              className={`${rCard} border p-3 ${boxCls}`}
             >
               <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 معاملات موثر در سود
@@ -388,9 +410,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
 
             <div
-              className={`rounded-xl border p-3 ${
-                isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#dde3ec] bg-white'
-              }`}
+              className={`${rCard} border p-3 ${boxCls}`}
             >
               <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 بهترین {granularity === 'month' ? 'ماه' : 'روز'}
@@ -420,9 +440,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
 
             <div
-              className={`rounded-xl border p-3 ${
-                isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#dde3ec] bg-white'
-              }`}
+              className={`${rCard} border p-3 ${boxCls}`}
             >
               <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 ضعیف‌ترین {granularity === 'month' ? 'ماه' : 'روز'}
@@ -454,9 +472,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
 
           {/* Chart Panel or Empty State */}
           <div
-            className={`rounded-xl border p-3 sm:p-4 ${
-              isDark ? 'border-[#253247] bg-[#131b29]' : 'border-[#dde3ec] bg-white'
-            }`}
+            className={`${rCard} border p-3 sm:p-4 ${boxCls}`}
           >
             {series.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
