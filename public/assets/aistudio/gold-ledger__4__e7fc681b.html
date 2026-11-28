@@ -1532,22 +1532,15 @@ function emergencyPersist() {
   }
 }
 
-function ensureStandaloneBackGuard(goal, pushOnlyOne) {
+function ensureStandaloneTrap() {
   if (STANDALONE_EXITING) return;
   try {
     const st = window.history.state;
-    let cur = 0;
-    if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
-      window.history.replaceState({ glRole: 'root', glDepth: 0 }, '');
-      cur = 0;
-    } else {
-      cur = typeof st.glDepth === 'number' ? st.glDepth : (st.glRole === 'guard' ? 1 : 0);
-    }
-    const maxD = 10;
-    const g = pushOnlyOne ? Math.min(maxD, cur + 1) : Math.max(1, Math.min(maxD, goal || 1));
-    if (cur >= g) return;
-    for (let d = cur + 1; d <= g; d++) {
-      window.history.pushState({ glRole: 'guard', glDepth: d, g: Date.now() }, '');
+    if (!st || !st.glTrap) {
+      if (!st || !st.glBase) {
+        window.history.replaceState({ glBase: true }, '');
+      }
+      window.history.pushState({ glTrap: true }, '');
     }
   } catch (e) {}
 }
@@ -1565,51 +1558,25 @@ function boot() {
     LIFECYCLE_PERSIST_INIT = true;
     try {
       window.addEventListener('pagehide', emergencyPersist);
-      window.addEventListener('beforeunload', e => {
-        emergencyPersist();
-        const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!navigator.standalone;
-        if ((DIRTY || isStandalone) && !STANDALONE_EXITING && !HOST_APPLYING) {
-          e.preventDefault();
-          e.returnValue = '';
-        }
-      });
+      window.addEventListener('beforeunload', emergencyPersist);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') emergencyPersist();
       });
-      let lastGest = 0;
-      const onUserGest = e => {
-        const supportsUA = typeof navigator !== 'undefined' && 'userActivation' in navigator;
-        const active = supportsUA
-          ? !!(navigator.userActivation && navigator.userActivation.isActive)
-          : (!e || e.type === 'click' || e.type === 'touchend' || e.type === 'keydown' || e.type === 'pointerup');
-        if (!active) return;
-        const now = Date.now();
-        if (now - lastGest < 180) return;
-        lastGest = now;
-        if (window.parent && window.parent !== window) {
-          try {
-            if (typeof window.parent.__glOnUserGesture === 'function') {
-              window.parent.__glOnUserGesture(e);
-            } else {
-              window.parent.postMessage({ type: 'gl:user-gesture' }, window.location.origin);
-            }
-          } catch (x) {}
-        } else {
-          ensureStandaloneBackGuard(10, true);
-        }
-      };
-      ['click', 'touchend', 'pointerup', 'keydown'].forEach(evt => {
-        document.addEventListener(evt, onUserGest, { passive: true, capture: true });
-      });
       if (!(window.parent && window.parent !== window)) {
-        ensureStandaloneBackGuard(1);
+        ensureStandaloneTrap();
+        const onTrapGesture = () => {
+          if (STANDALONE_EXITING) return;
+          if (navigator.userActivation && !navigator.userActivation.isActive) return;
+          ensureStandaloneTrap();
+        };
+        ['click', 'touchend', 'keydown'].forEach(evt => {
+          document.addEventListener(evt, onTrapGesture, { passive: true, capture: true });
+        });
         window.addEventListener('popstate', () => {
           if (STANDALONE_EXITING) return;
           try {
-            const st = window.history.state;
-            const d = (st && typeof st.glDepth === 'number') ? st.glDepth : (st && st.glRole === 'guard' ? 1 : 0);
-            if (!st || st.glRole === 'root' || d <= 0) {
-              window.history.pushState({ glRole: 'guard', glDepth: 1 }, '');
+            if (!window.history.state || !window.history.state.glTrap) {
+              window.history.pushState({ glTrap: true }, '');
             }
           } catch (x) {}
           handleAppBack();
@@ -7232,22 +7199,18 @@ async function requestExitApp() {
   EXIT_CONFIRM_OPEN = true;
   let ok = false;
   try {
-    ok = !!(await dlg('آیا می‌خواهید از برنامه خارج شوید؟\nتمام اطلاعات و تغییرات شما ذخیره شده است.', {
-      okLbl: 'خروج از برنامه',
-      noLbl: 'ماندن در برنامه',
+    ok = !!(await dlg('آیا می‌خواهید از برنامه خارج شوید؟', {
+      okLbl: 'خروج',
+      noLbl: 'انصراف',
       focusNo: true
     }));
   } finally {
     EXIT_CONFIRM_OPEN = false;
   }
   if (!ok) {
-    try {
-      if (window.parent && window.parent !== window && typeof window.parent.__glOnUserGesture === 'function') {
-        window.parent.__glOnUserGesture();
-      } else {
-        ensureStandaloneBackGuard(10, true);
-      }
-    } catch (e) {}
+    if (!(window.parent && window.parent !== window)) {
+      ensureStandaloneTrap();
+    }
     return;
   }
   try {
@@ -7264,16 +7227,13 @@ async function requestExitApp() {
   try { window.close(); } catch (e) {}
   try {
     const st = window.history.state;
-    const d = (st && typeof st.glDepth === 'number') ? st.glDepth : (st && st.glRole === 'guard' ? 1 : 0);
-    const steps = Math.max(1, d + 1);
-    if (window.history.length > steps) window.history.go(-steps);
-    else window.history.back();
+    window.history.go(st && st.glTrap ? -2 : -1);
   } catch (e) {}
   setTimeout(() => {
     if (!document.hidden) {
-      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--tx);text-align:center"><div class="card" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0 0 8px">از برنامه خارج شدید</h2><p class="hint" style="margin:0 0 16px">اطلاعات دفتر حساب شما با اطمینان ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.</p><button type="button" class="pri wide" onclick="location.reload()">ورود مجدد به دفتر حساب</button></div></div>';
+      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--tx);text-align:center"><div class="card" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0 0 8px">از برنامه خارج شدید</h2><p class="hint" style="margin:0 0 16px">اطلاعات دفتر حساب شما ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.</p><button type="button" class="pri wide" onclick="location.reload()">ورود مجدد به دفتر حساب</button></div></div>';
     }
-  }, 320);
+  }, 300);
 }
 
 function handleAppBack() {
