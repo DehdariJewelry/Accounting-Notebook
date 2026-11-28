@@ -561,6 +561,11 @@ small, .wd { color: var(--mut); }
 .mo { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
 .md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
 .md p { margin: 0 0 10px; }
+.mo.exit-dlg .md { max-width: 420px; padding: 20px; }
+.mo.exit-dlg .exit-title { font-size: 18px; font-weight: 800; margin: 0 0 8px; }
+.mo.exit-dlg .exit-desc { font-size: 14.5px; color: var(--mut); margin: 0 0 18px; line-height: 1.7; }
+.mo.exit-dlg .row { gap: 10px; }
+.mo.exit-dlg .row button { min-height: 54px; padding: 14px 18px; font-size: 17px; font-weight: 800; border-radius: 12px; }
 .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
 .cg b { text-align: center; color: var(--mut); font-size: 14px; }
 .cg i { display: block; }
@@ -1532,15 +1537,24 @@ function emergencyPersist() {
   }
 }
 
+let STANDALONE_TOP_IDX = 1;
+let STANDALONE_OBS_IDX = 1;
+let STANDALONE_GEST_AT = 0;
+let STANDALONE_BOUNCE_T = null;
+let STANDALONE_FB_T = null;
+
 function ensureStandaloneTrap() {
   if (STANDALONE_EXITING) return;
   try {
     const st = window.history.state;
-    if (!st || !st.glTrap) {
-      if (!st || !st.glBase) {
-        window.history.replaceState({ glBase: true }, '');
-      }
-      window.history.pushState({ glTrap: true }, '');
+    if (!st || typeof st.glIdx !== 'number' || st.glIdx < 1) {
+      window.history.replaceState({ glIdx: 0 }, '');
+      window.history.pushState({ glIdx: 1 }, '');
+      STANDALONE_TOP_IDX = 1;
+      STANDALONE_OBS_IDX = 1;
+    } else {
+      STANDALONE_TOP_IDX = st.glIdx;
+      STANDALONE_OBS_IDX = st.glIdx;
     }
   } catch (e) {}
 }
@@ -1564,21 +1578,61 @@ function boot() {
       });
       if (!(window.parent && window.parent !== window)) {
         ensureStandaloneTrap();
-        const onTrapGesture = () => {
+        const onTrapGesture = e => {
           if (STANDALONE_EXITING) return;
           if (navigator.userActivation && !navigator.userActivation.isActive) return;
-          ensureStandaloneTrap();
+          const now = Date.now();
+          if (now - STANDALONE_GEST_AT < 160) return;
+          try {
+            const st = window.history.state;
+            const cur = (st && typeof st.glIdx === 'number') ? st.glIdx : 0;
+            if (cur < STANDALONE_TOP_IDX || STANDALONE_TOP_IDX >= 4) return;
+            STANDALONE_GEST_AT = now;
+            const nextIdx = STANDALONE_TOP_IDX + 1;
+            window.history.pushState({ glIdx: nextIdx, glAct: true }, '');
+            STANDALONE_TOP_IDX = nextIdx;
+            STANDALONE_OBS_IDX = nextIdx;
+          } catch (x) {}
         };
         ['click', 'touchend', 'keydown'].forEach(evt => {
           document.addEventListener(evt, onTrapGesture, { passive: true, capture: true });
         });
-        window.addEventListener('popstate', () => {
+        window.addEventListener('popstate', ev => {
           if (STANDALONE_EXITING) return;
-          try {
-            if (!window.history.state || !window.history.state.glTrap) {
-              window.history.pushState({ glTrap: true }, '');
-            }
-          } catch (x) {}
+          const st = (ev && ev.state) || window.history.state;
+          const nextIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : -1;
+          const prevIdx = STANDALONE_OBS_IDX;
+          if (nextIdx >= prevIdx && nextIdx > 0) {
+            STANDALONE_OBS_IDX = nextIdx;
+            return;
+          }
+          STANDALONE_OBS_IDX = nextIdx;
+          if (STANDALONE_BOUNCE_T) clearTimeout(STANDALONE_BOUNCE_T);
+          if (STANDALONE_FB_T) clearTimeout(STANDALONE_FB_T);
+          STANDALONE_BOUNCE_T = setTimeout(() => {
+            STANDALONE_BOUNCE_T = null;
+            if (STANDALONE_EXITING) return;
+            try {
+              const cst = window.history.state;
+              const cur = (cst && typeof cst.glIdx === 'number') ? cst.glIdx : -1;
+              const diff = STANDALONE_TOP_IDX - cur;
+              if (diff > 0) window.history.go(diff);
+            } catch (x) {}
+          }, 0);
+          STANDALONE_FB_T = setTimeout(() => {
+            STANDALONE_FB_T = null;
+            if (STANDALONE_EXITING) return;
+            try {
+              const cst = window.history.state;
+              const cur = (cst && typeof cst.glIdx === 'number') ? cst.glIdx : -1;
+              if (cur < STANDALONE_TOP_IDX) {
+                const nextTop = Math.max(1, cur + 1);
+                window.history.pushState({ glIdx: nextTop }, '');
+                STANDALONE_TOP_IDX = nextTop;
+                STANDALONE_OBS_IDX = nextTop;
+              }
+            } catch (x) {}
+          }, 160);
           handleAppBack();
         });
       }
@@ -2040,7 +2094,7 @@ function dlg(msg, o) {
   o = o || {};
   return new Promise(r => {
     const m = document.createElement('div');
-    m.className = 'mo';
+    m.className = 'mo' + (o.cls ? ' ' + o.cls : '');
     const body = o.html != null ? o.html : `<p>${esc(msg).replace(/\n/g, '<br>')}</p>`;
     m.innerHTML = `<div class="md">${body}${o.inp != null ? `<input id="mi2" value="${esc(o.inp)}">` : ''}<div class="row">${o.okLbl !== '' ? `<button class="pri" id="ok">${o.okLbl || (o.al ? 'باشه' : 'تأیید')}</button>` : ''}${o.al ? '' : `<button class="bad" id="no">${o.noLbl || 'انصراف'}</button>`}</div></div>`;
     document.body.appendChild(m);
@@ -7199,9 +7253,11 @@ async function requestExitApp() {
   EXIT_CONFIRM_OPEN = true;
   let ok = false;
   try {
-    ok = !!(await dlg('آیا می‌خواهید از برنامه خارج شوید؟', {
-      okLbl: 'خروج',
-      noLbl: 'انصراف',
+    ok = !!(await dlg('', {
+      cls: 'exit-dlg',
+      html: '<p class="exit-title">خروج از برنامه</p><p class="exit-desc">آیا می‌خواهید از برنامه خارج شوید؟</p>',
+      okLbl: 'خروج از برنامه',
+      noLbl: 'ماندن در برنامه',
       focusNo: true
     }));
   } finally {
@@ -7224,10 +7280,13 @@ async function requestExitApp() {
     } catch (e) {}
   }
   STANDALONE_EXITING = true;
+  if (STANDALONE_BOUNCE_T) { clearTimeout(STANDALONE_BOUNCE_T); STANDALONE_BOUNCE_T = null; }
+  if (STANDALONE_FB_T) { clearTimeout(STANDALONE_FB_T); STANDALONE_FB_T = null; }
   try { window.close(); } catch (e) {}
   try {
     const st = window.history.state;
-    window.history.go(st && st.glTrap ? -2 : -1);
+    const curIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : STANDALONE_TOP_IDX;
+    window.history.go(-(Math.max(0, curIdx) + 1));
   } catch (e) {}
   setTimeout(() => {
     if (!document.hidden) {

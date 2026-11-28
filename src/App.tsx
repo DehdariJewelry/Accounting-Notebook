@@ -21,6 +21,7 @@ interface LedgerMessage {
 }
 
 const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(__APP_VERSION__)}`;
+const MAX_ACT_IDX = 4;
 
 function LedgerFrameFallback() {
   return (
@@ -43,6 +44,12 @@ export default function App() {
   const chartOpenRef = useRef(false);
   const whatsNewOpenRef = useRef(false);
   const showBannerRef = useRef(false);
+
+  const topIdxRef = useRef(1);
+  const lastObservedIdxRef = useRef(1);
+  const lastGestureAtRef = useRef(0);
+  const bounceTimerRef = useRef<number | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
 
   const {
     currentVersion,
@@ -75,41 +82,71 @@ export default function App() {
     updatingRef.current = true;
   }
 
-  const ensureTrapState = useCallback(() => {
+  const initTrapStack = useCallback(() => {
     if (exitingRef.current || typeof window === 'undefined') return;
     try {
-      const st = window.history.state as { glTrap?: boolean; glBase?: boolean } | null;
-      if (!st?.glTrap) {
-        if (!st?.glBase) {
-          window.history.replaceState({ glBase: true }, '');
-        }
-        window.history.pushState({ glTrap: true }, '');
+      const st = window.history.state as { glIdx?: number } | null;
+      if (!st || typeof st.glIdx !== 'number' || st.glIdx < 1) {
+        window.history.replaceState({ glIdx: 0 }, '');
+        window.history.pushState({ glIdx: 1 }, '');
+        topIdxRef.current = 1;
+        lastObservedIdxRef.current = 1;
+      } else {
+        topIdxRef.current = st.glIdx;
+        lastObservedIdxRef.current = st.glIdx;
       }
     } catch {
       // Ignore history API restrictions
     }
   }, []);
 
-  const ensureTrapOnGesture = useCallback(() => {
+  const ensureActivatedSlot = useCallback((ev?: Event) => {
     if (exitingRef.current || typeof window === 'undefined') return;
     const winUA = navigator.userActivation;
     const frameUA = iframeRef.current?.contentWindow?.navigator?.userActivation;
-    if ((winUA || frameUA) && !winUA?.isActive && !frameUA?.isActive) {
-      return;
+    const supportsUA = Boolean(winUA || frameUA);
+    const hasActivation = supportsUA
+      ? Boolean(winUA?.isActive || frameUA?.isActive)
+      : Boolean(!ev || ev.type === 'click' || ev.type === 'touchend' || ev.type === 'keydown');
+    if (!hasActivation) return;
+
+    const now = Date.now();
+    if (now - lastGestureAtRef.current < 160) return;
+
+    try {
+      const st = window.history.state as { glIdx?: number } | null;
+      const curIdx = typeof st?.glIdx === 'number' ? st.glIdx : 0;
+      if (curIdx < topIdxRef.current) return;
+      if (topIdxRef.current >= MAX_ACT_IDX) return;
+      lastGestureAtRef.current = now;
+      const nextIdx = topIdxRef.current + 1;
+      window.history.pushState({ glIdx: nextIdx, glAct: true }, '');
+      topIdxRef.current = nextIdx;
+      lastObservedIdxRef.current = nextIdx;
+    } catch {
+      // Ignore history API restrictions
     }
-    ensureTrapState();
-  }, [ensureTrapState]);
+  }, []);
 
   const performExit = useCallback(() => {
     exitingRef.current = true;
+    if (bounceTimerRef.current !== null) {
+      window.clearTimeout(bounceTimerRef.current);
+      bounceTimerRef.current = null;
+    }
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
     try {
       window.close();
     } catch {
       // Ignore blocked window.close
     }
     try {
-      const st = window.history.state as { glTrap?: boolean } | null;
-      window.history.go(st?.glTrap ? -2 : -1);
+      const st = window.history.state as { glIdx?: number } | null;
+      const curIdx = typeof st?.glIdx === 'number' ? st.glIdx : topIdxRef.current;
+      window.history.go(-(Math.max(0, curIdx) + 1));
     } catch {
       // Ignore history navigation errors
     }
@@ -124,9 +161,9 @@ export default function App() {
     exitingRef.current = false;
     setAppExited(false);
     window.setTimeout(() => {
-      ensureTrapState();
+      initTrapStack();
     }, 50);
-  }, [ensureTrapState]);
+  }, [initTrapStack]);
 
   const handleApplyUpdate = useCallback(() => {
     updatingRef.current = true;
@@ -182,7 +219,7 @@ export default function App() {
       iframeDocCleanupRef.current?.();
       const doc = iframeRef.current?.contentDocument;
       if (doc) {
-        const onFrameGesture = () => ensureTrapOnGesture();
+        const onFrameGesture = (ev: Event) => ensureActivatedSlot(ev);
         const events: Array<keyof DocumentEventMap> = ['click', 'touchend', 'keydown'];
         events.forEach((evt) => {
           doc.addEventListener(evt, onFrameGesture, { passive: true, capture: true });
@@ -200,7 +237,7 @@ export default function App() {
     } catch {
       // Ignore cross-origin access errors
     }
-  }, [ensureTrapOnGesture, requestSync, sendHostInfo]);
+  }, [ensureActivatedSlot, requestSync, sendHostInfo]);
 
   useEffect(() => {
     return () => {
@@ -229,29 +266,76 @@ export default function App() {
       const url = new URL(window.location.href);
       if (url.searchParams.has('_upd')) {
         url.searchParams.delete('_upd');
-        window.history.replaceState({ glBase: true }, '', url.toString());
+        window.history.replaceState({ glIdx: 0 }, '', url.toString());
       }
     } catch {
       // Ignore URL cleanup errors
     }
 
-    ensureTrapState();
+    initTrapStack();
 
-    const onHostGesture = () => ensureTrapOnGesture();
+    const onHostGesture = (ev: Event) => ensureActivatedSlot(ev);
     const gestureEvents: Array<keyof WindowEventMap> = ['click', 'touchend', 'keydown'];
     gestureEvents.forEach((evt) => {
       window.addEventListener(evt, onHostGesture, { passive: true, capture: true });
     });
 
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       if (exitingRef.current) return;
-      try {
-        if (!window.history.state?.glTrap) {
-          window.history.pushState({ glTrap: true }, '');
-        }
-      } catch {
-        // Ignore history push errors
+
+      const st = (event.state ?? window.history.state) as { glIdx?: number } | null;
+      const nextIdx = typeof st?.glIdx === 'number' ? st.glIdx : -1;
+      const prevIdx = lastObservedIdxRef.current;
+
+      // Ignore forward-bounce popstate completions returning to topIdx
+      if (nextIdx >= prevIdx && nextIdx > 0) {
+        lastObservedIdxRef.current = nextIdx;
+        return;
       }
+
+      lastObservedIdxRef.current = nextIdx;
+
+      if (bounceTimerRef.current !== null) {
+        window.clearTimeout(bounceTimerRef.current);
+      }
+      if (fallbackTimerRef.current !== null) {
+        window.clearTimeout(fallbackTimerRef.current);
+      }
+
+      // Return forward to existing activated history entry without pushing unactivated entries
+      bounceTimerRef.current = window.setTimeout(() => {
+        bounceTimerRef.current = null;
+        if (exitingRef.current) return;
+        try {
+          const curSt = window.history.state as { glIdx?: number } | null;
+          const cur = typeof curSt?.glIdx === 'number' ? curSt.glIdx : -1;
+          const diff = topIdxRef.current - cur;
+          if (diff > 0) {
+            window.history.go(diff);
+          }
+        } catch {
+          // Ignore forward bounce errors
+        }
+      }, 0);
+
+      // Defensive fallback only if browser discarded forward history
+      fallbackTimerRef.current = window.setTimeout(() => {
+        fallbackTimerRef.current = null;
+        if (exitingRef.current) return;
+        try {
+          const curSt = window.history.state as { glIdx?: number } | null;
+          const cur = typeof curSt?.glIdx === 'number' ? curSt.glIdx : -1;
+          if (cur < topIdxRef.current) {
+            const nextTop = Math.max(1, cur + 1);
+            window.history.pushState({ glIdx: nextTop }, '');
+            topIdxRef.current = nextTop;
+            lastObservedIdxRef.current = nextTop;
+          }
+        } catch {
+          // Ignore history push errors
+        }
+      }, 160);
+
       if (chartOpenRef.current) {
         setChartOpen(false);
         return;
@@ -266,14 +350,17 @@ export default function App() {
       }
       postToLedger({ type: 'gl:handle-back' });
     };
+
     window.addEventListener('popstate', onPopState);
     return () => {
+      if (bounceTimerRef.current !== null) window.clearTimeout(bounceTimerRef.current);
+      if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
       gestureEvents.forEach((evt) => {
         window.removeEventListener(evt, onHostGesture, { capture: true });
       });
       window.removeEventListener('popstate', onPopState);
     };
-  }, [ensureTrapOnGesture, ensureTrapState, postToLedger]);
+  }, [ensureActivatedSlot, initTrapStack, postToLedger]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {
