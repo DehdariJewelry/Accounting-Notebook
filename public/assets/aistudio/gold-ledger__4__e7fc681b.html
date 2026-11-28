@@ -561,11 +561,13 @@ small, .wd { color: var(--mut); }
 .mo { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
 .md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
 .md p { margin: 0 0 10px; }
-.mo.exit-dlg .md { max-width: 420px; padding: 20px; }
-.mo.exit-dlg .exit-title { font-size: 18px; font-weight: 800; margin: 0 0 8px; }
-.mo.exit-dlg .exit-desc { font-size: 14.5px; color: var(--mut); margin: 0 0 18px; line-height: 1.7; }
-.mo.exit-dlg .row { gap: 10px; }
-.mo.exit-dlg .row button { min-height: 54px; padding: 14px 18px; font-size: 17px; font-weight: 800; border-radius: 12px; }
+.mo.exit-dlg .md { max-width: 420px; padding: 22px 20px; text-align: center; }
+.mo.exit-dlg .exit-title { font-size: 18px; font-weight: 800; margin: 0 0 8px; text-align: center; }
+.mo.exit-dlg .exit-desc { font-size: 14.5px; color: var(--mut); margin: 0 0 18px; line-height: 1.7; text-align: center; }
+.mo.exit-dlg .row { gap: 12px; justify-content: center; align-items: center; }
+.mo.exit-dlg .row button { flex: 1 1 0%; min-width: 135px; max-width: 185px; min-height: 54px; padding: 14px 16px; font-size: 16.5px; font-weight: 800; border-radius: 12px; }
+.mo.exit-dlg .row button#ok { background: #dc2626; border-color: #dc2626; color: #ffffff; }
+.mo.exit-dlg .row button#no { background: var(--ac); border-color: var(--ac); color: var(--acf); }
 .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
 .cg b { text-align: center; color: var(--mut); font-size: 14px; }
 .cg i { display: block; }
@@ -2096,7 +2098,10 @@ function dlg(msg, o) {
     const m = document.createElement('div');
     m.className = 'mo' + (o.cls ? ' ' + o.cls : '');
     const body = o.html != null ? o.html : `<p>${esc(msg).replace(/\n/g, '<br>')}</p>`;
-    m.innerHTML = `<div class="md">${body}${o.inp != null ? `<input id="mi2" value="${esc(o.inp)}">` : ''}<div class="row">${o.okLbl !== '' ? `<button class="pri" id="ok">${o.okLbl || (o.al ? 'باشه' : 'تأیید')}</button>` : ''}${o.al ? '' : `<button class="bad" id="no">${o.noLbl || 'انصراف'}</button>`}</div></div>`;
+    const okBtn = o.okLbl !== '' ? `<button class="${o.okCls || 'pri'}" id="ok">${o.okLbl || (o.al ? 'باشه' : 'تأیید')}</button>` : '';
+    const noBtn = o.al ? '' : `<button class="${o.noCls || 'bad'}" id="no">${o.noLbl || 'انصراف'}</button>`;
+    const btnsHtml = o.swapBtns ? (noBtn + okBtn) : (okBtn + noBtn);
+    m.innerHTML = `<div class="md">${body}${o.inp != null ? `<input id="mi2" value="${esc(o.inp)}">` : ''}<div class="row">${btnsHtml}</div></div>`;
     document.body.appendChild(m);
     const i = m.querySelector('#mi2'), ok = m.querySelector('#ok'), no = m.querySelector('#no');
     const d = v => { m.remove(); r(v); };
@@ -7255,6 +7260,9 @@ async function requestExitApp() {
   try {
     ok = !!(await dlg('', {
       cls: 'exit-dlg',
+      swapBtns: true,
+      okCls: 'badf',
+      noCls: 'pri',
       html: '<p class="exit-title">خروج از برنامه</p><p class="exit-desc">آیا می‌خواهید از برنامه خارج شوید؟</p>',
       okLbl: 'خروج از برنامه',
       noLbl: 'ماندن در برنامه',
