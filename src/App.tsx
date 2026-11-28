@@ -193,7 +193,7 @@ export default function App() {
       }
       topIdxRef.current = 0;
       lastObservedIdxRef.current = 0;
-    }, 220);
+    }, 120);
   }, [tryNativeHostClose]);
 
   const resumeFromExit = useCallback(() => {
