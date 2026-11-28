@@ -2106,7 +2106,7 @@ function dlg(msg, o) {
     const i = m.querySelector('#mi2'), ok = m.querySelector('#ok'), no = m.querySelector('#no');
     const d = v => { m.remove(); r(v); };
     m._onBack = () => d(null);
-    if (ok) ok.onclick = () => d(i ? i.value : true);
+    if (ok) ok.onclick = () => { if (typeof o.onOkSync === 'function') { try { o.onOkSync(); } catch (e) {} } d(i ? i.value : true); };
     if (no) no.onclick = () => d(null);
     if (i) {
       i.focus();
@@ -7253,9 +7253,47 @@ function goPrevView(fallbackV, fallbackPid) {
   }
 }
 
+function executeConfirmedExitSync() {
+  try {
+    emergencyPersist();
+    flush();
+  } catch (e) {}
+  if (window.parent && window.parent !== window) {
+    try {
+      if (typeof window.parent.__glPerformExitSync === 'function') {
+        window.parent.__glPerformExitSync();
+        return;
+      }
+    } catch (e) {}
+    try {
+      window.parent.close();
+      window.parent.postMessage({ type: 'gl:confirm-exit' }, window.location.origin);
+    } catch (e) {}
+    return;
+  }
+  STANDALONE_EXITING = true;
+  if (STANDALONE_BOUNCE_T) { clearTimeout(STANDALONE_BOUNCE_T); STANDALONE_BOUNCE_T = null; }
+  if (STANDALONE_FB_T) { clearTimeout(STANDALONE_FB_T); STANDALONE_FB_T = null; }
+  try { window.close(); } catch (e) {}
+  try {
+    const st = window.history.state;
+    const curIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : 0;
+    if (curIdx > 0) window.history.go(-curIdx);
+  } catch (e) {}
+  setTimeout(() => {
+    try { window.close(); } catch (e) {}
+    if (!document.hidden && !window.closed) {
+      STANDALONE_TOP_IDX = 0;
+      STANDALONE_OBS_IDX = 0;
+      STANDALONE_EXITING = false;
+    }
+  }, 250);
+}
+
 async function requestExitApp() {
   if (EXIT_CONFIRM_OPEN) return;
   EXIT_CONFIRM_OPEN = true;
+  let synced = false;
   let ok = false;
   try {
     ok = !!(await dlg('', {
@@ -7266,7 +7304,11 @@ async function requestExitApp() {
       html: '<p class="exit-title">خروج از برنامه</p><p class="exit-desc">آیا می‌خواهید از برنامه خارج شوید؟</p>',
       okLbl: 'خروج از برنامه',
       noLbl: 'ماندن در برنامه',
-      focusNo: true
+      focusNo: true,
+      onOkSync: () => {
+        synced = true;
+        executeConfirmedExitSync();
+      }
     }));
   } finally {
     EXIT_CONFIRM_OPEN = false;
@@ -7277,28 +7319,9 @@ async function requestExitApp() {
     }
     return;
   }
-  try {
-    emergencyPersist();
-    flush();
-  } catch (e) {}
-  if (window.parent && window.parent !== window) {
-    try {
-      window.parent.close();
-    } catch (e) {}
-    try {
-      window.parent.postMessage({ type: 'gl:confirm-exit' }, window.location.origin);
-      return;
-    } catch (e) {}
+  if (!synced) {
+    executeConfirmedExitSync();
   }
-  STANDALONE_EXITING = true;
-  if (STANDALONE_BOUNCE_T) { clearTimeout(STANDALONE_BOUNCE_T); STANDALONE_BOUNCE_T = null; }
-  if (STANDALONE_FB_T) { clearTimeout(STANDALONE_FB_T); STANDALONE_FB_T = null; }
-  try { window.close(); } catch (e) {}
-  setTimeout(() => {
-    if (!document.hidden) {
-      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--tx);text-align:center"><div class="card" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0 0 8px">از برنامه خارج شدید</h2><p class="hint" style="margin:0 0 16px">اطلاعات دفتر حساب شما ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.</p><button type="button" class="pri wide" onclick="location.reload()">ورود مجدد به دفتر حساب</button></div></div>';
-    }
-  }, 120);
 }
 
 function handleAppBack() {

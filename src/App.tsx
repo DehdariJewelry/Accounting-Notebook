@@ -38,7 +38,6 @@ export default function App() {
   const [chartData, setChartData] = useState<ChartSyncPayload | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [minDelayDone, setMinDelayDone] = useState(false);
-  const [appExited, setAppExited] = useState(false);
   const exitingRef = useRef(false);
   const updatingRef = useRef(false);
   const chartOpenRef = useRef(false);
@@ -129,6 +128,7 @@ export default function App() {
   }, []);
 
   const performExit = useCallback(() => {
+    if (exitingRef.current) return;
     exitingRef.current = true;
     if (bounceTimerRef.current !== null) {
       window.clearTimeout(bounceTimerRef.current);
@@ -143,19 +143,37 @@ export default function App() {
     } catch {
       // Ignore browser tab close restrictions
     }
-    window.setTimeout(() => {
-      if (!document.hidden) {
-        setAppExited(true);
+    try {
+      if (window.top && window.top !== window) {
+        window.top.close();
       }
-    }, 120);
-  }, []);
-
-  const handleReenter = useCallback(() => {
-    exitingRef.current = false;
-    setAppExited(false);
+    } catch {
+      // Ignore cross-origin top close
+    }
+    try {
+      const st = window.history.state as { glIdx?: number } | null;
+      const curIdx = typeof st?.glIdx === 'number' ? st.glIdx : 0;
+      if (curIdx > 0) {
+        window.history.go(-curIdx);
+      }
+    } catch {
+      // Ignore history unwind errors
+    }
     window.setTimeout(() => {
-      initTrapStack();
-    }, 50);
+      try {
+        window.close();
+      } catch {
+        // Ignore
+      }
+      if (!document.hidden && !window.closed) {
+        topIdxRef.current = 0;
+        lastObservedIdxRef.current = 0;
+        exitingRef.current = false;
+        if (window.self !== window.top) {
+          initTrapStack();
+        }
+      }
+    }, 250);
   }, [initTrapStack]);
 
   const handleApplyUpdate = useCallback(() => {
@@ -255,6 +273,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const hostWin = window as unknown as Record<string, unknown>;
+    hostWin.__glPerformExitSync = () => performExit();
+
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.has('_upd')) {
@@ -280,7 +301,6 @@ export default function App() {
       const nextIdx = typeof st?.glIdx === 'number' ? st.glIdx : -1;
       const prevIdx = lastObservedIdxRef.current;
 
-      // Ignore forward-bounce popstate completions returning to topIdx
       if (nextIdx >= prevIdx && nextIdx > 0) {
         lastObservedIdxRef.current = nextIdx;
         return;
@@ -295,7 +315,6 @@ export default function App() {
         window.clearTimeout(fallbackTimerRef.current);
       }
 
-      // Return forward to existing activated history entry without pushing unactivated entries
       bounceTimerRef.current = window.setTimeout(() => {
         bounceTimerRef.current = null;
         if (exitingRef.current) return;
@@ -311,7 +330,6 @@ export default function App() {
         }
       }, 0);
 
-      // Defensive fallback only if browser discarded forward history
       fallbackTimerRef.current = window.setTimeout(() => {
         fallbackTimerRef.current = null;
         if (exitingRef.current) return;
@@ -346,6 +364,9 @@ export default function App() {
 
     window.addEventListener('popstate', onPopState);
     return () => {
+      if (hostWin.__glPerformExitSync) {
+        delete hostWin.__glPerformExitSync;
+      }
       if (bounceTimerRef.current !== null) window.clearTimeout(bounceTimerRef.current);
       if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
       gestureEvents.forEach((evt) => {
@@ -353,7 +374,7 @@ export default function App() {
       });
       window.removeEventListener('popstate', onPopState);
     };
-  }, [ensureActivatedSlot, initTrapStack, postToLedger]);
+  }, [ensureActivatedSlot, initTrapStack, performExit, postToLedger]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {
@@ -444,29 +465,6 @@ export default function App() {
   }, [chartOpen]);
 
   const showSplash = !(iframeReady && minDelayDone);
-
-  if (appExited) {
-    return (
-      <div
-        dir="rtl"
-        className="flex min-h-screen w-full items-center justify-center bg-[#232a34] p-6 text-slate-100"
-      >
-        <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-[#2b3340] p-6 text-center shadow-xl">
-          <h2 className="mb-2 text-lg font-bold text-white">از برنامه خارج شدید</h2>
-          <p className="mb-5 text-sm leading-6 text-slate-300">
-            اطلاعات دفتر حساب شما با اطمینان ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.
-          </p>
-          <button
-            type="button"
-            onClick={handleReenter}
-            className="w-full cursor-pointer rounded-xl bg-amber-500 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
-          >
-            ورود مجدد به دفتر حساب
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <>
