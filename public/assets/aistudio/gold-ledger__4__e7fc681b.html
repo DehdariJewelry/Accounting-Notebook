@@ -561,13 +561,16 @@ small, .wd { color: var(--mut); }
 .mo { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
 .md { background: var(--card); color: var(--fg); border: 1px solid var(--bd); border-radius: 14px; padding: 16px; max-width: 460px; width: 100%; max-height: 92vh; overflow: auto; }
 .md p { margin: 0 0 10px; }
-.mo.exit-dlg .md { max-width: 420px; padding: 22px 20px; text-align: center; }
-.mo.exit-dlg .exit-title { font-size: 18px; font-weight: 800; margin: 0 0 8px; text-align: center; }
-.mo.exit-dlg .exit-desc { font-size: 14.5px; color: var(--mut); margin: 0 0 18px; line-height: 1.7; text-align: center; }
-.mo.exit-dlg .row { gap: 12px; justify-content: center; align-items: center; }
-.mo.exit-dlg .row button { flex: 1 1 0%; min-width: 135px; max-width: 185px; min-height: 54px; padding: 14px 16px; font-size: 16.5px; font-weight: 800; border-radius: 12px; }
-.mo.exit-dlg .row button#ok { background: #992b2b; border-color: #7f2020; color: #ffffff; }
-.mo.exit-dlg .row button#no { background: var(--ac); border-color: var(--ac); color: var(--acf); }
+.duo-card { border-style: dashed; }
+.duo-card.on { border-style: solid; border-color: var(--ac); }
+.duo-tog { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: right; min-height: 44px; padding: 8px 12px; border-radius: 10px; background: var(--hd); border: 1.5px solid var(--bd); font-size: 14px; font-weight: 700; }
+.duo-tog.on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, var(--card)); color: var(--fg); }
+.duo-tog small { display: block; font-size: 11.5px; font-weight: 500; color: var(--mut); margin-top: 2px; }
+.duo-badge { font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 8px; background: var(--bd); color: var(--mut); flex: none; }
+.duo-tog.on .duo-badge { background: var(--ac); color: var(--acf); }
+.duo-prev { background: var(--hd); border: 1px solid var(--bd); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.duo-prev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 13.5px; border-bottom: 1px dashed var(--bd); flex-wrap: wrap; }
+.duo-prev-row:last-child { border-bottom: 0; }
 .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
 .cg b { text-align: center; color: var(--mut); font-size: 14px; }
 .cg i { display: block; }
@@ -1539,28 +1542,6 @@ function emergencyPersist() {
   }
 }
 
-let STANDALONE_TOP_IDX = 1;
-let STANDALONE_OBS_IDX = 1;
-let STANDALONE_GEST_AT = 0;
-let STANDALONE_BOUNCE_T = null;
-let STANDALONE_FB_T = null;
-
-function ensureStandaloneTrap() {
-  if (STANDALONE_EXITING) return;
-  try {
-    const st = window.history.state;
-    if (!st || typeof st.glIdx !== 'number' || st.glIdx < 1) {
-      window.history.replaceState({ glIdx: 0 }, '');
-      window.history.pushState({ glIdx: 1 }, '');
-      STANDALONE_TOP_IDX = 1;
-      STANDALONE_OBS_IDX = 1;
-    } else {
-      STANDALONE_TOP_IDX = st.glIdx;
-      STANDALONE_OBS_IDX = st.glIdx;
-    }
-  } catch (e) {}
-}
-
 function boot() {
   loadShops();
   applyTheme();
@@ -1578,66 +1559,6 @@ function boot() {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') emergencyPersist();
       });
-      if (!(window.parent && window.parent !== window)) {
-        ensureStandaloneTrap();
-        const onTrapGesture = e => {
-          if (STANDALONE_EXITING) return;
-          if (navigator.userActivation && !navigator.userActivation.isActive) return;
-          const now = Date.now();
-          if (now - STANDALONE_GEST_AT < 160) return;
-          try {
-            const st = window.history.state;
-            const cur = (st && typeof st.glIdx === 'number') ? st.glIdx : 0;
-            if (cur < STANDALONE_TOP_IDX || STANDALONE_TOP_IDX >= 4) return;
-            STANDALONE_GEST_AT = now;
-            const nextIdx = STANDALONE_TOP_IDX + 1;
-            window.history.pushState({ glIdx: nextIdx, glAct: true }, '');
-            STANDALONE_TOP_IDX = nextIdx;
-            STANDALONE_OBS_IDX = nextIdx;
-          } catch (x) {}
-        };
-        ['click', 'touchend', 'keydown'].forEach(evt => {
-          document.addEventListener(evt, onTrapGesture, { passive: true, capture: true });
-        });
-        window.addEventListener('popstate', ev => {
-          if (STANDALONE_EXITING) return;
-          const st = (ev && ev.state) || window.history.state;
-          const nextIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : -1;
-          const prevIdx = STANDALONE_OBS_IDX;
-          if (nextIdx >= prevIdx && nextIdx > 0) {
-            STANDALONE_OBS_IDX = nextIdx;
-            return;
-          }
-          STANDALONE_OBS_IDX = nextIdx;
-          if (STANDALONE_BOUNCE_T) clearTimeout(STANDALONE_BOUNCE_T);
-          if (STANDALONE_FB_T) clearTimeout(STANDALONE_FB_T);
-          STANDALONE_BOUNCE_T = setTimeout(() => {
-            STANDALONE_BOUNCE_T = null;
-            if (STANDALONE_EXITING) return;
-            try {
-              const cst = window.history.state;
-              const cur = (cst && typeof cst.glIdx === 'number') ? cst.glIdx : -1;
-              const diff = STANDALONE_TOP_IDX - cur;
-              if (diff > 0) window.history.go(diff);
-            } catch (x) {}
-          }, 0);
-          STANDALONE_FB_T = setTimeout(() => {
-            STANDALONE_FB_T = null;
-            if (STANDALONE_EXITING) return;
-            try {
-              const cst = window.history.state;
-              const cur = (cst && typeof cst.glIdx === 'number') ? cst.glIdx : -1;
-              if (cur < STANDALONE_TOP_IDX) {
-                const nextTop = Math.max(1, cur + 1);
-                window.history.pushState({ glIdx: nextTop }, '');
-                STANDALONE_TOP_IDX = nextTop;
-                STANDALONE_OBS_IDX = nextTop;
-              }
-            } catch (x) {}
-          }, 160);
-          handleAppBack();
-        });
-      }
     } catch (e) {}
   }
   bootShop();
@@ -1645,7 +1566,6 @@ function boot() {
 
 // ================= توابع کمکی و قالب‌بندی =================
 let V = 'home', PID = 0, F = {}, PQ = '', TXN = 40, CQ = 'open';
-let NAV_HIST = [], LAST_V = '', LAST_PID = 0, BACK_NAV_ACTIVE = false, EXIT_CONFIRM_OPEN = false, STANDALONE_EXITING = false;
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dg = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
@@ -2041,7 +1961,10 @@ function mi(el) {
   el.dataset.r = Math.round(num(el.value) * mu());
   sw(el);
   if (V === 'form') {
-    if (F.mode === 'cv' && F.u === 'irr' && F.tu !== 'g') cvUpd(el.id);
+    if (el.id === 'duo_pf_amt') {
+      F.pfAmtR = +el.dataset.r || 0;
+      duoUpd();
+    } else if (F.mode === 'cv' && F.u === 'irr' && F.tu !== 'g') cvUpd(el.id);
     else if (el.id !== 'tot' || GA()) rc(el.id);
   } else if (V === 'set' && SET_TAB === 'rates' && el.id && el.id.startsWith('rt_')) {
     rs(el.id.slice(3), el);
@@ -2096,28 +2019,19 @@ function dlg(msg, o) {
   o = o || {};
   return new Promise(r => {
     const m = document.createElement('div');
-    m.className = 'mo' + (o.cls ? ' ' + o.cls : '');
+    m.className = 'mo';
     const body = o.html != null ? o.html : `<p>${esc(msg).replace(/\n/g, '<br>')}</p>`;
-    const okBtn = o.okLbl !== '' ? `<button class="${o.okCls || 'pri'}" id="ok">${o.okLbl || (o.al ? 'باشه' : 'تأیید')}</button>` : '';
-    const noBtn = o.al ? '' : `<button class="${o.noCls || 'bad'}" id="no">${o.noLbl || 'انصراف'}</button>`;
-    const btnsHtml = o.swapBtns ? (noBtn + okBtn) : (okBtn + noBtn);
-    m.innerHTML = `<div class="md">${body}${o.inp != null ? `<input id="mi2" value="${esc(o.inp)}">` : ''}<div class="row">${btnsHtml}</div></div>`;
+    const okBtn = o.okLbl !== '' ? `<button class="pri" id="ok">${o.okLbl || (o.al ? 'باشه' : 'تأیید')}</button>` : '';
+    const noBtn = o.al ? '' : `<button class="bad" id="no">${o.noLbl || 'انصراف'}</button>`;
+    m.innerHTML = `<div class="md">${body}${o.inp != null ? `<input id="mi2" value="${esc(o.inp)}">` : ''}<div class="row">${okBtn}${noBtn}</div></div>`;
     document.body.appendChild(m);
     const i = m.querySelector('#mi2'), ok = m.querySelector('#ok'), no = m.querySelector('#no');
     const d = v => { m.remove(); r(v); };
-    m._onBack = () => d(null);
-    if (ok) ok.onclick = () => {
-      if (typeof o.onOkSync === 'function') {
-        try { o.onOkSync(m, d); } catch (e) {}
-      }
-      if (!o.keepOpenOnOk) d(i ? i.value : true);
-    };
+    if (ok) ok.onclick = () => d(i ? i.value : true);
     if (no) no.onclick = () => d(null);
     if (i) {
       i.focus();
       i.onkeydown = e => { if (e.key === 'Enter' && ok) ok.click(); };
-    } else if (o.focusNo && no) {
-      no.focus();
     } else if (ok) {
       ok.focus();
     }
@@ -2462,18 +2376,21 @@ function rc(srcField) {
         q.textContent = '';
       }
       if (F.mode === 'cv') cvUpd();
+      duoUpd();
       return;
     }
     const w = num($('fw').value);
     if (m && w) sd(t, Math.round(w * m / dv()));
     else sd(t, 0);
     if (F.mode === 'cv') cvUpd();
+    duoUpd();
     return;
   }
   const r = +$('rt').dataset.r || 0, q = qd().q;
   if (r && q) sd(t, Math.round(r * q));
   else sd(t, 0);
   if (F.mode === 'cv') cvUpd();
+  duoUpd();
 }
 
 // ================= فرم تراکنش =================
@@ -2520,7 +2437,7 @@ function openF(m, pid, ret) {
   V = 'form';
   const defaultRet = pid ? 'person' : 'home';
   const baseMode = (m === 'tr' || m === 'cv') ? 'recv' : m;
-  F = { mode: m, baseMode, pid: pid || 0, pid2: 0, step: pid ? 2 : 1, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, party: '', ret: ret || defaultRet };
+  F = { mode: m, baseMode, pid: pid || 0, pid2: 0, step: pid ? 2 : 1, u: 'g', tu: 'irr', dir: 'd', pm: 'نقد', goldCoin: false, party: '', duo: false, pfMode: 'pct', pfVal: '', pfAmtR: 0, ret: ret || defaultRet };
   render();
   window.scrollTo(0, 0);
 }
@@ -3020,9 +2937,11 @@ function topPersonBannerHTML() {
   const m = F.mode;
   const role = PERSON_ROLE[m] || 'شخص';
   const p = S.people.find(x => x.id === F.pid);
-  const p2 = m === 'tr' ? S.people.find(x => x.id === F.pid2) : null;
+  const isDuo = (m === 'buy' || m === 'sell') && !!F.duo && !F.edit;
+  const p2 = (m === 'tr' || isDuo) ? S.people.find(x => x.id === F.pid2) : null;
   const nameTxt = p ? esc(p.name) : '<small style="font-weight:600;color:var(--c)">(انتخاب نشده)</small>';
-  const toPart = m === 'tr' && p2 ? `<span class="fhp-role" style="margin-inline-start:6px">به:</span><b class="fhp-name">${esc(p2.name)}</b>` : '';
+  const p2Role = m === 'buy' ? 'فروش به:' : m === 'sell' ? 'خرید از:' : 'به:';
+  const toPart = (m === 'tr' || isDuo) && p2 ? `<span class="fhp-role" style="margin-inline-start:6px">${p2Role}</span><b class="fhp-name">${esc(p2.name)}</b>` : '';
   const isOpen = !p || !!F.pickOpen;
   return `<div class="fhp-main"><span class="fhp-role">${role}:</span><b class="fhp-name">${nameTxt}</b>${toPart}</div>${p ? `<button type="button" class="sm" onclick="toggleTopPersonPicker()">${isOpen ? 'بستن' : 'تغییر شخص'}</button>` : ''}`;
 }
@@ -3095,6 +3014,116 @@ function rp(k) {
     : `<input id="ps${k}" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="rl('${k}')"><div class="cards pl-scroll" id="pl${k}"></div>`;
   if (!p) rl(k);
   updateTopPersonCard();
+  duoUpd();
+}
+
+function duoCardHTML() {
+  const m = F.mode;
+  if (!(m === 'buy' || m === 'sell') || F.edit) return '';
+  const on = !!F.duo;
+  const pfMode = F.pfMode === 'amt' ? 'amt' : 'pct';
+  const subTxt = m === 'buy'
+    ? 'کالا را از شخص اول می‌خرید و هم‌زمان با سود به شخص دوم می‌فروشید'
+    : 'کالا را هم‌زمان از شخص دوم تأمین می‌کنید و با سود به شخص اول می‌فروشید';
+  if (!on) {
+    return `<button type="button" class="duo-tog" onclick="togDuo(true)"><span><span>معامله دوطرفه (اختیاری)</span><small>${subTxt}</small></span><span class="duo-badge">خاموش</span></button>`;
+  }
+  const p2Lbl = m === 'buy' ? 'فروش هم‌زمان به شخص دوم (خریدار)' : 'تأمین/خرید هم‌زمان از شخص دوم (فروشنده)';
+  return `<button type="button" class="duo-tog on" onclick="togDuo(false)"><span><span>معامله دوطرفه فعال است</span><small>${subTxt}</small></span><span class="duo-badge">روشن</span></button>` +
+    `<div style="margin-top:10px"><div class="lbl">${p2Lbl}</div><div id="pp2"></div></div>` +
+    `<div style="margin-top:10px"><div class="lbl">نوع و مقدار سود شما</div>` +
+    `<div class="cards two" style="margin-bottom:8px"><button type="button" class="chip${pfMode === 'pct' ? ' on' : ''}" onclick="setPfMode('pct')">سود درصدی (٪)</button><button type="button" class="chip${pfMode === 'amt' ? ' on' : ''}" onclick="setPfMode('amt')">سود مبلغی (<span class="cu">${cn()}</span>)</button></div>` +
+    (pfMode === 'pct'
+      ? fi('duo_pf_pct', 'درصد سود (٪)', `inputmode="decimal" value="${esc(F.pfVal || '')}" placeholder="مثلاً ۱ یا ۱/۵" oninput="F.pfVal=this.value;duoUpd()"`)
+      : mf('duo_pf_amt', 'مبلغ سود', `placeholder="مثال: ۱۵۰۰۰۰۰"`)) +
+    `<div class="duo-prev" id="duo_prev"></div></div>`;
+}
+
+function renderDuoCard() {
+  const card = $('duo_card');
+  if (!card) return;
+  card.className = 'card duo-card' + (F.duo ? ' on' : '');
+  card.innerHTML = duoCardHTML();
+  if (F.duo) {
+    rp('pid2');
+    if (F.pfMode === 'amt' && $('duo_pf_amt') && F.pfAmtR) {
+      sd($('duo_pf_amt'), F.pfAmtR);
+    }
+    duoUpd();
+  }
+}
+
+function togDuo(on) {
+  if (F.edit || !(F.mode === 'buy' || F.mode === 'sell')) return;
+  F.duo = !!on;
+  renderDuoCard();
+  updateTopPersonCard();
+}
+
+function setPfMode(mode) {
+  F.pfMode = mode === 'amt' ? 'amt' : 'pct';
+  renderDuoCard();
+}
+
+function duoComp() {
+  const m = F.mode, u = F.u;
+  if (!(m === 'buy' || m === 'sell') || !F.duo || F.edit) return { active: false };
+  const q = qd();
+  const qv = q.v || 0;
+  const dec = un(u)[3];
+  const humanQ = qv ? (qv / 10 ** dec) : 0;
+  const mainTot = $('tot') ? Math.round(+$('tot').dataset.r || 0) : 0;
+  const pfMode = F.pfMode === 'amt' ? 'amt' : 'pct';
+  const pct = $('duo_pf_pct') ? num($('duo_pf_pct').value) : num(F.pfVal || '');
+  const pfAmtR = $('duo_pf_amt') ? Math.round(+$('duo_pf_amt').dataset.r || 0) : Math.round(+F.pfAmtR || 0);
+  let buyTot = 0, sellTot = 0, profit = 0;
+  if (m === 'buy') {
+    buyTot = mainTot;
+    profit = pfMode === 'amt' ? pfAmtR : Math.round(buyTot * pct / 100);
+    sellTot = buyTot + profit;
+  } else {
+    sellTot = mainTot;
+    if (pfMode === 'amt') {
+      profit = pfAmtR;
+      buyTot = sellTot - profit;
+    } else {
+      buyTot = (100 + pct) > 0 ? Math.round(sellTot / (1 + pct / 100)) : 0;
+      profit = sellTot - buyTot;
+    }
+  }
+  const effPct = buyTot > 0 ? Math.round((profit / buyTot) * 10000) / 100 : 0;
+  const buyRate = (humanQ && buyTot > 0) ? Math.round(buyTot / humanQ) : 0;
+  const sellRate = (humanQ && sellTot > 0) ? Math.round(sellTot / humanQ) : 0;
+  const mainMz = (u === 'g' && $('mz')) ? Math.round(+$('mz').dataset.r || 0) : 0;
+  const buyMz = (u === 'g' && humanQ && buyTot > 0) ? (m === 'buy' && mainMz ? mainMz : Math.round(buyTot * dv() / humanQ)) : 0;
+  const sellMz = (u === 'g' && humanQ && sellTot > 0) ? (m === 'sell' && mainMz ? mainMz : Math.round(sellTot * dv() / humanQ)) : 0;
+  return { active: true, m, u, q, qv, mainTot, pfMode, pct, pfAmtR, buyTot, sellTot, profit, effPct, buyRate, sellRate, buyMz, sellMz };
+}
+
+function duoUpd() {
+  const box = $('duo_prev');
+  if (!box) return;
+  const c = duoComp();
+  if (!c.active) { box.innerHTML = ''; return; }
+  const sellerName = c.m === 'buy' ? nm(F.pid) : (F.pid2 ? nm(F.pid2) : 'انتخاب نشده');
+  const buyerName = c.m === 'buy' ? (F.pid2 ? nm(F.pid2) : 'انتخاب نشده') : nm(F.pid);
+  const bad = c.mainTot > 0 && (c.buyTot <= 0 || c.sellTot <= 0 || c.profit < 0);
+  if (!c.mainTot || !c.qv) {
+    box.innerHTML = '<small>مقدار و مبلغ یا مظنه معامله را وارد کنید تا حساب خرید، فروش و سود دوطرفه محاسبه شود.</small>';
+    return;
+  }
+  if (bad) {
+    box.innerHTML = '<b class="c" style="font-size:13px">مقدار سود نامعتبر است (مبلغ خرید نباید صفر یا منفی شود).</b>';
+    return;
+  }
+  const rateLbl = c.u === 'g'
+    ? (mz => mz ? ` <small>(مظنه ${fm(mz, 'irr')})</small>` : '')
+    : (rt => rt ? ` <small>(نرخ ${fm(rt, 'irr')})</small>` : '');
+  box.innerHTML =
+    `<div class="lbl" style="margin-bottom:4px">پیش‌نمایش ثبت معامله دوطرفه</div>` +
+    `<div class="duo-prev-row"><span>خرید از <b>${esc(sellerName)}</b>:</span><span class="num"><b class="c">${fm(c.buyTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.buyMz) : rateLbl(c.buyRate)}</span></div>` +
+    `<div class="duo-prev-row"><span>فروش به <b>${esc(buyerName)}</b>:</span><span class="num"><b class="d">${fm(c.sellTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.sellMz) : rateLbl(c.sellRate)}</span></div>` +
+    `<div class="duo-prev-row"><span>سود شما:</span><span class="num"><b style="color:var(--ac)">${fm(c.profit, 'irr')}</b> <small>(${c.effPct.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪)</small></span></div>`;
 }
 
 function unarchAndPick(id, k) {
@@ -3320,15 +3349,19 @@ async function sub() {
 
 async function sub2() {
   const m = F.mode, u = F.u, d = {}, pm = PM();
+  const isDuo = (m === 'buy' || m === 'sell') && !!F.duo && !F.edit;
   if (!F.pid) return al('شخص را انتخاب کنید.');
   if (m === 'tr' && (!F.pid2 || F.pid2 === F.pid)) return al('شخص مقصد حواله را انتخاب کنید (باید با شخص اول فرق کند).');
+  if (isDuo && (!F.pid2 || F.pid2 === F.pid)) {
+    return al(m === 'buy' ? 'خریدار (شخص دوم) را برای معامله دوطرفه انتخاب کنید (باید با شخص اول فرق کند).' : 'فروشنده (شخص دوم) را برای معامله دوطرفه انتخاب کنید (باید با شخص اول فرق کند).');
+  }
   if (m !== 'open') {
     const p1 = S.people.find(x => x.id === F.pid);
     if (p1 && p1.ob && p1.ob.st === 'pending') {
       await al(`برای «${p1.name}» ابتدا باید مانده اول دوره (یا حساب صفر) ثبت و تأیید شود.`);
       return openOb(p1.id, 'form', clone(F), 'pid');
     }
-    if (m === 'tr' && F.pid2) {
+    if ((m === 'tr' || isDuo) && F.pid2) {
       const p2 = S.people.find(x => x.id === F.pid2);
       if (p2 && p2.ob && p2.ob.st === 'pending') {
         await al(`برای «${p2.name}» ابتدا باید مانده اول دوره (یا حساب صفر) ثبت و تأیید شود.`);
@@ -3445,7 +3478,57 @@ async function sub2() {
   if (q.wt != null) d.wt = q.wt;
 
   const effU = GCO() ? 'g' : u;
-  const id = S.n++, base = { t: ts, k: m, n: $('nt').value.trim(), void: 0, mt: Date.now() }, L = [];
+  const noteVal = $('nt').value.trim();
+
+  if (isDuo) {
+    const tot = Math.round(+$('tot').dataset.r || 0);
+    if (!tot) return al('مبلغ کل را وارد کنید.');
+    let mainMz = 0;
+    if (u === 'g') {
+      mainMz = Math.round(+$('mz').dataset.r || 0);
+      if (!mainMz) return al('مظنه را وارد کنید.');
+    }
+    const dc = duoComp();
+    if (dc.pfMode === 'pct' && dc.pct < 0) return al('درصد سود نمی‌تواند منفی باشد.');
+    if (dc.pfMode === 'amt' && dc.pfAmtR < 0) return al('مبلغ سود نمی‌تواند منفی باشد.');
+    if (dc.buyTot <= 0 || dc.sellTot <= 0 || dc.profit < 0) {
+      return al('مقدار سود یا مبلغ معامله دوطرفه نامعتبر است.');
+    }
+    const ex = u === 'g' ? q.q * mainMz / dv() : (+$('rt').dataset.r || 0) * q.q;
+    if (!GA() && ex > 0 && Math.abs(tot - ex) > Math.max(10, ex * 0.005) &&
+        !await cf(`مبلغ کل (${fm(tot, 'irr')}) با «${u === 'g' ? 'مظنه × وزن' : 'نرخ × مقدار'}» (${fm(Math.round(ex), 'irr')}) فرق دارد. مبلغ کل را همین‌طور ثبت کنم؟`)) {
+      return;
+    }
+    const sellerPid = m === 'buy' ? F.pid : F.pid2;
+    const buyerPid = m === 'buy' ? F.pid2 : F.pid;
+    const gBuy = S.n++, gSell = S.n++, mtNow = Date.now();
+    const pfMeta = { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : dc.pfAmtR };
+    const dBuy = Object.assign({ it: u, q: q.v, r: dc.buyRate, linkP: buyerPid, linkG: gSell }, pfMeta);
+    const dSell = Object.assign({ it: u, q: q.v, r: dc.sellRate, linkP: sellerPid, linkG: gBuy }, pfMeta);
+    if (u === 'g') {
+      if (dc.buyMz) dBuy.m = dc.buyMz;
+      if (dc.sellMz) dSell.m = dc.sellMz;
+    }
+    if (q.wt != null) {
+      dBuy.wt = q.wt; dBuy.c = q.q;
+      dSell.wt = q.wt; dSell.c = q.q;
+    }
+    if (GA()) {
+      if (m === 'buy') dBuy.am = 1;
+      else dSell.am = 1;
+    }
+    // ردیف خرید همیشه با شناسه کوچک‌تر پیش از فروش ثبت می‌شود تا محاسبه سود میانگین موزون کاملاً دقیق باشد
+    S.tx.push({ id: S.n++, uid: nid(), g: gBuy, p: sellerPid, u: 'irr', v: -dc.buyTot, d: dBuy, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    S.tx.push({ id: S.n++, uid: nid(), g: gBuy, p: sellerPid, u, v: q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    S.tx.push({ id: S.n++, uid: nid(), g: gSell, p: buyerPid, u: 'irr', v: dc.sellTot, d: dSell, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    S.tx.push({ id: S.n++, uid: nid(), g: gSell, p: buyerPid, u, v: -q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    lg(`معامله دوطرفه · خرید از ${nm(sellerPid)} (${fm(dc.buyTot, 'irr')}) · فروش به ${nm(buyerPid)} (${fm(dc.sellTot, 'irr')}) · سود ${fm(dc.profit, 'irr')}`);
+    save();
+    go('person', F.pid);
+    return;
+  }
+
+  const id = S.n++, base = { t: ts, k: m, n: noteVal, void: 0, mt: Date.now() }, L = [];
   const mk = (p, uu, v, dd) => L.push(Object.assign({ id: S.n++, uid: nid(), g: id, p, u: uu, v, d: dd }, base));
 
   if (pm) {
@@ -3548,6 +3631,9 @@ const dx = t => {
   if (d.edOf) p.push('ویرایش‌شده');
   if (d.to) p.push('حواله به ' + nm(d.to));
   if (d.from) p.push('حواله از ' + nm(d.from));
+  if (d.duo && d.linkP && !d.lg) {
+    p.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + nm(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + fm(d.pf, 'irr') : ''));
+  }
   if (d.rf) p.push('از: ' + d.rf);
   if (d.pt) p.push('به: ' + d.pt);
   if (d.wt && !d.it && !d.tu) p.push('وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: dp() }) + ' گرم');
@@ -3773,13 +3859,19 @@ async function vd(id) {
     if (!isConfirmWord(c2)) return al('کلمه «تایید» وارد نشد؛ تغییر مانده اول دوره لغو شد.');
   }
 
+  const linkedGroup = (n && !own && x.d && x.d.linkG && S.tx.some(t => t.g === x.d.linkG && !t.void)) ? x.d.linkG : 0;
+  const alsoLinked = linkedGroup
+    ? await cf(`این ردیف بخشی از یک معامله دوطرفه با «${nm(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`)
+    : false;
+
   const now = Date.now();
   S.tx.forEach(t => {
     const isTarget = t.id === id;
     const isSibling = !own && x.g && t.g === x.g;
+    const isLinkedDuo = alsoLinked && t.g === linkedGroup && !t.void;
     const isAdjChild = isSibling && !!(t.d && t.d.adj);
 
-    if (isTarget || isSibling) {
+    if (isTarget || isSibling || isLinkedDuo) {
       if (isAdjChild) {
         if (n && !t.void) {
           t.void = 1;
@@ -4420,7 +4512,6 @@ try {
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'gl:request-sync') syncHost('gl:sync');
-    else if (d.type === 'gl:handle-back') handleAppBack();
     else if (d.type === 'gl:host-info') {
       HOST_VER = d.version || HOST_VER;
       HOST_BUILD = d.buildTime || HOST_BUILD;
@@ -6192,6 +6283,7 @@ function vForm() {
       ${m === 'tr' ? '<div class="card" id="pp2_card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
       ${F.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
       <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${F.dir === 'c' ? '' : ' on'}" id="dd1" onclick="sdir('d')">او به ما بدهکار است</button><button type="button" class="opt${F.dir === 'c' ? ' on' : ''}" id="dd2" onclick="sdir('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
+      ${(m === 'buy' || m === 'sell') && !F.edit ? `<div class="card duo-card${F.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
       <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${jfull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${dfld('fd', 'تاریخ (شمسی)', tj())}${fi('nt', 'توضیح (اختیاری)', '', '')}</div></details>
       ${HT[m] ? `<p class="hint">${HT[m]}</p>` : ''}
     </div>
@@ -6861,11 +6953,6 @@ function vSet() {
         </div>
         <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
       </div>
-      <div class="card">
-        <div class="lbl">خروج از برنامه</div>
-        <p class="hint">پیش از خروج، آخرین تغییرات به‌صورت خودکار ذخیره و پیام تأیید نمایش داده می‌شود.</p>
-        <button type="button" class="bad wide" style="margin-top:8px" onclick="requestExitApp()">خروج از برنامه</button>
-      </div>
     </div>`;
   } else if (SET_TAB === 'shops') {
     body = `<div class="mob-scroll">
@@ -7240,221 +7327,9 @@ async function importCSVFile(e) {
   await al(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${fa(plan.txs.length)} تراکنش و ${fa(plan.newPeople.length)} شخص جدید به «${curShop().name}» اضافه شد.`);
 }
 
-function goPrevView(fallbackV, fallbackPid) {
-  BACK_NAV_ACTIVE = true;
-  try {
-    while (NAV_HIST.length) {
-      const prev = NAV_HIST.pop();
-      if (!prev) continue;
-      if (prev.v === 'person' && !S.people.some(x => x.id === prev.pid)) continue;
-      if (prev.v !== V || (['person', 'pst'].includes(prev.v) && prev.pid !== PID)) {
-        go(prev.v, prev.pid || undefined);
-        return;
-      }
-    }
-    go(fallbackV || 'home', fallbackPid || undefined);
-  } finally {
-    BACK_NAV_ACTIVE = false;
-  }
-}
-
-function executeConfirmedExitSync() {
-  try {
-    emergencyPersist();
-    flush();
-  } catch (e) {}
-  try {
-    if (navigator.app && typeof navigator.app.exitApp === 'function') navigator.app.exitApp();
-  } catch (e) {}
-  try {
-    if (window.Android) {
-      if (typeof window.Android.exitApp === 'function') window.Android.exitApp();
-      else if (typeof window.Android.closeApp === 'function') window.Android.closeApp();
-      else if (typeof window.Android.finish === 'function') window.Android.finish();
-    }
-  } catch (e) {}
-  if (window.parent && window.parent !== window) {
-    try {
-      if (typeof window.parent.__glPerformExitSync === 'function') {
-        window.parent.__glPerformExitSync();
-        return;
-      }
-    } catch (e) {}
-    try {
-      window.parent.close();
-      window.parent.postMessage({ type: 'gl:confirm-exit' }, window.location.origin);
-    } catch (e) {}
-    return;
-  }
-  STANDALONE_EXITING = true;
-  if (STANDALONE_BOUNCE_T) { clearTimeout(STANDALONE_BOUNCE_T); STANDALONE_BOUNCE_T = null; }
-  if (STANDALONE_FB_T) { clearTimeout(STANDALONE_FB_T); STANDALONE_FB_T = null; }
-  try { window.close(); } catch (e) {}
-  try {
-    const st = window.history.state;
-    const curIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : 0;
-    if (curIdx > 0) window.history.go(-curIdx);
-  } catch (e) {}
-  setTimeout(() => {
-    try { window.close(); } catch (e) {}
-    STANDALONE_TOP_IDX = 0;
-    STANDALONE_OBS_IDX = 0;
-  }, 120);
-}
-
-function resumeFromExitSync() {
-  if (window.parent && window.parent !== window) {
-    try {
-      if (typeof window.parent.__glResumeFromExitSync === 'function') {
-        window.parent.__glResumeFromExitSync();
-      }
-    } catch (e) {}
-    return;
-  }
-  STANDALONE_EXITING = false;
-  ensureStandaloneTrap();
-}
-
-async function requestExitApp() {
-  if (EXIT_CONFIRM_OPEN) return;
-  EXIT_CONFIRM_OPEN = true;
-  let exitWaitT = null;
-  let ok = false;
-  try {
-    ok = !!(await dlg('', {
-      cls: 'exit-dlg',
-      swapBtns: true,
-      okCls: 'badf',
-      noCls: 'pri',
-      html: '<p class="exit-title">خروج از برنامه</p><p class="exit-desc">آیا می‌خواهید از برنامه خارج شوید؟</p>',
-      okLbl: 'خروج از برنامه',
-      noLbl: 'ماندن در برنامه',
-      focusNo: true,
-      keepOpenOnOk: true,
-      onOkSync: (modalEl, closeDlg) => {
-        executeConfirmedExitSync();
-        const resumeToApp = () => {
-          if (exitWaitT) { clearTimeout(exitWaitT); exitWaitT = null; }
-          resumeFromExitSync();
-          closeDlg(false);
-        };
-        if (modalEl) modalEl._onBack = resumeToApp;
-        exitWaitT = setTimeout(() => {
-          exitWaitT = null;
-          let parentClosed = false;
-          try {
-            if (window.parent && window.parent !== window) parentClosed = !!window.parent.closed;
-          } catch (e) {}
-          if (document.hidden || window.closed || parentClosed) {
-            closeDlg(true);
-            return;
-          }
-          const md = modalEl && modalEl.querySelector('.md');
-          if (md) {
-            md.innerHTML =
-              '<p class="exit-title">آماده خروج</p>' +
-              '<p class="exit-desc">اطلاعات ذخیره شد. برای بستن کامل، یک بار دکمه بازگشت گوشی را بزنید یا تب را ببندید.</p>' +
-              '<div class="row"><button type="button" class="pri" id="no">ماندن در برنامه</button></div>';
-            const backBtn = md.querySelector('#no');
-            if (backBtn) backBtn.onclick = resumeToApp;
-          }
-        }, 140);
-      }
-    }));
-  } finally {
-    if (exitWaitT) { clearTimeout(exitWaitT); exitWaitT = null; }
-    EXIT_CONFIRM_OPEN = false;
-  }
-  if (!ok && !(window.parent && window.parent !== window)) {
-    ensureStandaloneTrap();
-  }
-}
-
-function handleAppBack() {
-  const mos = Array.from(document.querySelectorAll('.mo'));
-  if (mos.length) {
-    const top = mos[mos.length - 1];
-    if (top._noBack) return true;
-    if (typeof top._onBack === 'function') {
-      top._onBack();
-      return true;
-    }
-    top.remove();
-    return true;
-  }
-  if (V === 'form') {
-    if (F.pickOpen) {
-      F.pickOpen = false;
-      rp('pid');
-      return true;
-    }
-    if (F.step === 2 && !F.edit && F.ret !== 'person') {
-      F.step = 1;
-      F.pid = 0;
-      render();
-      window.scrollTo(0, 0);
-      return true;
-    }
-    BACK_NAV_ACTIVE = true;
-    try {
-      if (F.edit || (F.ret === 'person' && F.pid)) go('person', F.pid);
-      else if (F.ret === 'people') go('people');
-      else go('home');
-    } finally {
-      BACK_NAV_ACTIVE = false;
-    }
-    return true;
-  }
-  if (V === 'newperson') {
-    BACK_NAV_ACTIVE = true;
-    try { cancelNewPerson(); } finally { BACK_NAV_ACTIVE = false; }
-    return true;
-  }
-  if (V === 'newshop') {
-    BACK_NAV_ACTIVE = true;
-    try { cancelShopForm(); } finally { BACK_NAV_ACTIVE = false; }
-    return true;
-  }
-  if (V === 'openbal') {
-    BACK_NAV_ACTIVE = true;
-    try { obBack(); } finally { BACK_NAV_ACTIVE = false; }
-    return true;
-  }
-  if (V === 'pst') {
-    goPrevView('person', PID);
-    return true;
-  }
-  if (V === 'person') {
-    goPrevView('people');
-    return true;
-  }
-  if (V !== 'home') {
-    goPrevView('home');
-    return true;
-  }
-  requestExitApp();
-  return true;
-}
-
 function render() {
   updateShopBadge();
   if ((V === 'person' || V === 'pst') && !S.people.find(x => x.id === PID)) V = 'people';
-  const curPid = (V === 'person' || V === 'pst') ? PID : 0;
-  if (LAST_V && (V !== LAST_V || curPid !== LAST_PID)) {
-    if (!BACK_NAV_ACTIVE) {
-      if (V === 'home') {
-        NAV_HIST = [];
-      } else if (['home', 'people', 'stmt', 'rep', 'bak', 'set', 'person', 'pst'].includes(LAST_V)) {
-        const top = NAV_HIST[NAV_HIST.length - 1];
-        if (!top || top.v !== LAST_V || top.pid !== LAST_PID) {
-          NAV_HIST.push({ v: LAST_V, pid: LAST_PID });
-          if (NAV_HIST.length > 25) NAV_HIST = NAV_HIST.slice(-25);
-        }
-      }
-    }
-  }
-  LAST_V = V;
-  LAST_PID = curPid;
   ['home', 'people', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
     const isPplForm = (V === 'form' && (F.mode === 'open' || F.ret === 'people' || F.ret === 'person')) || V === 'openbal' || V === 'newperson';
     const isShopSet = V === 'newshop';
@@ -7468,6 +7343,7 @@ function render() {
       rp('pid');
       if (F.mode === 'tr') rp('pid2');
       rf();
+      renderDuoCard();
       updateTopPersonCard();
     }
   }
