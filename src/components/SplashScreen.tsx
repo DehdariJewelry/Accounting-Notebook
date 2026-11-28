@@ -12,7 +12,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
       setShouldRender(true);
       return;
     }
-    const timer = window.setTimeout(() => setShouldRender(false), 480);
+    const timer = window.setTimeout(() => setShouldRender(false), 320);
     return () => window.clearTimeout(timer);
   }, [visible]);
 
@@ -26,25 +26,25 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
       role="status"
       aria-live="polite"
       aria-label="در حال بارگذاری دفتر حساب طلافروشی"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#2e3746_0%,#232a34_55%,#191f28_100%)] px-6 text-center transition-all duration-500 ease-out select-none ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#2e3746_0%,#232a34_55%,#191f28_100%)] px-6 text-center transition-all duration-300 ease-out select-none ${
         visible
           ? 'opacity-100 scale-100 pointer-events-auto'
-          : 'opacity-0 scale-[1.03] pointer-events-none'
+          : 'opacity-0 scale-[1.02] pointer-events-none'
       }`}
     >
-      {/* Warm gold ambient aura */}
+      {/* Unified golden aura expanding as logo pieces assemble */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-1/2 h-80 w-80 -translate-x-1/2 -translate-y-[58%] rounded-full bg-amber-400/12 blur-3xl"
+        className="gl-aura-bloom pointer-events-none absolute top-1/2 left-1/2 h-96 w-96 rounded-full bg-amber-400/15 blur-3xl"
       />
 
-      {/* Multi-part assembling brand emblem */}
+      {/* Single unified multi-part assembling emblem */}
       <div className="relative flex flex-col items-center">
-        <div className="relative overflow-hidden rounded-[28px] p-[2px] bg-gradient-to-br from-[#fbe187]/75 via-[#e2b44b]/35 to-[#b9821f]/15 shadow-[0_18px_50px_rgba(0,0,0,0.55)]">
-          <div className="relative overflow-hidden rounded-[26px] bg-[#212832] p-3">
+        <div className="gl-logo-lock relative overflow-hidden rounded-[38px] p-[2px] bg-gradient-to-br from-[#fde99e]/80 via-[#e2b44b]/40 to-[#b9821f]/15 shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
+          <div className="relative overflow-hidden rounded-[36px] bg-[#212832] p-4 sm:p-5">
             <svg
               viewBox="0 0 120 120"
-              className="h-24 w-24 overflow-visible sm:h-28 sm:w-28"
+              className="h-40 w-40 overflow-visible sm:h-48 sm:w-48"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
@@ -80,7 +80,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                   rx="24"
                   fill="#232a34"
                   stroke="url(#glGoldLight)"
-                  strokeOpacity="0.24"
+                  strokeOpacity="0.28"
                   strokeWidth="1.5"
                 />
               </g>
@@ -180,7 +180,6 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
 
               {/* Faceted Gold Diamond overlapping bottom-right */}
               <g className="gl-anim-diamond">
-                {/* Dark separation outline so diamond pops cleanly over ledger */}
                 <polygon
                   points="69,66 95,66 105,78 82,104 59,78"
                   fill="#232a34"
@@ -194,29 +193,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
               </g>
             </svg>
 
-            {/* Diagonal gold sheen sweep after pieces join */}
+            {/* Diagonal gold sheen sweep right as parts lock */}
             <div
               aria-hidden="true"
-              className="gl-logo-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#fff6cc]/35 to-transparent"
+              className="gl-logo-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#fff6cc]/40 to-transparent"
             />
           </div>
         </div>
 
         {/* Brand title & subtitle */}
-        <h1 className="gl-splash-title mt-6 text-xl font-bold tracking-tight text-[#f3f5f9] sm:text-2xl">
+        <h1 className="gl-splash-title mt-7 text-2xl font-bold tracking-tight text-[#f4f6fa] sm:text-[28px] text-balance">
           دفتر حساب طلافروشی
         </h1>
-        <p className="gl-splash-sub mt-2 text-xs font-medium text-slate-300/80 sm:text-sm">
+        <p className="gl-splash-sub mt-2.5 text-xs font-medium text-slate-300/80 sm:text-sm">
           حسابداری دقیق طلا، سکه، چک و صورتحساب
         </p>
-
-        {/* Smooth gold shimmer indicator */}
-        <div
-          aria-hidden="true"
-          className="mt-7 h-1 w-36 overflow-hidden rounded-full bg-white/10"
-        >
-          <div className="gl-splash-bar h-full w-1/2 rounded-full bg-gradient-to-r from-[#b9821f] via-[#fbe187] to-[#e2b44b]" />
-        </div>
       </div>
     </div>
   );

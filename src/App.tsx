@@ -127,16 +127,28 @@ export default function App() {
     }
   }, []);
 
-  const performExit = useCallback(() => {
-    if (exitingRef.current) return;
-    exitingRef.current = true;
-    if (bounceTimerRef.current !== null) {
-      window.clearTimeout(bounceTimerRef.current);
-      bounceTimerRef.current = null;
+  const tryNativeHostClose = useCallback(() => {
+    const navAny = navigator as unknown as { app?: { exitApp?: () => void } };
+    const winAny = window as unknown as {
+      Android?: { exitApp?: () => void; closeApp?: () => void; finish?: () => void };
+      webkit?: { messageHandlers?: { exitApp?: { postMessage?: (arg: unknown) => void } } };
+    };
+    try {
+      navAny.app?.exitApp?.();
+    } catch {
+      // Ignore
     }
-    if (fallbackTimerRef.current !== null) {
-      window.clearTimeout(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
+    try {
+      winAny.Android?.exitApp?.();
+      winAny.Android?.closeApp?.();
+      winAny.Android?.finish?.();
+    } catch {
+      // Ignore
+    }
+    try {
+      winAny.webkit?.messageHandlers?.exitApp?.postMessage?.(null);
+    } catch {
+      // Ignore
     }
     try {
       window.close();
@@ -150,6 +162,20 @@ export default function App() {
     } catch {
       // Ignore cross-origin top close
     }
+  }, []);
+
+  const performExit = useCallback(() => {
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    if (bounceTimerRef.current !== null) {
+      window.clearTimeout(bounceTimerRef.current);
+      bounceTimerRef.current = null;
+    }
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    tryNativeHostClose();
     try {
       const st = window.history.state as { glIdx?: number } | null;
       const curIdx = typeof st?.glIdx === 'number' ? st.glIdx : 0;
@@ -165,15 +191,14 @@ export default function App() {
       } catch {
         // Ignore
       }
-      if (!document.hidden && !window.closed) {
-        topIdxRef.current = 0;
-        lastObservedIdxRef.current = 0;
-        exitingRef.current = false;
-        if (window.self !== window.top) {
-          initTrapStack();
-        }
-      }
-    }, 250);
+      topIdxRef.current = 0;
+      lastObservedIdxRef.current = 0;
+    }, 220);
+  }, [tryNativeHostClose]);
+
+  const resumeFromExit = useCallback(() => {
+    exitingRef.current = false;
+    initTrapStack();
   }, [initTrapStack]);
 
   const handleApplyUpdate = useCallback(() => {
@@ -264,8 +289,8 @@ export default function App() {
   }, [iframeReady, sendHostInfo]);
 
   useEffect(() => {
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1450);
-    const maxTimer = window.setTimeout(() => setIframeReady(true), 2800);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1050);
+    const maxTimer = window.setTimeout(() => setIframeReady(true), 2200);
     return () => {
       window.clearTimeout(minTimer);
       window.clearTimeout(maxTimer);
@@ -275,6 +300,7 @@ export default function App() {
   useEffect(() => {
     const hostWin = window as unknown as Record<string, unknown>;
     hostWin.__glPerformExitSync = () => performExit();
+    hostWin.__glResumeFromExitSync = () => resumeFromExit();
 
     try {
       const url = new URL(window.location.href);
@@ -367,6 +393,9 @@ export default function App() {
       if (hostWin.__glPerformExitSync) {
         delete hostWin.__glPerformExitSync;
       }
+      if (hostWin.__glResumeFromExitSync) {
+        delete hostWin.__glResumeFromExitSync;
+      }
       if (bounceTimerRef.current !== null) window.clearTimeout(bounceTimerRef.current);
       if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
       gestureEvents.forEach((evt) => {
@@ -374,7 +403,7 @@ export default function App() {
       });
       window.removeEventListener('popstate', onPopState);
     };
-  }, [ensureActivatedSlot, initTrapStack, performExit, postToLedger]);
+  }, [ensureActivatedSlot, initTrapStack, performExit, postToLedger, resumeFromExit]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {

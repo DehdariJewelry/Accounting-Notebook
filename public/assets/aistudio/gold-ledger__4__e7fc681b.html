@@ -2106,7 +2106,12 @@ function dlg(msg, o) {
     const i = m.querySelector('#mi2'), ok = m.querySelector('#ok'), no = m.querySelector('#no');
     const d = v => { m.remove(); r(v); };
     m._onBack = () => d(null);
-    if (ok) ok.onclick = () => { if (typeof o.onOkSync === 'function') { try { o.onOkSync(); } catch (e) {} } d(i ? i.value : true); };
+    if (ok) ok.onclick = () => {
+      if (typeof o.onOkSync === 'function') {
+        try { o.onOkSync(m, d); } catch (e) {}
+      }
+      if (!o.keepOpenOnOk) d(i ? i.value : true);
+    };
     if (no) no.onclick = () => d(null);
     if (i) {
       i.focus();
@@ -7258,6 +7263,16 @@ function executeConfirmedExitSync() {
     emergencyPersist();
     flush();
   } catch (e) {}
+  try {
+    if (navigator.app && typeof navigator.app.exitApp === 'function') navigator.app.exitApp();
+  } catch (e) {}
+  try {
+    if (window.Android) {
+      if (typeof window.Android.exitApp === 'function') window.Android.exitApp();
+      else if (typeof window.Android.closeApp === 'function') window.Android.closeApp();
+      else if (typeof window.Android.finish === 'function') window.Android.finish();
+    }
+  } catch (e) {}
   if (window.parent && window.parent !== window) {
     try {
       if (typeof window.parent.__glPerformExitSync === 'function') {
@@ -7282,18 +7297,28 @@ function executeConfirmedExitSync() {
   } catch (e) {}
   setTimeout(() => {
     try { window.close(); } catch (e) {}
-    if (!document.hidden && !window.closed) {
-      STANDALONE_TOP_IDX = 0;
-      STANDALONE_OBS_IDX = 0;
-      STANDALONE_EXITING = false;
-    }
-  }, 250);
+    STANDALONE_TOP_IDX = 0;
+    STANDALONE_OBS_IDX = 0;
+  }, 220);
+}
+
+function resumeFromExitSync() {
+  if (window.parent && window.parent !== window) {
+    try {
+      if (typeof window.parent.__glResumeFromExitSync === 'function') {
+        window.parent.__glResumeFromExitSync();
+      }
+    } catch (e) {}
+    return;
+  }
+  STANDALONE_EXITING = false;
+  ensureStandaloneTrap();
 }
 
 async function requestExitApp() {
   if (EXIT_CONFIRM_OPEN) return;
   EXIT_CONFIRM_OPEN = true;
-  let synced = false;
+  let exitWaitT = null;
   let ok = false;
   try {
     ok = !!(await dlg('', {
@@ -7305,22 +7330,47 @@ async function requestExitApp() {
       okLbl: 'خروج از برنامه',
       noLbl: 'ماندن در برنامه',
       focusNo: true,
-      onOkSync: () => {
-        synced = true;
+      keepOpenOnOk: true,
+      onOkSync: (modalEl, closeDlg) => {
         executeConfirmedExitSync();
+        const box = modalEl && modalEl.querySelector('.md');
+        if (box) {
+          box.innerHTML = '<p class="exit-title">در حال خروج از برنامه...</p><p class="exit-desc">اطلاعات دفتر حساب با اطمینان ذخیره شد.</p>';
+        }
+        const resumeToApp = () => {
+          if (exitWaitT) { clearTimeout(exitWaitT); exitWaitT = null; }
+          resumeFromExitSync();
+          closeDlg(false);
+        };
+        if (modalEl) modalEl._onBack = resumeToApp;
+        exitWaitT = setTimeout(() => {
+          exitWaitT = null;
+          let parentClosed = false;
+          try {
+            if (window.parent && window.parent !== window) parentClosed = !!window.parent.closed;
+          } catch (e) {}
+          if (document.hidden || window.closed || parentClosed) {
+            closeDlg(true);
+            return;
+          }
+          const md = modalEl && modalEl.querySelector('.md');
+          if (md) {
+            md.innerHTML =
+              '<p class="exit-title">اطلاعات با اطمینان ذخیره شد</p>' +
+              '<p class="exit-desc">مرورگر گوشی اجازه بستن خودکار برنامه را نمی‌دهد. برای بسته شدن کامل، یک بار دکمه بازگشت گوشی را بزنید یا پنجره را ببندید.</p>' +
+              '<div class="row"><button type="button" class="pri" id="no">بازگشت به برنامه</button></div>';
+            const backBtn = md.querySelector('#no');
+            if (backBtn) backBtn.onclick = resumeToApp;
+          }
+        }, 280);
       }
     }));
   } finally {
+    if (exitWaitT) { clearTimeout(exitWaitT); exitWaitT = null; }
     EXIT_CONFIRM_OPEN = false;
   }
-  if (!ok) {
-    if (!(window.parent && window.parent !== window)) {
-      ensureStandaloneTrap();
-    }
-    return;
-  }
-  if (!synced) {
-    executeConfirmedExitSync();
+  if (!ok && !(window.parent && window.parent !== window)) {
+    ensureStandaloneTrap();
   }
 }
 
