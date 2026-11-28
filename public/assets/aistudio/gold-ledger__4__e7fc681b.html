@@ -1541,9 +1541,30 @@ function boot() {
     LIFECYCLE_PERSIST_INIT = true;
     try {
       window.addEventListener('pagehide', emergencyPersist);
+      window.addEventListener('beforeunload', e => {
+        emergencyPersist();
+        if (DIRTY && !STANDALONE_EXITING) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') emergencyPersist();
       });
+      if (!(window.parent && window.parent !== window)) {
+        const st = window.history.state;
+        if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
+          window.history.replaceState({ glRole: 'root' }, '');
+          window.history.pushState({ glRole: 'guard' }, '');
+        } else if (st.glRole === 'root') {
+          window.history.pushState({ glRole: 'guard' }, '');
+        }
+        window.addEventListener('popstate', () => {
+          if (STANDALONE_EXITING) return;
+          try { window.history.pushState({ glRole: 'guard' }, ''); } catch (x) {}
+          handleAppBack();
+        });
+      }
     } catch (e) {}
   }
   bootShop();
@@ -1551,6 +1572,7 @@ function boot() {
 
 // ================= توابع کمکی و قالب‌بندی =================
 let V = 'home', PID = 0, F = {}, PQ = '', TXN = 40, CQ = 'open';
+let NAV_HIST = [], LAST_V = '', LAST_PID = 0, BACK_NAV_ACTIVE = false, EXIT_CONFIRM_OPEN = false, STANDALONE_EXITING = false;
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dg = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
@@ -1669,6 +1691,7 @@ function pdate(init) {
     mo.className = 'mo';
     document.body.appendChild(mo);
     const fin = v => { mo.remove(); res(v); };
+    mo._onBack = () => fin(null);
 
     const draw = () => {
       let h = '<div class="md">';
@@ -2006,6 +2029,7 @@ function dlg(msg, o) {
     document.body.appendChild(m);
     const i = m.querySelector('#mi2'), ok = m.querySelector('#ok'), no = m.querySelector('#no');
     const d = v => { m.remove(); r(v); };
+    m._onBack = () => d(null);
     if (ok) ok.onclick = () => d(i ? i.value : true);
     if (no) no.onclick = () => d(null);
     if (i) {
@@ -2025,6 +2049,7 @@ function pr(m, v) { return dlg(m, { inp: v || '' }); }
 function shw(t) {
   const m = document.createElement('div');
   m.className = 'mo';
+  m._onBack = () => m.remove();
   m.innerHTML = '<div class="md"><textarea id="stxa" rows="12" readonly></textarea><div class="row"><button class="pri" id="cp1">کپی متن</button><button class="bad" id="cl1">بستن</button></div></div>';
   document.body.appendChild(m);
   const a = m.querySelector('#stxa');
@@ -4277,6 +4302,7 @@ try {
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'gl:request-sync') syncHost('gl:sync');
+    else if (d.type === 'gl:handle-back') handleAppBack();
     else if (d.type === 'gl:host-info') {
       HOST_VER = d.version || HOST_VER;
       HOST_BUILD = d.buildTime || HOST_BUILD;
@@ -5109,6 +5135,7 @@ const fname = b => String(b).replace(/[\\/:*?"<>|\u200f\u200e]/g, '-').replace(/
 function wait(msg) {
   const m = document.createElement('div');
   m.className = 'mo';
+  m._noBack = true;
   m.innerHTML = `<div class="md"><p>${esc(msg)}</p></div>`;
   document.body.appendChild(m);
   return () => m.remove();
@@ -5853,6 +5880,7 @@ async function deleteShop(id) {
 function openShopModal() {
   const mo = document.createElement('div');
   mo.className = 'mo';
+  mo._onBack = () => mo.remove();
   const draw = () => {
     mo.innerHTML = `<div class="md">
       <div class="top" style="margin-bottom:6px"><h3 style="margin:0">انتخاب و مدیریت مغازه</h3><button type="button" class="sm" id="shm-x">بستن</button></div>
@@ -6613,6 +6641,11 @@ function vSet() {
         </div>
         <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
       </div>
+      <div class="card">
+        <div class="lbl">خروج از برنامه</div>
+        <p class="hint">پیش از خروج، آخرین تغییرات به‌صورت خودکار ذخیره و پیام تأیید نمایش داده می‌شود.</p>
+        <button type="button" class="bad wide" style="margin-top:8px" onclick="requestExitApp()">خروج از برنامه</button>
+      </div>
     </div>`;
   } else if (SET_TAB === 'shops') {
     body = `<div class="mob-scroll">
@@ -6987,9 +7020,145 @@ async function importCSVFile(e) {
   await al(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${fa(plan.txs.length)} تراکنش و ${fa(plan.newPeople.length)} شخص جدید به «${curShop().name}» اضافه شد.`);
 }
 
+function goPrevView(fallbackV, fallbackPid) {
+  BACK_NAV_ACTIVE = true;
+  try {
+    while (NAV_HIST.length) {
+      const prev = NAV_HIST.pop();
+      if (!prev) continue;
+      if (prev.v === 'person' && !S.people.some(x => x.id === prev.pid)) continue;
+      if (prev.v !== V || (['person', 'pst'].includes(prev.v) && prev.pid !== PID)) {
+        go(prev.v, prev.pid || undefined);
+        return;
+      }
+    }
+    go(fallbackV || 'home', fallbackPid || undefined);
+  } finally {
+    BACK_NAV_ACTIVE = false;
+  }
+}
+
+async function requestExitApp() {
+  if (EXIT_CONFIRM_OPEN) return;
+  EXIT_CONFIRM_OPEN = true;
+  let ok = false;
+  try {
+    ok = !!(await dlg('آیا می‌خواهید از برنامه خارج شوید؟\nتمام اطلاعات و تغییرات شما ذخیره شده است.', {
+      okLbl: 'خروج از برنامه',
+      noLbl: 'ماندن در برنامه'
+    }));
+  } finally {
+    EXIT_CONFIRM_OPEN = false;
+  }
+  if (!ok) return;
+  try {
+    emergencyPersist();
+    await flush();
+  } catch (e) {}
+  if (window.parent && window.parent !== window) {
+    try {
+      window.parent.postMessage({ type: 'gl:confirm-exit' }, window.location.origin);
+      return;
+    } catch (e) {}
+  }
+  STANDALONE_EXITING = true;
+  try { window.close(); } catch (e) {}
+  try {
+    if (window.history.length > 2) window.history.go(-2);
+    else window.history.back();
+  } catch (e) {}
+  setTimeout(() => {
+    if (!document.hidden) {
+      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--tx);text-align:center"><div class="card" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0 0 8px">از برنامه خارج شدید</h2><p class="hint" style="margin:0 0 16px">اطلاعات دفتر حساب شما با اطمینان ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.</p><button type="button" class="pri wide" onclick="location.reload()">ورود مجدد به دفتر حساب</button></div></div>';
+    }
+  }, 320);
+}
+
+function handleAppBack() {
+  const mos = Array.from(document.querySelectorAll('.mo'));
+  if (mos.length) {
+    const top = mos[mos.length - 1];
+    if (top._noBack) return true;
+    if (typeof top._onBack === 'function') {
+      top._onBack();
+      return true;
+    }
+    top.remove();
+    return true;
+  }
+  if (V === 'form') {
+    if (F.pickOpen) {
+      F.pickOpen = false;
+      rp('pid');
+      return true;
+    }
+    if (F.step === 2 && !F.edit && F.ret !== 'person') {
+      F.step = 1;
+      F.pid = 0;
+      render();
+      window.scrollTo(0, 0);
+      return true;
+    }
+    BACK_NAV_ACTIVE = true;
+    try {
+      if (F.edit || (F.ret === 'person' && F.pid)) go('person', F.pid);
+      else if (F.ret === 'people') go('people');
+      else go('home');
+    } finally {
+      BACK_NAV_ACTIVE = false;
+    }
+    return true;
+  }
+  if (V === 'newperson') {
+    BACK_NAV_ACTIVE = true;
+    try { cancelNewPerson(); } finally { BACK_NAV_ACTIVE = false; }
+    return true;
+  }
+  if (V === 'newshop') {
+    BACK_NAV_ACTIVE = true;
+    try { cancelShopForm(); } finally { BACK_NAV_ACTIVE = false; }
+    return true;
+  }
+  if (V === 'openbal') {
+    BACK_NAV_ACTIVE = true;
+    try { obBack(); } finally { BACK_NAV_ACTIVE = false; }
+    return true;
+  }
+  if (V === 'pst') {
+    goPrevView('person', PID);
+    return true;
+  }
+  if (V === 'person') {
+    goPrevView('people');
+    return true;
+  }
+  if (V !== 'home') {
+    goPrevView('home');
+    return true;
+  }
+  requestExitApp();
+  return true;
+}
+
 function render() {
   updateShopBadge();
   if ((V === 'person' || V === 'pst') && !S.people.find(x => x.id === PID)) V = 'people';
+  const curPid = (V === 'person' || V === 'pst') ? PID : 0;
+  if (LAST_V && (V !== LAST_V || curPid !== LAST_PID)) {
+    if (!BACK_NAV_ACTIVE) {
+      if (V === 'home') {
+        NAV_HIST = [];
+      } else if (['home', 'people', 'stmt', 'rep', 'bak', 'set', 'person', 'pst'].includes(LAST_V)) {
+        const top = NAV_HIST[NAV_HIST.length - 1];
+        if (!top || top.v !== LAST_V || top.pid !== LAST_PID) {
+          NAV_HIST.push({ v: LAST_V, pid: LAST_PID });
+          if (NAV_HIST.length > 25) NAV_HIST = NAV_HIST.slice(-25);
+        }
+      }
+    }
+  }
+  LAST_V = V;
+  LAST_PID = curPid;
   ['home', 'people', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
     const isPplForm = (V === 'form' && (F.mode === 'open' || F.ret === 'people' || F.ret === 'person')) || V === 'openbal' || V === 'newperson';
     const isShopSet = V === 'newshop';

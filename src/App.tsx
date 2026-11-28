@@ -37,6 +37,10 @@ export default function App() {
   const [chartData, setChartData] = useState<ChartSyncPayload | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [minDelayDone, setMinDelayDone] = useState(false);
+  const [appExited, setAppExited] = useState(false);
+  const exitingRef = useRef(false);
+  const chartOpenRef = useRef(false);
+  const whatsNewOpenRef = useRef(false);
 
   const {
     currentVersion,
@@ -57,6 +61,57 @@ export default function App() {
     openWhatsNew,
     closeWhatsNew,
   } = useAppUpdate();
+
+  const closeWhatsNewRef = useRef(closeWhatsNew);
+  closeWhatsNewRef.current = closeWhatsNew;
+  chartOpenRef.current = chartOpen;
+  whatsNewOpenRef.current = whatsNewOpen;
+
+  const ensureBackGuard = useCallback(() => {
+    if (exitingRef.current) return;
+    try {
+      const st = window.history.state as { glRole?: string } | null;
+      if (!st || (st.glRole !== 'root' && st.glRole !== 'guard')) {
+        window.history.replaceState({ glRole: 'root' }, '');
+        window.history.pushState({ glRole: 'guard' }, '');
+      } else if (st.glRole === 'root') {
+        window.history.pushState({ glRole: 'guard' }, '');
+      }
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, []);
+
+  const performExit = useCallback(() => {
+    exitingRef.current = true;
+    try {
+      window.close();
+    } catch {
+      // Ignore blocked window.close
+    }
+    try {
+      if (window.history.length > 2) {
+        window.history.go(-2);
+      } else {
+        window.history.back();
+      }
+    } catch {
+      // Ignore history navigation errors
+    }
+    window.setTimeout(() => {
+      if (!document.hidden) {
+        setAppExited(true);
+      }
+    }, 320);
+  }, []);
+
+  const handleReenter = useCallback(() => {
+    exitingRef.current = false;
+    setAppExited(false);
+    window.setTimeout(() => {
+      ensureBackGuard();
+    }, 60);
+  }, [ensureBackGuard]);
 
   const postToLedger = useCallback((message: Record<string, unknown>) => {
     try {
@@ -112,13 +167,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    ensureBackGuard();
+    const onPopState = () => {
+      if (exitingRef.current) return;
+      try {
+        window.history.pushState({ glRole: 'guard' }, '');
+      } catch {
+        // Ignore history push errors
+      }
+      if (chartOpenRef.current) {
+        setChartOpen(false);
+        return;
+      }
+      if (whatsNewOpenRef.current) {
+        closeWhatsNewRef.current();
+        return;
+      }
+      postToLedger({ type: 'gl:handle-back' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [ensureBackGuard, postToLedger]);
+
+  useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {
       if (event.origin !== window.location.origin) return;
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'gl:sync' && msg.payload) {
+        ensureBackGuard();
         setChartData(msg.payload);
+      } else if (msg.type === 'gl:confirm-exit') {
+        performExit();
       } else if (msg.type === 'gl:open-chart' && msg.payload) {
         setChartData(msg.payload);
         setChartOpen(true);
@@ -162,7 +243,9 @@ export default function App() {
     checkForUpdates,
     currentReleaseNotes,
     currentVersion,
+    ensureBackGuard,
     openWhatsNew,
+    performExit,
     postToLedger,
     remoteVersion,
     sendHostInfo,
@@ -180,6 +263,29 @@ export default function App() {
   }, [chartOpen]);
 
   const showSplash = !(iframeReady && minDelayDone);
+
+  if (appExited) {
+    return (
+      <div
+        dir="rtl"
+        className="flex min-h-screen w-full items-center justify-center bg-[#232a34] p-6 text-slate-100"
+      >
+        <div className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-[#2b3340] p-6 text-center shadow-xl">
+          <h2 className="mb-2 text-lg font-bold text-white">از برنامه خارج شدید</h2>
+          <p className="mb-5 text-sm leading-6 text-slate-300">
+            اطلاعات دفتر حساب شما با اطمینان ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.
+          </p>
+          <button
+            type="button"
+            onClick={handleReenter}
+            className="w-full cursor-pointer rounded-xl bg-amber-500 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400"
+          >
+            ورود مجدد به دفتر حساب
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
