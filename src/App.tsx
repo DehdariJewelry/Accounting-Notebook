@@ -141,20 +141,13 @@ export default function App() {
     try {
       window.close();
     } catch {
-      // Ignore blocked window.close
-    }
-    try {
-      const st = window.history.state as { glIdx?: number } | null;
-      const curIdx = typeof st?.glIdx === 'number' ? st.glIdx : topIdxRef.current;
-      window.history.go(-(Math.max(0, curIdx) + 1));
-    } catch {
-      // Ignore history navigation errors
+      // Ignore browser tab close restrictions
     }
     window.setTimeout(() => {
       if (!document.hidden) {
         setAppExited(true);
       }
-    }, 300);
+    }, 120);
   }, []);
 
   const handleReenter = useCallback(() => {

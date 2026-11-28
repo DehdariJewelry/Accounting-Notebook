@@ -566,7 +566,7 @@ small, .wd { color: var(--mut); }
 .mo.exit-dlg .exit-desc { font-size: 14.5px; color: var(--mut); margin: 0 0 18px; line-height: 1.7; text-align: center; }
 .mo.exit-dlg .row { gap: 12px; justify-content: center; align-items: center; }
 .mo.exit-dlg .row button { flex: 1 1 0%; min-width: 135px; max-width: 185px; min-height: 54px; padding: 14px 16px; font-size: 16.5px; font-weight: 800; border-radius: 12px; }
-.mo.exit-dlg .row button#ok { background: #dc2626; border-color: #dc2626; color: #ffffff; }
+.mo.exit-dlg .row button#ok { background: #992b2b; border-color: #7f2020; color: #ffffff; }
 .mo.exit-dlg .row button#no { background: var(--ac); border-color: var(--ac); color: var(--acf); }
 .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin: 8px 0; }
 .cg b { text-align: center; color: var(--mut); font-size: 14px; }
@@ -7279,9 +7279,12 @@ async function requestExitApp() {
   }
   try {
     emergencyPersist();
-    await flush();
+    flush();
   } catch (e) {}
   if (window.parent && window.parent !== window) {
+    try {
+      window.parent.close();
+    } catch (e) {}
     try {
       window.parent.postMessage({ type: 'gl:confirm-exit' }, window.location.origin);
       return;
@@ -7291,16 +7294,11 @@ async function requestExitApp() {
   if (STANDALONE_BOUNCE_T) { clearTimeout(STANDALONE_BOUNCE_T); STANDALONE_BOUNCE_T = null; }
   if (STANDALONE_FB_T) { clearTimeout(STANDALONE_FB_T); STANDALONE_FB_T = null; }
   try { window.close(); } catch (e) {}
-  try {
-    const st = window.history.state;
-    const curIdx = (st && typeof st.glIdx === 'number') ? st.glIdx : STANDALONE_TOP_IDX;
-    window.history.go(-(Math.max(0, curIdx) + 1));
-  } catch (e) {}
   setTimeout(() => {
     if (!document.hidden) {
       document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--tx);text-align:center"><div class="card" style="max-width:360px;width:100%;padding:22px"><h2 style="margin:0 0 8px">از برنامه خارج شدید</h2><p class="hint" style="margin:0 0 16px">اطلاعات دفتر حساب شما ذخیره شده است. می‌توانید این صفحه را ببندید یا دوباره وارد برنامه شوید.</p><button type="button" class="pri wide" onclick="location.reload()">ورود مجدد به دفتر حساب</button></div></div>';
     }
-  }, 300);
+  }, 120);
 }
 
 function handleAppBack() {
