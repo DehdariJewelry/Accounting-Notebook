@@ -321,19 +321,19 @@ function recalculateFormTotals(srcField) {
         eqEl.textContent = '';
       }
       if (FORM_STATE.mode === 'cv') updateConvertPreview();
-      updateTwoSidedPreview();
+      refreshTwoSidedCalculations();
       return;
     }
     const w = parseNumber(byId('fw').value);
     if (m && w) setMoneyInputRial(totEl, Math.round(w * m / getMizanDivisor()));
     else setMoneyInputRial(totEl, 0);
     if (FORM_STATE.mode === 'cv') updateConvertPreview();
-    updateTwoSidedPreview();
+    refreshTwoSidedCalculations();
     return;
   }
   const r = +byId('rt').dataset.r || 0, q = readFormQuantityData().q;
   if (r && q) setMoneyInputRial(totEl, Math.round(r * q));
   else setMoneyInputRial(totEl, 0);
   if (FORM_STATE.mode === 'cv') updateConvertPreview();
-  updateTwoSidedPreview();
+  refreshTwoSidedCalculations();
 }

@@ -197,6 +197,7 @@ function openTransactionForm(mode, pid, ret) {
     pfMode: 'pct',
     pfVal: '',
     pfAmtR: 0,
+    duoTotR: 0,
     ret: ret || defaultRet
   };
   renderApp();
@@ -411,9 +412,9 @@ function buildCategorizedPeopleHtml(opts) {
 function captureFormDraft() {
   const valOf = id => (byId(id) ? byId(id).value : undefined);
   const rialOf = id => (byId(id) ? Math.round(+byId(id).dataset.r || 0) : undefined);
-  const pfMode = FORM_STATE.pfMode === 'amt' ? 'amt' : 'pct';
-  if (pfMode === 'pct' && byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
-  if (pfMode === 'amt' && byId('duo_pf_amt')) FORM_STATE.pfAmtR = Math.round(+byId('duo_pf_amt').dataset.r || 0);
+  if (byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
+  if (byId('duo_pf_amt')) FORM_STATE.pfAmtR = Math.round(+byId('duo_pf_amt').dataset.r || 0);
+  if (byId('duo_tot2')) FORM_STATE.duoTotR = Math.round(+byId('duo_tot2').dataset.r || 0);
   if (byId('fp_party')) FORM_STATE.party = byId('fp_party').value;
   FORM_STATE._draft = {
     fw: valOf('fw'),
@@ -525,7 +526,7 @@ function buildTwoSidedCardHtml() {
   const m = FORM_STATE.mode;
   if (!(m === 'buy' || m === 'sell') || FORM_STATE.edit) return '';
   const on = !!FORM_STATE.duo;
-  const pfMode = FORM_STATE.pfMode === 'amt' ? 'amt' : 'pct';
+  const pfMode = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
   const subTxt = m === 'buy'
     ? 'کالا را از شخص اول می‌خرید و هم‌زمان با سود به شخص دوم می‌فروشید'
     : 'کالا را هم‌زمان از شخص دوم تأمین می‌کنید و با سود به شخص اول می‌فروشید';
@@ -533,14 +534,20 @@ function buildTwoSidedCardHtml() {
     return `<button type="button" class="duo-tog" onclick="toggleTwoSidedTrade(true)"><span><span>معامله دوطرفه (اختیاری)</span><small>${subTxt}</small></span><span class="duo-badge">خاموش</span></button>`;
   }
   const p2Lbl = m === 'buy' ? 'فروش هم‌زمان به شخص دوم (خریدار)' : 'تأمین/خرید هم‌زمان از شخص دوم (فروشنده)';
+  const tot2Lbl = m === 'buy' ? 'مبلغ نهایی فروش به شخص دوم' : 'مبلغ نهایی خرید از شخص دوم';
+  const srcTag = k => `<span class="duo-src-tag" id="duo_src_${k}">${pfMode === k ? '(مبنا)' : ''}</span>`;
   return `<button type="button" class="duo-tog on" onclick="toggleTwoSidedTrade(false)"><span><span>معامله دوطرفه فعال است</span><small>${subTxt}</small></span><span class="duo-badge">روشن</span></button>` +
     `<div style="margin-top:10px"><div class="lbl">${p2Lbl}</div><div id="pp2"></div></div>` +
-    `<div style="margin-top:10px"><div class="lbl">نوع و مقدار سود شما</div>` +
-    `<div class="cards two" style="margin-bottom:8px"><button type="button" class="chip${pfMode === 'pct' ? ' on' : ''}" onclick="setTwoSidedProfitMode('pct')">سود درصدی (٪)</button><button type="button" class="chip${pfMode === 'amt' ? ' on' : ''}" onclick="setTwoSidedProfitMode('amt')">سود مبلغی (<span class="cu">${getCurrencyName()}</span>)</button></div>` +
-    (pfMode === 'pct'
-      ? renderTextFieldHtml('duo_pf_pct', 'درصد سود (٪)', `inputmode="decimal" value="${escapeHtml(FORM_STATE.pfVal || '')}" placeholder="مثلاً ۱ یا ۱/۵" oninput="FORM_STATE.pfVal=this.value;updateTwoSidedPreview()"`)
-      : renderMoneyFieldHtml('duo_pf_amt', 'مبلغ سود', `placeholder="مثال: ۱۵۰۰۰۰۰"`)) +
-    `<div class="duo-prev" id="duo_prev"></div></div>`;
+    `<div style="margin-top:10px">` +
+      `<div class="lbl" style="margin-bottom:2px">تعیین سود یا مبلغ نهایی</div>` +
+      `<small class="duo-calc-hint">فقط یکی از ۳ گزینه زیر را وارد کنید؛ دو گزینه دیگر و سود شما خودکار محاسبه می‌شوند.</small>` +
+      `<div class="duo" style="margin-bottom:8px">` +
+        `<div class="duo-field-wrap${pfMode === 'pct' ? ' src' : ''}" id="duo_box_pct">${renderTextFieldHtml('duo_pf_pct', 'درصد سود (٪)' + srcTag('pct'), `inputmode="decimal" value="${escapeHtml(FORM_STATE.pfVal || '')}" placeholder="مثلاً ۱ یا ۱/۵" oninput="onTwoSidedFieldInput('pct')"`)}</div>` +
+        `<div class="duo-field-wrap${pfMode === 'amt' ? ' src' : ''}" id="duo_box_amt">${renderMoneyFieldHtml('duo_pf_amt', 'مبلغ سود' + srcTag('amt'), `placeholder="مثلاً ۱۵۰۰۰۰۰۰"`)}</div>` +
+      `</div>` +
+      `<div class="duo-field-wrap${pfMode === 'tot' ? ' src' : ''}" id="duo_box_tot">${renderMoneyFieldHtml('duo_tot2', tot2Lbl + srcTag('tot'), `placeholder="مثال: ۵۰۰۰۰۰۰۰۰"`)}</div>` +
+      `<div class="duo-prev" id="duo_prev"></div>` +
+    `</div>`;
 }
 
 function renderTwoSidedCard() {
@@ -550,10 +557,11 @@ function renderTwoSidedCard() {
   card.innerHTML = buildTwoSidedCardHtml();
   if (FORM_STATE.duo) {
     renderPersonSelector('pid2');
-    if (FORM_STATE.pfMode === 'amt' && byId('duo_pf_amt') && FORM_STATE.pfAmtR) {
-      setMoneyInputRial(byId('duo_pf_amt'), FORM_STATE.pfAmtR);
-    }
-    updateTwoSidedPreview();
+    const pfMode = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
+    if (byId('duo_pf_pct') && FORM_STATE.pfVal) byId('duo_pf_pct').value = FORM_STATE.pfVal;
+    if (byId('duo_pf_amt') && FORM_STATE.pfAmtR) setMoneyInputRial(byId('duo_pf_amt'), FORM_STATE.pfAmtR);
+    if (byId('duo_tot2') && FORM_STATE.duoTotR) setMoneyInputRial(byId('duo_tot2'), FORM_STATE.duoTotR);
+    syncTwoSidedFields(pfMode);
   }
 }
 
@@ -564,9 +572,56 @@ function toggleTwoSidedTrade(on) {
   updateTopPersonCard();
 }
 
-function setTwoSidedProfitMode(mode) {
-  FORM_STATE.pfMode = mode === 'amt' ? 'amt' : 'pct';
-  renderTwoSidedCard();
+function formatTwoSidedPctValue(v) {
+  if (!Number.isFinite(v)) return '';
+  const r = Math.round(v * 100) / 100;
+  return String(r);
+}
+
+function onTwoSidedFieldInput(src) {
+  if (!FORM_STATE.duo) return;
+  const key = ['pct', 'amt', 'tot'].includes(src) ? src : 'pct';
+  FORM_STATE.pfMode = key;
+  if (key === 'pct' && byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
+  if (key === 'amt' && byId('duo_pf_amt')) FORM_STATE.pfAmtR = Math.round(+byId('duo_pf_amt').dataset.r || 0);
+  if (key === 'tot' && byId('duo_tot2')) FORM_STATE.duoTotR = Math.round(+byId('duo_tot2').dataset.r || 0);
+  syncTwoSidedFields(key);
+}
+
+function refreshTwoSidedCalculations() {
+  if (!FORM_STATE.duo || FORM_STATE.edit || !(FORM_STATE.mode === 'buy' || FORM_STATE.mode === 'sell')) return;
+  const key = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
+  syncTwoSidedFields(key);
+}
+
+function syncTwoSidedFields(skipSrc) {
+  const pfMode = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
+  ['pct', 'amt', 'tot'].forEach(k => {
+    const box = byId('duo_box_' + k);
+    if (box) box.className = 'duo-field-wrap' + (pfMode === k ? ' src' : '');
+    const tag = byId('duo_src_' + k);
+    if (tag) tag.textContent = pfMode === k ? '(مبنا)' : '';
+  });
+  const c = computeTwoSidedTrade();
+  if (!c.active) { updateTwoSidedPreview(); return; }
+  const isValid = c.hasDriverInput && c.mainTot > 0 && c.buyTot > 0 && c.sellTot > 0 && c.profit >= 0 && (pfMode !== 'tot' || c.tot2R > 0);
+
+  if (skipSrc !== 'pct' && byId('duo_pf_pct')) {
+    const val = isValid ? formatTwoSidedPctValue(c.effPct) : '';
+    byId('duo_pf_pct').value = val;
+    FORM_STATE.pfVal = val;
+  }
+  if (skipSrc !== 'amt' && byId('duo_pf_amt')) {
+    const amt = isValid ? c.profit : 0;
+    setMoneyInputRial(byId('duo_pf_amt'), amt);
+    FORM_STATE.pfAmtR = amt;
+  }
+  if (skipSrc !== 'tot' && byId('duo_tot2')) {
+    const t2 = isValid ? (c.m === 'buy' ? c.sellTot : c.buyTot) : 0;
+    setMoneyInputRial(byId('duo_tot2'), t2);
+    FORM_STATE.duoTotR = t2;
+  }
+  updateTwoSidedPreview();
 }
 
 function computeTwoSidedTrade() {
@@ -577,17 +632,39 @@ function computeTwoSidedTrade() {
   const dec = getUnitMeta(u)[3];
   const humanQ = qv ? (qv / 10 ** dec) : 0;
   const mainTot = byId('tot') ? Math.round(+byId('tot').dataset.r || 0) : 0;
-  const pfMode = FORM_STATE.pfMode === 'amt' ? 'amt' : 'pct';
-  const pct = byId('duo_pf_pct') ? parseNumber(byId('duo_pf_pct').value) : parseNumber(FORM_STATE.pfVal || '');
-  const pfAmtR = byId('duo_pf_amt') ? Math.round(+byId('duo_pf_amt').dataset.r || 0) : Math.round(+FORM_STATE.pfAmtR || 0);
+  const pfMode = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
+  const pctRaw = byId('duo_pf_pct') ? byId('duo_pf_pct').value : (FORM_STATE.pfVal || '');
+  const pct = parseNumber(pctRaw);
+  const pfAmtEl = byId('duo_pf_amt');
+  const pfAmtR = pfAmtEl ? Math.round(+pfAmtEl.dataset.r || 0) : Math.round(+FORM_STATE.pfAmtR || 0);
+  const tot2El = byId('duo_tot2');
+  const tot2R = tot2El ? Math.round(+tot2El.dataset.r || 0) : Math.round(+FORM_STATE.duoTotR || 0);
+
+  const hasDriverInput = pfMode === 'pct'
+    ? String(pctRaw).trim() !== ''
+    : pfMode === 'amt'
+      ? (pfAmtEl ? String(pfAmtEl.value || '').trim() !== '' : pfAmtR > 0)
+      : tot2R > 0;
+
   let buyTot = 0, sellTot = 0, profit = 0;
   if (m === 'buy') {
     buyTot = mainTot;
-    profit = pfMode === 'amt' ? pfAmtR : Math.round(buyTot * pct / 100);
-    sellTot = buyTot + profit;
+    if (pfMode === 'tot') {
+      sellTot = tot2R;
+      profit = tot2R > 0 ? (sellTot - buyTot) : 0;
+    } else if (pfMode === 'amt') {
+      profit = pfAmtR;
+      sellTot = buyTot + profit;
+    } else {
+      profit = Math.round(buyTot * pct / 100);
+      sellTot = buyTot + profit;
+    }
   } else {
     sellTot = mainTot;
-    if (pfMode === 'amt') {
+    if (pfMode === 'tot') {
+      buyTot = tot2R;
+      profit = tot2R > 0 ? (sellTot - buyTot) : 0;
+    } else if (pfMode === 'amt') {
       profit = pfAmtR;
       buyTot = sellTot - profit;
     } else {
@@ -601,7 +678,7 @@ function computeTwoSidedTrade() {
   const mainMz = (u === 'g' && byId('mz')) ? Math.round(+byId('mz').dataset.r || 0) : 0;
   const buyMz = (u === 'g' && humanQ && buyTot > 0) ? (m === 'buy' && mainMz ? mainMz : Math.round(buyTot * getMizanDivisor() / humanQ)) : 0;
   const sellMz = (u === 'g' && humanQ && sellTot > 0) ? (m === 'sell' && mainMz ? mainMz : Math.round(sellTot * getMizanDivisor() / humanQ)) : 0;
-  return { active: true, m, u, q, qv, mainTot, pfMode, pct, pfAmtR, buyTot, sellTot, profit, effPct, buyRate, sellRate, buyMz, sellMz };
+  return { active: true, m, u, q, qv, mainTot, pfMode, pct, pfAmtR, tot2R, hasDriverInput, buyTot, sellTot, profit, effPct, buyRate, sellRate, buyMz, sellMz };
 }
 
 function updateTwoSidedPreview() {
@@ -611,13 +688,20 @@ function updateTwoSidedPreview() {
   if (!c.active) { box.innerHTML = ''; return; }
   const sellerName = c.m === 'buy' ? getPersonName(FORM_STATE.pid) : (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'انتخاب نشده');
   const buyerName = c.m === 'buy' ? (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'انتخاب نشده') : getPersonName(FORM_STATE.pid);
-  const bad = c.mainTot > 0 && (c.buyTot <= 0 || c.sellTot <= 0 || c.profit < 0);
   if (!c.mainTot || !c.qv) {
     box.innerHTML = '<small>مقدار و مبلغ یا مظنه معامله را وارد کنید تا حساب خرید، فروش و سود دوطرفه محاسبه شود.</small>';
     return;
   }
+  if (c.pfMode === 'tot' && !c.tot2R) {
+    box.innerHTML = `<small>${c.m === 'buy' ? 'مبلغ نهایی فروش به شخص دوم' : 'مبلغ نهایی خرید از شخص دوم'} (یا درصد/مبلغ سود) را وارد کنید تا حساب و درصد سود محاسبه شود.</small>`;
+    return;
+  }
+  const bad = c.mainTot > 0 && (c.buyTot <= 0 || c.sellTot <= 0 || c.profit < 0);
   if (bad) {
-    box.innerHTML = '<b class="c" style="font-size:13px">مقدار سود نامعتبر است (مبلغ خرید نباید صفر یا منفی شود).</b>';
+    const errTxt = c.pfMode === 'tot'
+      ? (c.m === 'buy' ? 'مبلغ نهایی فروش نباید کمتر از مبلغ خرید باشد.' : 'مبلغ نهایی خرید باید مثبت و حداکثر برابر مبلغ فروش باشد.')
+      : 'مقدار سود نامعتبر است (مبلغ خرید نباید صفر یا منفی شود).';
+    box.innerHTML = `<b class="c" style="font-size:13px">${errTxt}</b>`;
     return;
   }
   const rateLbl = c.u === 'g'
@@ -1004,10 +1088,13 @@ async function submitTransactionImpl() {
       if (!mainMz) return showAlert('مظنه را وارد کنید.');
     }
     const dc = computeTwoSidedTrade();
+    if (dc.pfMode === 'tot' && !dc.tot2R) return showAlert(m === 'buy' ? 'مبلغ نهایی فروش را وارد کنید (یا درصد/مبلغ سود را بنویسید).' : 'مبلغ نهایی خرید را وارد کنید (یا درصد/مبلغ سود را بنویسید).');
     if (dc.pfMode === 'pct' && dc.pct < 0) return showAlert('درصد سود نمی‌تواند منفی باشد.');
     if (dc.pfMode === 'amt' && dc.pfAmtR < 0) return showAlert('مبلغ سود نمی‌تواند منفی باشد.');
     if (dc.buyTot <= 0 || dc.sellTot <= 0 || dc.profit < 0) {
-      return showAlert('مقدار سود یا مبلغ معامله دوطرفه نامعتبر است.');
+      return showAlert(dc.pfMode === 'tot'
+        ? (m === 'buy' ? 'مبلغ نهایی فروش نباید کمتر از مبلغ خرید باشد.' : 'مبلغ نهایی خرید باید مثبت و حداکثر برابر مبلغ فروش باشد.')
+        : 'مقدار سود یا مبلغ معامله دوطرفه نامعتبر است.');
     }
     const ex = u === 'g' ? q.q * mainMz / getMizanDivisor() : (+byId('rt').dataset.r || 0) * q.q;
     if (!isGoldAmountMode() && ex > 0 && Math.abs(tot - ex) > Math.max(10, ex * 0.005) &&
@@ -1017,7 +1104,7 @@ async function submitTransactionImpl() {
     const sellerPid = m === 'buy' ? FORM_STATE.pid : FORM_STATE.pid2;
     const buyerPid = m === 'buy' ? FORM_STATE.pid2 : FORM_STATE.pid;
     const gBuy = LEDGER_STATE.n++, gSell = LEDGER_STATE.n++, mtNow = Date.now();
-    const pfMeta = { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : dc.pfAmtR };
+    const pfMeta = { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : (dc.pfMode === 'amt' ? dc.pfAmtR : dc.tot2R) };
     const dBuy = Object.assign({ it: u, q: q.v, r: dc.buyRate, linkP: buyerPid, linkG: gSell }, pfMeta);
     const dSell = Object.assign({ it: u, q: q.v, r: dc.sellRate, linkP: sellerPid, linkG: gBuy }, pfMeta);
     if (u === 'g') {

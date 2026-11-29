@@ -37,10 +37,7 @@ function renderApp() {
       renderTwoSidedCard();
       updateTopPersonCard();
       if (FORM_STATE._draft) {
-        if (FORM_STATE.duo && FORM_STATE.pfMode === 'pct' && byId('duo_pf_pct')) {
-          byId('duo_pf_pct').value = FORM_STATE.pfVal || '';
-        }
-        updateTwoSidedPreview();
+        if (FORM_STATE.duo) refreshTwoSidedCalculations();
         delete FORM_STATE._draft;
       }
     }

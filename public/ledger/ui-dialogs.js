@@ -131,8 +131,9 @@ function onMoneyInput(el) {
   updateMoneyWordsHint(el);
   if (ACTIVE_VIEW === 'form') {
     if (el.id === 'duo_pf_amt') {
-      FORM_STATE.pfAmtR = +el.dataset.r || 0;
-      updateTwoSidedPreview();
+      onTwoSidedFieldInput('amt');
+    } else if (el.id === 'duo_tot2') {
+      onTwoSidedFieldInput('tot');
     } else if (FORM_STATE.mode === 'cv' && FORM_STATE.u === 'irr' && FORM_STATE.tu !== 'g') {
       updateConvertPreview(el.id);
     } else if (el.id !== 'tot' || isGoldAmountMode()) {
