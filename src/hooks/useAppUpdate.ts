@@ -436,7 +436,7 @@ export function useAppUpdate() {
       await Promise.all([
         fetchReload(`${import.meta.env.BASE_URL}`),
         fetchReload(
-          `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(targetVer)}`
+          `${import.meta.env.BASE_URL}ledger/app.html?v=${encodeURIComponent(targetVer)}`
         ),
       ]);
 

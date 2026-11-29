@@ -1,0 +1,231 @@
+// ================= رندر اصلی، ژست‌های لمسی و راه‌اندازی برنامه =================
+function renderApp() {
+  updateHeaderShopLabel();
+  if ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && !LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID)) {
+    ACTIVE_VIEW = 'people';
+  }
+  ['home', 'people', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
+    const isPplForm = (ACTIVE_VIEW === 'form' && (FORM_STATE.mode === 'open' || FORM_STATE.ret === 'people' || FORM_STATE.ret === 'person')) || ACTIVE_VIEW === 'openbal' || ACTIVE_VIEW === 'newperson';
+    const isShopSet = ACTIVE_VIEW === 'newshop';
+    byId('t-' + k).className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && k === 'home')) ? 'on' : '';
+  });
+
+  const viewMap = {
+    home: renderHomeView,
+    form: renderTransactionFormView,
+    openbal: renderOpeningBalanceView,
+    newperson: renderNewPersonView,
+    newshop: renderShopFormView,
+    people: renderPeopleView,
+    person: renderPersonView,
+    pst: renderPersonStatementView,
+    stmt: renderStatementView,
+    rep: renderReportsView,
+    bak: renderBackupView,
+    set: renderSettingsView
+  };
+  byId('m').innerHTML = viewMap[ACTIVE_VIEW]();
+
+  if (ACTIVE_VIEW === 'form') {
+    if (FORM_STATE.step === 1 && !FORM_STATE.edit) {
+      renderPersonSelector('pid');
+    } else {
+      renderPersonSelector('pid');
+      if (FORM_STATE.mode === 'tr') renderPersonSelector('pid2');
+      renderTransactionFields();
+      if (FORM_STATE._draft) restoreFormDraft();
+      renderTwoSidedCard();
+      updateTopPersonCard();
+      if (FORM_STATE._draft) {
+        if (FORM_STATE.duo && FORM_STATE.pfMode === 'pct' && byId('duo_pf_pct')) {
+          byId('duo_pf_pct').value = FORM_STATE.pfVal || '';
+        }
+        updateTwoSidedPreview();
+        delete FORM_STATE._draft;
+      }
+    }
+  }
+  if (ACTIVE_VIEW === 'newperson') {
+    updateNewPersonDuplicateHint();
+    if (byId('np_name') && !NEW_PERSON_FORM.name) byId('np_name').focus();
+  }
+  if (ACTIVE_VIEW === 'newshop') {
+    updateShopDuplicateHint();
+    if (byId('sh_name') && !SHOP_FORM.name) byId('sh_name').focus();
+  }
+  if (ACTIVE_VIEW === 'openbal') {
+    initOpeningBalanceView();
+  }
+  if (ACTIVE_VIEW === 'people') filterPeopleViewList();
+  if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'search') {
+    renderSearchResults();
+  }
+  if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'rates') {
+    LEDGER_STATE.units.forEach(u => {
+      const e = byId('rt_' + u[0]);
+      if (e && LEDGER_STATE.rt[u[0]]) setMoneyInputRial(e, LEDGER_STATE.rt[u[0]]);
+    });
+  }
+  if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'update' && (!HOST_VERSION || !HOST_REMOTE_VERSION)) {
+    requestHostUpdateInfo();
+  }
+  syncWithHost();
+  syncHostNavDepth();
+}
+
+function renderStorageWarningBanner() {
+  const e = byId('bn');
+  if (!e) return;
+  e.style.display = STORAGE_FULL ? 'block' : 'none';
+  e.innerHTML = STORAGE_FULL ? 'هشدار: اطلاعات ذخیره نمی‌شود (حافظه مرورگر پر است یا ذخیره‌سازی بسته است). همین حالا پشتیبان بگیرید. <button class="sm" onclick="downloadShopBackup()">دانلود پشتیبان</button>' : '';
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const modals = Array.from(queryAll('.mo')).filter(m => !m._noBack);
+  if (!modals.length) return;
+  goBackOneStep(true);
+});
+
+function initTouchGestures() {
+  const root = byId('m');
+  if (!root) return;
+  let sw = null;
+  const THRESHOLD = 72;
+
+  const getTabTrack = () => {
+    if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
+    if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
+    if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
+    if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
+    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
+    return null;
+  };
+
+  const resetCard = el => {
+    if (!el) return;
+    el.classList.remove('swiping', 'sw-act-l', 'sw-act-r', 'sw-danger');
+    el.style.transform = '';
+  };
+
+  root.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    if (e.target.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
+    const t = e.touches[0];
+    const card = e.target.closest('.swipe-card');
+    sw = {
+      sx: t.clientX,
+      sy: t.clientY,
+      dx: 0,
+      dy: 0,
+      card,
+      mode: card ? 'pending-card' : 'pending-tab',
+      buzzed: false
+    };
+  }, { passive: true });
+
+  root.addEventListener('touchmove', e => {
+    if (!sw || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    sw.dx = t.clientX - sw.sx;
+    sw.dy = t.clientY - sw.sy;
+
+    if (sw.mode === 'pending-card' || sw.mode === 'pending-tab') {
+      if (Math.abs(sw.dy) > 12 && Math.abs(sw.dy) >= Math.abs(sw.dx)) {
+        sw = null;
+        return;
+      }
+      const ratio = sw.mode === 'pending-card' ? 1.35 : 1.7;
+      if (Math.abs(sw.dx) > 14 && Math.abs(sw.dx) > Math.abs(sw.dy) * ratio) {
+        sw.mode = sw.mode === 'pending-card' ? 'card' : 'tab';
+        if (sw.mode === 'card' && sw.card) sw.card.classList.add('swiping');
+      } else {
+        return;
+      }
+    }
+
+    if (sw.mode === 'card' && sw.card) {
+      const clamped = Math.max(-96, Math.min(96, sw.dx));
+      sw.card.style.transform = `translateX(${clamped}px)`;
+      const isLeft = clamped <= -THRESHOLD;
+      const isRight = clamped >= THRESHOLD;
+      const isDanger = sw.card.hasAttribute('data-txid') && sw.card.getAttribute('data-srch') !== '1';
+      sw.card.classList.toggle('sw-act-l', isLeft);
+      sw.card.classList.toggle('sw-act-r', isRight);
+      sw.card.classList.toggle('sw-danger', isRight && isDanger);
+      if ((isLeft || isRight) && !sw.buzzed) {
+        sw.buzzed = true;
+        try { if (navigator.vibrate) navigator.vibrate(10); } catch (x) {}
+      } else if (!isLeft && !isRight) {
+        sw.buzzed = false;
+      }
+    }
+  }, { passive: true });
+
+  const endSwipe = () => {
+    if (!sw) return;
+    const cur = sw;
+    sw = null;
+    if (cur.mode === 'card' && cur.card) {
+      const card = cur.card;
+      const dx = cur.dx;
+      resetCard(card);
+      if (Math.abs(dx) < THRESHOLD) return;
+      if (card.hasAttribute('data-txid')) {
+        const id = +card.getAttribute('data-txid');
+        const pid = +card.getAttribute('data-pid');
+        const canE = card.getAttribute('data-editable') === '1';
+        const isSrch = card.getAttribute('data-srch') === '1';
+        if (isSrch) {
+          if (dx < 0) navigateTo('person', pid);
+          else if (canE) editTransaction(id);
+          else editTransactionDateAndNote(id);
+        } else {
+          if (dx < 0) {
+            if (canE) editTransaction(id);
+            else editTransactionDateAndNote(id);
+          } else {
+            toggleVoidTransaction(id);
+          }
+        }
+      } else if (card.hasAttribute('data-pid')) {
+        const pid = +card.getAttribute('data-pid');
+        if (dx < 0) navigateTo('person', pid);
+        else openPersonStatement(pid);
+      }
+      return;
+    }
+
+    if (cur.mode === 'tab' && Math.abs(cur.dx) > 80 && Math.abs(cur.dy) < 55) {
+      const tr = getTabTrack();
+      if (!tr) return;
+      const idx = tr.list.indexOf(tr.get());
+      if (idx < 0) return;
+      const nextIdx = cur.dx > 0 ? idx + 1 : idx - 1;
+      if (nextIdx >= 0 && nextIdx < tr.list.length) {
+        tr.set(tr.list[nextIdx]);
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (x) {}
+        renderApp();
+      }
+    }
+  };
+
+  root.addEventListener('touchend', endSwipe, { passive: true });
+  root.addEventListener('touchcancel', () => {
+    if (sw && sw.card) resetCard(sw.card);
+    sw = null;
+  }, { passive: true });
+}
+
+setInterval(() => {
+  if (typeof ACTIVE_VIEW !== 'undefined' && ACTIVE_VIEW === 'home') {
+    const now = Date.now();
+    const ht = byId('home_time'), hd = byId('home_date');
+    if (ht) ht.textContent = toPersianDigits(formatTimeHm(now));
+    if (hd) hd.textContent = formatJalaliFull(now);
+  }
+}, 15000);
+
+registerStandaloneNavListener();
+initTouchGestures();
+bootApp();

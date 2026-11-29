@@ -17,10 +17,11 @@ const PnlChartModal = lazy(() => import('./components/PnlChartModal'));
 
 interface LedgerMessage {
   type?: string;
+  depth?: number;
   payload?: ChartSyncPayload;
 }
 
-const LEDGER_SRC = `${import.meta.env.BASE_URL}assets/aistudio/gold-ledger__4__e7fc681b.html?v=${encodeURIComponent(__APP_VERSION__)}`;
+const LEDGER_SRC = `${import.meta.env.BASE_URL}ledger/app.html?v=${encodeURIComponent(__APP_VERSION__)}`;
 
 function LedgerFrameFallback() {
   return (
@@ -37,6 +38,16 @@ export default function App() {
   const [chartData, setChartData] = useState<ChartSyncPayload | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [minDelayDone, setMinDelayDone] = useState(false);
+  const [ledgerDepth, setLedgerDepth] = useState(0);
+
+  const browserDepthRef = useRef(0);
+  const ignorePopCountRef = useRef(0);
+  const syncTimerRef = useRef<number | null>(null);
+  const ledgerDepthRef = useRef(0);
+  const desiredHostDepthRef = useRef(0);
+  const chartOpenRef = useRef(false);
+  const whatsNewOpenRef = useRef(false);
+  const showSplashRef = useRef(true);
 
   const {
     currentVersion,
@@ -122,12 +133,98 @@ export default function App() {
       const url = new URL(window.location.href);
       if (url.searchParams.has('_upd')) {
         url.searchParams.delete('_upd');
-        window.history.replaceState(null, '', url.toString());
       }
+      window.history.replaceState({ glRoot: true, glDepth: 0 }, '', url.toString());
     } catch {
-      // Ignore URL cleanup errors
+      // Ignore history initialization errors
     }
   }, []);
+
+  const showSplash = !(iframeReady && minDelayDone);
+  const desiredHostDepth =
+    ledgerDepth + (chartOpen ? 1 : 0) + (whatsNewOpen && !showSplash ? 1 : 0);
+
+  ledgerDepthRef.current = ledgerDepth;
+  desiredHostDepthRef.current = desiredHostDepth;
+  chartOpenRef.current = chartOpen;
+  whatsNewOpenRef.current = whatsNewOpen;
+  showSplashRef.current = showSplash;
+
+  const reconcileHistoryDepth = useCallback(() => {
+    const desired = desiredHostDepthRef.current;
+    const diff = desired - browserDepthRef.current;
+    if (diff === 0) return;
+    try {
+      if (diff > 0) {
+        for (let i = 0; i < diff; i += 1) {
+          browserDepthRef.current += 1;
+          window.history.pushState(
+            { glApp: true, glDepth: browserDepthRef.current },
+            ''
+          );
+        }
+      } else {
+        ignorePopCountRef.current += 1;
+        browserDepthRef.current = desired;
+        window.history.go(diff);
+      }
+    } catch {
+      // Ignore history manipulation errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      reconcileHistoryDepth();
+    }, 0);
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [desiredHostDepth, reconcileHistoryDepth]);
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (ignorePopCountRef.current > 0) {
+        ignorePopCountRef.current -= 1;
+        if (event.state && typeof event.state.glDepth === 'number') {
+          browserDepthRef.current = Math.max(0, event.state.glDepth);
+        }
+        syncTimerRef.current = window.setTimeout(() => {
+          syncTimerRef.current = null;
+          reconcileHistoryDepth();
+        }, 0);
+        return;
+      }
+
+      const nextDepth =
+        event.state && typeof event.state.glDepth === 'number'
+          ? Math.max(0, event.state.glDepth)
+          : Math.max(0, browserDepthRef.current - 1);
+      browserDepthRef.current = nextDepth;
+
+      if (whatsNewOpenRef.current && !showSplashRef.current) {
+        closeWhatsNew();
+      } else if (chartOpenRef.current) {
+        setChartOpen(false);
+      } else if (ledgerDepthRef.current > 0) {
+        postToLedger({ type: 'gl:nav-back' });
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [closeWhatsNew, postToLedger, reconcileHistoryDepth]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<LedgerMessage>) => {
@@ -135,7 +232,13 @@ export default function App() {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
 
-      if (msg.type === 'gl:sync' && msg.payload) {
+      if (msg.type === 'gl:nav-sync') {
+        const nextDepth =
+          typeof msg.depth === 'number' && Number.isFinite(msg.depth)
+            ? Math.max(0, Math.floor(msg.depth))
+            : 0;
+        setLedgerDepth(nextDepth);
+      } else if (msg.type === 'gl:sync' && msg.payload) {
         setChartData(msg.payload);
       } else if (msg.type === 'gl:open-chart' && msg.payload) {
         setChartData(msg.payload);
@@ -213,8 +316,6 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chartOpen]);
-
-  const showSplash = !(iframeReady && minDelayDone);
 
   return (
     <>

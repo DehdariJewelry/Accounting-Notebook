@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '0.258509.10').replace(/^v/i, '');
+  const rawVer = (pkg.version || '0.258509.13').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -94,13 +94,13 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/assets\/aistudio\/.*\.html$/],
+          navigateFallbackDenylist: [/\/ledger\/app\.html$/],
           ignoreURLParametersMatching: [/^v$/, /^__WB_REVISION__$/],
           cleanupOutdatedCaches: true,
           manifestTransforms: [
             (manifestEntries) => {
               const manifest = manifestEntries.map((entry) => {
-                if (entry.url.includes('assets/aistudio/') && entry.url.endsWith('.html')) {
+                if (entry.url.includes('ledger/') && /\.(?:html|js|css)$/i.test(entry.url)) {
                   const cleanRel = entry.url.replace(/^\//, '');
                   const distFile = path.resolve(import.meta.dirname, 'dist', cleanRel);
                   const pubFile = path.resolve(import.meta.dirname, 'public', cleanRel);
@@ -146,13 +146,13 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /\/assets\/aistudio\/.*\.html$/i,
+              urlPattern: /\/ledger\/(?:app\.html|.*\.(?:js|css))$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'gold-ledger-html-cache',
                 networkTimeoutSeconds: 4,
                 expiration: {
-                  maxEntries: 10,
+                  maxEntries: 30,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
@@ -165,7 +165,7 @@ export default defineConfig(() => {
                 !url.pathname.startsWith('/@') &&
                 !url.pathname.startsWith('/src/') &&
                 !url.pathname.endsWith('/version.json') &&
-                !/\/assets\/aistudio\/.*\.html$/i.test(url.pathname) &&
+                !/\/ledger\/(?:app\.html|.*\.(?:js|css))$/i.test(url.pathname) &&
                 !url.pathname.includes('/api/') &&
                 !/\.(?:json|csv|webmanifest)$/i.test(url.pathname) &&
                 (request.destination === 'image' ||

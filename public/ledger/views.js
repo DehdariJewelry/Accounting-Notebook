@@ -1,0 +1,894 @@
+// ================= صفحات و رابط کاربری =================
+function renderHomeView() {
+  const now = Date.now(), checks = getOpenChecks(), t0 = startOfDayTs(now), holTxt = getTimestampHoliday(now);
+  return `<div class="mob-pane">
+    <div class="home-hero">
+      <div class="home-shop-row">
+        <div class="home-shop-id"><span class="home-shop-dot" aria-hidden="true"></span><div><small style="display:block;font-size:11.5px;line-height:1.2">مغازه فعال</small><b class="home-shop-name">${escapeHtml(getActiveShop().name)}</b></div></div>
+        <button type="button" class="sm" onclick="openShopModal()">تغییر مغازه</button>
+      </div>
+      <div class="home-dt-row">
+        <div><span class="home-date" id="home_date">${formatJalaliFull(now)}</span>${holTxt ? `<small style="display:block;color:var(--c);font-weight:700">${escapeHtml(holTxt)}</small>` : ''}</div>
+        <span class="home-time" id="home_time">${toPersianDigits(formatTimeHm(now))}</span>
+      </div>
+    </div>
+    <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+    <div class="mob-scroll">` +
+      (checks.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${formatNum(checks.length)})</div>${checks.map(t => {
+        const n = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
+        const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', ''];
+        return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span> · ${formatJalaliText(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
+      }).join('')}</div>` : '') +
+    `</div>
+  </div>`;
+}
+
+function renderTransactionFormView() {
+  const m = FORM_STATE.mode;
+  const themeKey = (m === 'tr' || m === 'cv') ? (FORM_STATE.baseMode === 'pay' ? 'pay' : 'recv') : m;
+  const payGroup = ['recv', 'pay', 'tr', 'cv'].includes(m);
+  const subOpsBar = (payGroup && !FORM_STATE.edit)
+    ? `<div class="cards two" id="ops_mode" style="margin-top:6px"><button type="button" class="opt${m === 'tr' ? ' on' : ''}" onclick="toggleSubTransactionMode('tr')">${TX_LABELS.tr}</button><button type="button" class="opt${m === 'cv' ? ' on' : ''}" onclick="toggleSubTransactionMode('cv')">${TX_LABELS.cv}</button></div>`
+    : '';
+  const isStep1 = FORM_STATE.step === 1 && !FORM_STATE.edit;
+  if (isStep1) {
+    return `<div class="mob-pane mode-${themeKey}">
+      <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${TX_LABELS[m]}</h2></div>
+      <div class="card step1-card">
+        <div class="step1-prompt">${PERSON_ROLE_LABELS[m] || 'شخص'}: <small style="font-weight:600;color:var(--mut)">(شخص را انتخاب کنید)</small></div>
+        <div id="pp" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+      </div>
+    </div>`;
+  }
+  return `<div class="mob-pane mode-${themeKey}">
+    <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]}</h2></div>
+    <div class="mob-scroll">
+      <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
+      ${m === 'tr' ? '<div class="card" id="pp2_card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
+      ${FORM_STATE.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
+      <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
+      ${(m === 'buy' || m === 'sell') && !FORM_STATE.edit ? `<div class="card duo-card${FORM_STATE.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
+      <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${formatJalaliFull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}</div></details>
+      ${MODE_HINTS[m] ? `<p class="hint">${MODE_HINTS[m]}</p>` : ''}
+    </div>
+    <div class="subbar"><button class="wide ${TX_BTN_CLASSES[m]}" onclick="submitTransaction()">${FORM_STATE.edit ? 'ثبت ویرایش' : 'ثبت ' + TX_LABELS[m]}</button></div>
+  </div>`;
+}
+
+function filterPeopleViewList() {
+  const q = normalizeSearchText(PEOPLE_QUERY);
+  const list = LEDGER_STATE.people.filter(p => !p.arch && (!q || normalizeSearchText(p.name).includes(q)));
+  byId('plist').innerHTML = list.map(p => {
+    const pend = p.ob && p.ob.st === 'pending';
+    return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 6px"><b class="pcard-name">${escapeHtml(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="navigateTo('person',${p.id})">حساب</button></div>${renderBalanceRowsHtml(getPersonBalance(p.id))}</div>`;
+  }).join('') || `<div class="card"><small>شخصی پیدا نشد.</small>${PEOPLE_QUERY.trim() ? `<div style="margin-top:8px"><button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_QUERY)">+ ساخت طرف حساب «${escapeHtml(PEOPLE_QUERY.trim())}»</button></div>` : ''}</div>`;
+}
+
+function renderNewPersonView() {
+  return `<div class="mob-pane">
+    <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>ساخت طرف حساب جدید</h2></div>
+    <div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">مشخصات طرف حساب</div>
+        ${renderTextFieldHtml('np_name', 'نام طرف حساب (شخص یا همکار) *', `value="${escapeHtml(NEW_PERSON_FORM.name)}" placeholder="مثلاً آقای محمدی / گالری طلا" oninput="NEW_PERSON_FORM.name=this.value;updateNewPersonDuplicateHint()"`, '')}
+        <div id="np_hint" style="margin:2px 0 6px"></div>
+        ${renderTextFieldHtml('np_note', 'شماره تماس یا توضیح (اختیاری)', `value="${escapeHtml(NEW_PERSON_FORM.note)}" placeholder="مثلاً ۰۹۱۲... یا همکار بازار" oninput="NEW_PERSON_FORM.note=this.value"`, '')}
+      </div>
+      <div class="card">
+        <div class="lbl">وضعیت شروع حساب</div>
+        <div class="cards two">
+          <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'ob' ? ' on' : ''}" onclick="setNewPersonObMode('ob')">ثبت مانده اول دوره</button>
+          <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'zero' ? ' on' : ''}" onclick="setNewPersonObMode('zero')">شروع با حساب صفر</button>
+        </div>
+        <p class="hint">${NEW_PERSON_FORM.obMode === 'ob'
+          ? 'پس از ساخت طرف حساب، وارد صفحه ثبت مانده اول دوره می‌شوید تا بدهی یا طلب قبلی را ثبت کنید.'
+          : 'حساب این طرف حساب بدون بدهی و طلب اولیه (با موجودی صفر) فوراً آماده ثبت تراکنش می‌شود.'}</p>
+      </div>
+    </div>
+    <div class="subbar">
+      <button type="button" class="pri wide" onclick="submitNewPerson()">${NEW_PERSON_FORM.obMode === 'ob' ? 'ثبت طرف حساب و ورود مانده اول دوره' : 'ثبت طرف حساب جدید (حساب صفر)'}</button>
+    </div>
+  </div>`;
+}
+
+function renderPeopleView() {
+  const cnt = LEDGER_STATE.people.filter(p => !p.arch).length;
+  return `<div class="mob-pane">
+    <div class="top"><h2>اشخاص</h2><small>${formatNum(cnt)} نفر</small></div>
+    <div class="card">
+      <button type="button" class="pri wide" style="margin:0 0 8px" onclick="openNewPerson(PEOPLE_QUERY)">+ افزودن شخص جدید</button>
+      <input id="pq" placeholder="جستجو در اشخاص…" value="${escapeHtml(PEOPLE_QUERY)}" oninput="PEOPLE_QUERY=this.value;filterPeopleViewList()">
+    </div>
+    <div class="swipe-hint">لمس و کشیدن کارت به چپ: ورود به حساب · به راست: صورتحساب</div>
+    <div id="plist" class="mob-scroll"></div>
+  </div>`;
+}
+
+const renderBalanceBadgeList = sn => {
+  const k = LEDGER_STATE.units.map(u => u[0]).filter(k2 => sn[k2]);
+  return k.length ? k.map(u => `<div class="${sn[u] > 0 ? 'd' : 'c'}"><b class="num">${formatUnitAmount(sn[u], u)}</b> <small>${formatBalanceDirection(sn[u])}</small></div>`).join('') : '<div class="d"><b>تسویه‌شده (۰)</b></div>';
+};
+
+function buildTxAfterBalanceMap(pid) {
+  const map = {};
+  buildChronologicalLedger(0, Infinity, pid).rows.forEach(r => { map[r.t.id] = { ef: r.ef, after: r.after }; });
+  return map;
+}
+
+const renderLegendHtml = () => '<div class="lg"><span class="d">● سبز: طلب ما</span><span class="c">● قرمز: بدهی ما</span><span class="w">● نارنجی: معلق</span></div>';
+
+const renderTransactionCard = (t, R, AF) => {
+  const r = R ? R[t.id] : null;
+  const own = ['buy', 'sell', 'open', 'cv', 'tr'].includes(t.k);
+  const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
+  const af = AF ? AF[t.id] : null;
+  const ob = r > 0
+    ? `<small class="${t.v > 0 ? 'd' : 'c'}">${t.v > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}: <b class="num">${formatUnitAmount(r, t.u)}</b> از ${formatUnitAmount(t.v, t.u)}</small>`
+    : (r === 0 && own && !t.void ? '<small class="d">تسویه شد</small>' : '');
+  const noEffLabel = t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده';
+  const aft = af
+    ? `<div class="aft"><div class="lbl">مانده حساب پس از این ردیف${af.ef ? '' : noEffLabel}</div>${renderBalanceBadgeList(af.after)}</div>`
+    : (t.void ? '<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.</small></div>' : '');
+
+  return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><span class="swipe-pill l">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span><span class="swipe-pill r">${t.void ? 'بازگردانی' : 'ابطال'}</span><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><small>${formatJalaliDateTime(t.t)}</small></div>${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="adjustGoldLabPurity(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>`;
+};
+
+function renderPersonView() {
+  const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID), b = getPersonBalance(ACTIVE_PERSON_ID);
+  const L = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID).sort((a, b2) => b2.t - a.t || b2.id - a.id);
+  const OB = computeOpenObligations(ACTIVE_PERSON_ID), AF = buildTxAfterBalanceMap(ACTIVE_PERSON_ID);
+  const obPend = p.ob && p.ob.st === 'pending';
+  const obZero = p.ob && p.ob.st === 'zero';
+  const obRows = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void && t.k === 'open');
+  const obActiveCnt = obRows.length;
+
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${PERSON_TAB === 'ops' ? 'on' : ''}" onclick="PERSON_TAB='ops';renderApp()">حساب و عملیات</button>
+    <button type="button" class="${PERSON_TAB === 'ob' ? 'on' : ''}" onclick="PERSON_TAB='ob';renderApp()">مانده اول دوره${obPend ? ' ●' : ''}</button>
+    <button type="button" class="${PERSON_TAB === 'tx' ? 'on' : ''}" onclick="PERSON_TAB='tx';renderApp()">کارنامه (${formatNum(L.length)})</button>
+    <button type="button" class="${PERSON_TAB === 'tools' ? 'on' : ''}" onclick="PERSON_TAB='tools';renderApp()">ابزار حساب</button>
+  </div>`;
+
+  let body = '';
+  if (PERSON_TAB === 'ops') {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${formatNum(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button></div>
+      <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+    </div>`;
+  } else if (PERSON_TAB === 'ob') {
+    const obListHTML = obRows.length
+      ? obRows.map(t => `<div class="r"><span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b> <small>${formatBalanceDirection(t.v)}</small></span><small>${formatJalaliIso(t.t)}</small></div>`).join('')
+      : (obZero
+          ? '<p class="hint">وضعیت فعلی: حساب صفر (بدون بدهی یا طلب اول دوره).</p>'
+          : '<p class="hint">هنوز مانده اول دوره‌ای برای این شخص ثبت نشده است.</p>');
+    body = `<div class="mob-scroll">
+      <div class="card"${obPend ? ' style="border-color:var(--w)"' : ''}>
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">مانده اول دوره «${escapeHtml(p.name)}»</div>
+          <small class="${obPend ? 'w' : 'd'}">${obPend ? '● در انتظار تکمیل' : (obActiveCnt ? `${formatNum(obActiveCnt)} نماد فعال` : (obZero ? 'حساب صفر' : 'ثبت‌نشده'))}</small>
+        </div>
+        ${obListHTML}
+        <button class="pri wide" style="margin-top:8px" onclick="openOpeningBalanceView(${ACTIVE_PERSON_ID},'person')">${obPend ? 'تکمیل مانده اول دوره یا حساب صفر' : (obActiveCnt || obZero ? 'مشاهده / ویرایش مانده اول دوره' : 'ثبت مانده اول دوره')}</button>
+        <small class="hint">برای تغییر مانده اول دوره نمادهای قبلی، تأیید دومرحله‌ای انجام می‌شود.</small>
+      </div>
+    </div>`;
+  } else if (PERSON_TAB === 'tx') {
+    body = `<div class="mob-scroll">
+      ${renderOpenObligationsCard(OB)}
+      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(L.length)} ردیف</small></div>
+      ${L.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال / بازگردانی</div>' : ''}
+      ${L.slice(0, TX_PAGE_LIMIT).map(t => renderTransactionCard(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}
+      ${L.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ ردیف دیگر (${formatNum(L.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
+    </div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">ابزار و مدیریت حساب «${escapeHtml(p.name)}»</div>
+        <div class="duo">
+          <button onclick="printCurrentPage()">چاپ کارنامه</button>
+          <button onclick="showTextModal(buildPersonShareSummary())">متن برای ارسال</button>
+          <button onclick="renameActivePerson()">تغییر نام شخص</button>
+          ${p.arch ? `<button onclick="unarchivePerson(${p.id});navigateTo('person')">بازگردانی از بایگانی</button>` : '<button onclick="archiveActivePerson()">بایگانی شخص</button>'}
+        </div>
+        <button class="bad wide" style="margin-top:8px" onclick="deleteActivePerson()">حذف کامل شخص</button>
+      </div>
+    </div>`;
+  }
+
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${escapeHtml(p.name)}${p.arch ? ' <small>(بایگانی)</small>' : ''}</h2></div>${tabs}${body}</div>`;
+}
+
+function printCurrentPage() { window.print(); }
+
+function renderStatementSideList(sign) {
+  const rows = [], totals = {};
+  LEDGER_STATE.people.forEach(p => {
+    const b = getPersonBalance(p.id), l = LEDGER_STATE.units.map(u => u[0]).filter(k => b[k] && (sign > 0 ? b[k] > 0 : b[k] < 0));
+    if (l.length) {
+      l.forEach(k => { totals[k] = (totals[k] || 0) + b[k]; });
+      rows.push(`<div class="r"><span><b>${escapeHtml(p.name)}</b>${p.arch ? ' <small>(بایگانی)</small>' : ''}<br><span class="num">${l.map(k => formatUnitAmount(b[k], k)).join(' + ')}</span></span><span class="cards" style="margin:0"><button class="pri sm" onclick="navigateTo('person',${p.id})">حساب</button><button class="sm" onclick="openPersonStatement(${p.id})">صورتحساب</button></span></div>`);
+    }
+  });
+  return rows.length ? rows.join('') + `<div class="r tot"><span>جمع</span><span class="num">${Object.keys(totals).map(k => formatUnitAmount(totals[k], k)).join(' + ')}</span></div>` + renderWeightSummaryHtml(totals) + renderValuationSummaryHtml(totals) : '<small>موردی نیست.</small>';
+}
+
+let STATEMENT_BALANCE_ONLY = false;
+let STMT_TAB_BALANCE_ONLY = false;
+let STMT_SELECTED_PID = 0;
+let STMT_PERSON_QUERY = '';
+
+function toggleStatementBalanceOnly() {
+  STATEMENT_BALANCE_ONLY = !STATEMENT_BALANCE_ONLY;
+  renderApp();
+}
+
+function toggleStatementTabBalanceOnly() {
+  STMT_TAB_BALANCE_ONLY = !STMT_TAB_BALANCE_ONLY;
+  if (STMT_TAB_BALANCE_ONLY && STMT_SELECTED_PID && !LEDGER_STATE.people.find(x => x.id === STMT_SELECTED_PID)) {
+    STMT_SELECTED_PID = 0;
+  }
+  renderApp();
+}
+
+function selectStatementPerson(pid) {
+  STMT_SELECTED_PID = pid;
+  STMT_PERSON_QUERY = '';
+  renderApp();
+}
+
+function filterStatementPeopleList() {
+  const el = byId('stmt_pl');
+  if (!el) return;
+  el.innerHTML = buildCategorizedPeopleHtml({
+    query: STMT_PERSON_QUERY,
+    selectedId: STMT_SELECTED_PID,
+    onSelect: id => `selectStatementPerson(${id})`
+  });
+}
+
+function renderStatementView() {
+  if (STMT_TAB_BALANCE_ONLY) {
+    const p = STMT_SELECTED_PID ? LEDGER_STATE.people.find(x => x.id === STMT_SELECTED_PID) : null;
+    if (!p) STMT_SELECTED_PID = 0;
+    const togBtn = `<button type="button" class="stmt-bal-tog on" onclick="toggleStatementTabBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">فعال — فقط مانده لحظه‌ای</span></button>`;
+    if (!p) {
+      ACTIVE_REPORT_DOC = null;
+      const listHtml = buildCategorizedPeopleHtml({
+        query: STMT_PERSON_QUERY,
+        selectedId: 0,
+        onSelect: id => `selectStatementPerson(${id})`
+      });
+      return `<div class="mob-pane">
+        <div class="top"><h2>صورتحساب</h2>${renderLegendHtml()}</div>
+        ${togBtn}
+        <div class="card" style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div class="lbl">انتخاب شخص برای دریافت مانده حساب لحظه‌ای</div>
+          <input id="stmt_ps" value="${escapeHtml(STMT_PERSON_QUERY)}" placeholder="جستجوی نام شخص…" oninput="STMT_PERSON_QUERY=this.value;filterStatementPeopleList()" style="margin-bottom:8px">
+          <div class="pp-list step1-list" id="stmt_pl">${listHtml}</div>
+        </div>
+      </div>`;
+    }
+    const m = buildPersonInstantBalanceReport(p.id);
+    ACTIVE_REPORT_DOC = {
+      m: () => buildPersonInstantBalanceReport(p.id),
+      name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
+      meta: () => ({
+        title: 'مانده حساب لحظه‌ای',
+        person: p.name,
+        range: 'لحظه‌ای — ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))
+      })
+    };
+    return `<div class="mob-pane">
+      <div class="top"><h2>مانده حساب — ${escapeHtml(p.name)}</h2><button type="button" class="sm" onclick="STMT_SELECTED_PID=0;renderApp()">تغییر شخص</button></div>
+      ${togBtn}
+      ${renderExportToolbarHtml()}
+      <div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div>
+    </div>`;
+  }
+
+  ACTIVE_REPORT_DOC = {
+    m: buildAllBalancesReport,
+    name: () => 'صورتحساب-کل_' + getTodayJalali().replace(/\//g, '-'),
+    meta: () => ({
+      title: 'صورتحساب مانده حساب‌ها',
+      person: `همه اشخاص (${getActiveShop().name})`,
+      range: `وضعیت فعلی تا ${formatJalaliText(Date.now())}`
+    })
+  };
+  return `<div class="mob-pane">
+    <div class="top"><h2>صورتحساب</h2>${renderLegendHtml()}</div>
+    <button type="button" class="stmt-bal-tog" onclick="toggleStatementTabBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">خاموش</span></button>
+    ${renderExportToolbarHtml()}
+    <div class="subtabs">
+      <button type="button" class="${STATEMENT_TAB === 'debtors' ? 'on' : ''}" onclick="STATEMENT_TAB='debtors';renderApp()">بدهکاران (طلب ما)</button>
+      <button type="button" class="${STATEMENT_TAB === 'creditors' ? 'on' : ''}" onclick="STATEMENT_TAB='creditors';renderApp()">بستانکاران (بدهی ما)</button>
+    </div>
+    <div class="mob-scroll">
+      ${STATEMENT_TAB === 'debtors'
+        ? `<div class="card"><h3 class="d">بدهکاران <small>(به ما بدهکارند)</small></h3>${renderStatementSideList(1)}</div>`
+        : `<div class="card"><h3 class="c">بستانکاران <small>(ما به آن‌ها بدهکاریم)</small></h3>${renderStatementSideList(-1)}</div>`}
+    </div>
+  </div>`;
+}
+
+function openPersonStatement(id) {
+  REPORT_PERIODS.pst.k = 'all';
+  REPORT_PERIODS.pst.a = null;
+  STATEMENT_BALANCE_ONLY = false;
+  navigateTo('pst', id);
+}
+
+const formatDateRangeSuffix = (a, b) => (formatJalaliIso(a) + '_' + formatTimeHm(a).replace(':', '-') + '_تا_' + formatJalaliIso(b) + '_' + formatTimeHm(b).replace(':', '-')).replace(/\//g, '-');
+
+function renderPersonStatementView() {
+  const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
+  const togBtn = `<button type="button" class="stmt-bal-tog${STATEMENT_BALANCE_ONLY ? ' on' : ''}" onclick="toggleStatementBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">${STATEMENT_BALANCE_ONLY ? 'فعال — فقط مانده لحظه‌ای' : 'خاموش'}</span></button>`;
+
+  if (STATEMENT_BALANCE_ONLY) {
+    const m = buildPersonInstantBalanceReport(ACTIVE_PERSON_ID);
+    ACTIVE_REPORT_DOC = {
+      m: () => buildPersonInstantBalanceReport(ACTIVE_PERSON_ID),
+      name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
+      meta: () => ({
+        title: 'مانده حساب لحظه‌ای',
+        person: p.name,
+        range: 'لحظه‌ای — ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))
+      })
+    };
+    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>مانده حساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderExportToolbarHtml()}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+  }
+
+  const o = REPORT_PERIODS.pst, r = getPeriodRange(o), m = buildPersonStatementReport(ACTIVE_PERSON_ID, r[0], r[1]);
+  ACTIVE_REPORT_DOC = {
+    m: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return buildPersonStatementReport(ACTIVE_PERSON_ID, q[0], q[1]); },
+    name: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + getTodayJalali().replace(/\//g, '-') : formatDateRangeSuffix(q[0], q[1])); },
+    meta: () => {
+      const q = getPeriodRange(REPORT_PERIODS.pst);
+      let rangeTxt;
+      if (REPORT_PERIODS.pst.k === 'all') {
+        const pTx = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void);
+        const minT = pTx.length ? Math.min(...pTx.map(t => t.t)) : Date.now();
+        rangeTxt = `از ${formatJalaliText(minT)} تا ${formatJalaliText(Date.now())} (همه تراکنش‌ها)`;
+      } else {
+        rangeTxt = `از ${formatJalaliText(q[0])} تا ${formatJalaliText(q[1])}`;
+      }
+      return {
+        title: 'صورتحساب تفصیلی',
+        person: p.name,
+        range: rangeTxt
+      };
+    }
+  };
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>صورتحساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderPeriodSelectorBar('pst', true)}${renderExportToolbarHtml()}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+}
+
+function renderPeriodSelectorBar(w, all) {
+  const o = REPORT_PERIODS[w], r = getPeriodRange(o);
+  const kb = (k, n) => `<button class="opt${o.k === k ? ' on' : ''}" onclick="setPeriodPreset('${w}','${k}')">${n}</button>`;
+  return `<div class="card"><div class="cards g4">${kb('day', 'روزانه')}${kb('week', 'هفتگی')}${kb('month', 'ماهانه')}${kb('custom', 'دلخواه')}</div>${all ? `<div class="cards">${kb('all', 'همه تراکنش‌ها (از ابتدا تا امروز)')}</div>` : ''}
+  ${o.k === 'all' ? '' : `<div class="row" style="flex-wrap:nowrap"><button class="sm" onclick="stepReportPeriod('${w}',-1)">قبلی</button><div class="eq" style="flex:1;text-align:center;line-height:1.4">${formatPeriodLabel(r[0], r[1])}</div><button class="sm" onclick="stepReportPeriod('${w}',1)">بعدی</button></div>`}
+  ${o.k === 'custom' ? `<div class="duo">${renderDateFieldHtml('pa_' + w, 'از تاریخ', formatJalaliIso(o.ca))}${renderTextFieldHtml('pt_' + w, 'شروع', 'type="time" value="' + formatTimeHm(o.ca) + '"', 'n')}</div><div class="duo">${renderDateFieldHtml('pb_' + w, 'تا تاریخ', formatJalaliIso(o.cb))}${renderTextFieldHtml('pe_' + w, 'پایان', 'type="time" value="' + formatTimeHm(o.cb) + '"', 'n')}</div><button class="pri wide" onclick="applyCustomPeriod('${w}')">اعمال بازه</button>` : ''}</div>`;
+}
+
+let REPORT_TAB = 'per';
+let TX_SEARCH_FILTER = { name: '', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+
+function openTransactionSearch() {
+  REPORT_TAB = 'search';
+  navigateTo('rep');
+}
+
+function matchJalaliDate(ts, queryStr) {
+  const nd = toLatinDigits(queryStr).trim().replace(/[-.]/g, '/');
+  if (!nd) return true;
+  const dStr = formatJalaliIso(ts);
+  if (dStr.includes(nd)) return true;
+  const parts = nd.split('/').filter(Boolean);
+  const dParts = dStr.split('/');
+  if (parts.length >= 1 && parts.length <= 3 && parts.every(x => /^\d+$/.test(x))) {
+    if (parts.length === 3) {
+      const parsed = parseJalaliDate(nd);
+      if (parsed) return formatJalaliIso(parsed) === dStr;
+    }
+    return parts.every((seg, idx) => +seg === +dParts[idx]);
+  }
+  return false;
+}
+
+function filterTransactions(q) {
+  q = q || TX_SEARCH_FILTER;
+  const nq = normalizeSearchText(q.name || '');
+  const tsA = q.from ? parseJalaliDateTime(q.from, '00:00', 0) : 0;
+  const tsB = q.to ? parseJalaliDateTime(q.to, '23:59', 1) : Infinity;
+  const tp = q.type || 'all';
+  const showV = !!q.showVoid;
+
+  const primaryByG = {};
+  LEDGER_STATE.tx.forEach(t => {
+    if ((showV || !t.void) && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+      primaryByG[t.g] = 1;
+    }
+  });
+
+  const items = LEDGER_STATE.tx
+    .filter(t => {
+      if (!showV && t.void) return false;
+      if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return false;
+      if (tp !== 'all' && t.k !== tp) return false;
+      if (nq) {
+        const p1 = normalizeSearchText(getPersonName(t.p)).includes(nq);
+        const p2 = t.d && t.d.to && normalizeSearchText(getPersonName(t.d.to)).includes(nq);
+        const p3n = t.d && t.d.from && normalizeSearchText(getPersonName(t.d.from)).includes(nq);
+        const p4 = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)));
+        if (!p1 && !p2 && !p3n && !p4) return false;
+      }
+      if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
+      if (tsA && t.t < tsA) return false;
+      if (isFinite(tsB) && t.t > tsB) return false;
+      return true;
+    })
+    .sort((a, b) => b.t - a.t || b.id - a.id);
+
+  let buyIrr = 0, sellIrr = 0, goldMg = 0;
+  items.forEach(t => {
+    if (t.void) return;
+    if (t.k === 'buy' && t.u === 'irr') buyIrr += Math.abs(t.v);
+    if (t.k === 'sell' && t.u === 'irr') sellIrr += Math.abs(t.v);
+    if (t.d && t.d.it === 'g') goldMg += t.d.q || 0;
+    else if (t.d && t.d.tu === 'g') goldMg += t.d.tq || 0;
+    else if (t.u === 'g' && !(t.d && t.d.lg)) goldMg += Math.abs(t.v);
+  });
+
+  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg } };
+}
+
+function renderSearchResults() {
+  const el = byId('srch-res');
+  if (!el) return;
+  const { items, stats } = filterTransactions(TX_SEARCH_FILTER);
+  const shown = items.slice(0, 120);
+  const kpi = `<div class="srch-sum">
+    <div class="srch-kpi"><small>تراکنش‌های یافت‌شده</small><b class="num">${formatNum(stats.count)} مورد</b></div>
+    ${stats.buyIrr ? `<div class="srch-kpi"><small>جمع خریدها</small><b class="num">${formatUnitAmount(stats.buyIrr, 'irr')}</b></div>` : ''}
+    ${stats.sellIrr ? `<div class="srch-kpi"><small>جمع فروش‌ها</small><b class="num d">${formatUnitAmount(stats.sellIrr, 'irr')}</b></div>` : ''}
+    ${stats.goldG ? `<div class="srch-kpi"><small>جمع وزن طلا (آبشده)</small><b class="num">${formatUnitAmount(stats.goldG, 'g')}</b></div>` : ''}
+  </div>`;
+
+  const list = shown.map(t => {
+    const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
+    return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}" data-srch="1">
+      <span class="swipe-pill l">حساب شخص</span>
+      <span class="swipe-pill r">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span>
+      <div class="r1">
+        <b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>
+        <span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
+        <button type="button" class="sm" onclick="navigateTo('person',${t.p})">${escapeHtml(getPersonName(t.p))}</button>
+        <small>${formatJalaliDateTime(t.t)}</small>
+      </div>
+      ${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}
+    </div>`;
+  }).join('') + (items.length > shown.length ? `<p class="hint">فقط ${formatNum(shown.length)} مورد اول از ${formatNum(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');
+
+  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
+}
+
+function pickSearchFilterDate(fieldKey, inputId) {
+  const curVal = byId(inputId) ? byId(inputId).value : TX_SEARCH_FILTER[fieldKey];
+  openCalendarPicker(curVal).then(v => {
+    if (!v) return;
+    TX_SEARCH_FILTER[fieldKey] = v;
+    if (byId(inputId)) byId(inputId).value = v;
+    renderSearchResults();
+  });
+}
+
+function resetSearchFilters() {
+  TX_SEARCH_FILTER = { name: '', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+  renderApp();
+}
+
+function renderSearchPanel() {
+  const types = [
+    ['all', 'همه'],
+    ['buy', 'خرید'],
+    ['sell', 'فروش'],
+    ['recv', 'دریافت'],
+    ['pay', 'پرداخت'],
+    ['cv', 'تسویه به نرخ'],
+    ['tr', 'حواله'],
+    ['open', 'مانده اول دوره']
+  ];
+  const hasFilter = TX_SEARCH_FILTER.name || TX_SEARCH_FILTER.dateText || TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.type !== 'all' || TX_SEARCH_FILTER.showVoid;
+  const hasAdvFilter = !!(TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.showVoid);
+  return `<div class="card">
+    <div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">فیلتر هوشمند (${escapeHtml(getActiveShop().name)})</div>${hasFilter ? '<button type="button" class="sm" onclick="resetSearchFilters()">پاک کردن</button>' : ''}</div>
+    <div class="duo srch-duo">
+      <div class="f"><label for="sq_name">نام شخص</label><input id="sq_name" value="${escapeHtml(TX_SEARCH_FILTER.name)}" placeholder="نام مشتری / بنکدار…" oninput="TX_SEARCH_FILTER.name=this.value;renderSearchResults()"></div>
+      <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${escapeHtml(TX_SEARCH_FILTER.dateText)}" placeholder="1405/08/30" oninput="TX_SEARCH_FILTER.dateText=this.value;renderSearchResults()"><button type="button" class="pri sm" onclick="pickSearchFilterDate('dateText','sq_date')">تقویم</button></div></div>
+    </div>
+    <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TX_SEARCH_FILTER.type === k ? ' on' : ''}" onclick="TX_SEARCH_FILTER.type='${k}';renderApp()">${n}</button>`).join('')}</div>
+    <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
+      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">بازه تاریخ و باطل‌شده‌ها</summary>
+      <div class="duo srch-duo" style="margin-top:4px">
+        <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${escapeHtml(TX_SEARCH_FILTER.from)}" placeholder="1405/01/01" oninput="TX_SEARCH_FILTER.from=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('from','sq_from')">تقویم</button></div></div>
+        <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${escapeHtml(TX_SEARCH_FILTER.to)}" placeholder="1405/12/29" oninput="TX_SEARCH_FILTER.to=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('to','sq_to')">تقویم</button></div></div>
+      </div>
+      <div class="row" style="margin-top:4px"><button type="button" class="chip${TX_SEARCH_FILTER.showVoid ? ' on' : ''}" onclick="TX_SEARCH_FILTER.showVoid=!TX_SEARCH_FILTER.showVoid;renderApp()">نمایش باطل‌شده‌ها</button></div>
+    </details>
+  </div>
+  <div id="srch-res"></div>`;
+}
+
+function buildPeriodReportFilename(o) {
+  const q = getPeriodRange(o), j = t => formatJalaliIso(t).replace(/\//g, '-');
+  return o.k === 'day'
+    ? 'گزارش-روزانه_' + j(q[0])
+    : o.k === 'week'
+      ? 'گزارش-هفتگی_' + j(q[0]) + '_تا_' + j(q[1])
+      : o.k === 'month'
+        ? 'گزارش-ماهانه_' + j(q[0]).slice(0, 7)
+        : 'گزارش-بازه_' + formatDateRangeSuffix(q[0], q[1]);
+}
+
+function renderPeriodReportBody() {
+  const o = REPORT_PERIODS.rep, r = getPeriodRange(o);
+  const T0 = { day: 'گزارش روزانه', week: 'گزارش هفتگی', month: 'گزارش ماهانه', custom: 'گزارش بازه‌ای' }[o.k];
+  const m = buildPeriodReport(r[0], r[1], T0);
+  ACTIVE_REPORT_DOC = {
+    m: () => { const q = getPeriodRange(REPORT_PERIODS.rep); return buildPeriodReport(q[0], q[1], T0); },
+    name: () => buildPeriodReportFilename(REPORT_PERIODS.rep),
+    meta: () => {
+      const q = getPeriodRange(REPORT_PERIODS.rep);
+      return {
+        title: T0,
+        person: `همه اشخاص (${getActiveShop().name})`,
+        range: `از ${formatJalaliText(q[0])} تا ${formatJalaliText(q[1])}`
+      };
+    }
+  };
+  return renderLegendHtml() + renderPeriodSelectorBar('rep', false) + renderExportToolbarHtml() + renderReportHtml(m);
+}
+
+function renderMarketRatesFields() {
+  return `<div class="duo">${LEDGER_STATE.units.filter(u => u[0] !== 'irr').map(u => renderMoneyFieldHtml('rt_' + u[0], escapeHtml(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="saveMarketRateInput('${u[0]}',this)"`)).join('')}</div><p class="hint" style="margin-top:6px">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری گزارش‌ها خودکار به‌روز می‌شود.</p>`;
+}
+
+function renderPositionReportBody() {
+  const posMap = computeShopPosition(), pnlMap = computeRealizedPnl();
+  let tv = 0, tn = 0, tp = 0;
+  const sideLabel = v => Math.abs(v) < 1 ? 'سر به سر' : (v > 0 ? 'به نفع ما' : 'به نفع او');
+  const sideCls = v => Math.abs(v) < 1 ? '' : (v > 0 ? 'd' : 'c');
+  const pnlLabel = v => Math.abs(v) < 1 ? 'سر به سر' : (v > 0 ? 'سود' : 'زیان');
+  const pnlCls = v => Math.abs(v) < 1 ? '' : (v > 0 ? 'd' : 'c');
+
+  let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
+    (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
+      const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = computeUnitValueIrr(k, n);
+      if (x != null) tv += x;
+      else tn++;
+      return `<tr><td data-label="واحد">${escapeHtml(u[1])}</td><td data-label="طلب ما" class="num d">${formatUnitAmount(a, k)}</td><td data-label="بدهی ما" class="num c">${formatUnitAmount(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${formatUnitAmount(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : formatUnitAmount(roundMoneyByCurrency(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
+    }).join('') || '<tr><td colspan="5"><small>تراکنشی ثبت نشده.</small></td></tr>');
+
+  h += `</tbody></table></div>${hasAnyMarketRates() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${formatUnitAmount(roundMoneyByCurrency(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${formatNum(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
+
+  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات</div><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
+    (Object.keys(pnlMap).map(k => {
+      const r = pnlMap[k], dgt = getUnitMeta(k)[3];
+      const ac = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
+      tp += r.p;
+      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا' : escapeHtml(getUnitMeta(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${formatUnitAmount(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${formatUnitAmount(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${formatUnitAmount(roundMoneyByCurrency(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
+    }).join('') || '<tr><td colspan="4"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
+
+  return h + `</tbody></table></div><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${formatUnitAmount(roundMoneyByCurrency(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
+}
+
+function renderChecksReportBody() {
+  const cqs = LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.pm === 'چک');
+  const stOf = t => t.d.cl ? 'cl' : t.d.bn ? 'bn' : 'open';
+  const cq = cqs.filter(t => stOf(t) === CHECK_STATUS_TAB).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
+  return '<div class="card"><div class="lbl">دفتر چک‌ها</div><div class="cards">' +
+    [['open', 'در جریان'], ['cl', 'وصول‌شده'], ['bn', 'برگشتی']].map(([k, n]) => `<button class="chip${CHECK_STATUS_TAB === k ? ' on' : ''}" onclick="CHECK_STATUS_TAB='${k}';renderApp()">${n} (${formatNum(cqs.filter(t => stOf(t) === k).length)})</button>`).join('') + '</div>' +
+    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · شماره ${escapeHtml(t.d.ck || '—')}${t.d.cd ? ' · سررسید ' + formatJalaliText(t.d.cd) : ''}${t.d.pend && !t.d.cl ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
+    (cq.length ? `<div class="b" style="margin-top:6px"><span>جمع دریافتی</span><b class="num d">${formatUnitAmount(cq.filter(t => t.v < 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div><div class="b"><span>جمع پرداختی</span><b class="num c">${formatUnitAmount(cq.filter(t => t.v > 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div>` : '') +
+    '</div>';
+}
+
+function renderAuditLogBody() {
+  return '<div class="card"><div class="lbl">گزارش تغییرات</div>' +
+    ((LEDGER_STATE.log || []).slice(-60).reverse().map(l => `<div class="r"><small>${formatJalaliDateTime(l.t)}${l.u ? ' · ' + escapeHtml(l.u) : ''}</small><span>${escapeHtml(l.a)}</span></div>`).join('') || '<small>هنوز ثبتی نیست.</small>') +
+    '</div>';
+}
+
+function renderReportsView() {
+  const tabs = [['per', 'دوره‌ای'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  if (!tabs.some(x => x[0] === REPORT_TAB)) REPORT_TAB = 'per';
+  ACTIVE_REPORT_DOC = null;
+  return `<div class="mob-pane">
+    <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
+    <div class="cards seg">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
+    <div class="mob-scroll">${({ per: renderPeriodReportBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
+  </div>`;
+}
+
+function renderBackupView() {
+  let lb = null;
+  try { lb = JSON.parse(localStorage.getItem(getShopBackupKey()) || 'null'); } catch (e) {}
+  const tt = LEDGER_STATE.tx.map(t => t.t), last = tt.length ? Math.max.apply(null, tt) : 0, kb = Math.round(JSON.stringify(LEDGER_STATE).length * 2 / 1024);
+
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${BACKUP_TAB === 'save' ? 'on' : ''}" onclick="BACKUP_TAB='save';renderApp()">پشتیبان و خروجی</button>
+    <button type="button" class="${BACKUP_TAB === 'restore' ? 'on' : ''}" onclick="BACKUP_TAB='restore';renderApp()">بازیابی و ادغام</button>
+    <button type="button" class="${BACKUP_TAB === 'storage' ? 'on' : ''}" onclick="BACKUP_TAB='storage';renderApp()">حافظه و ایمنی</button>
+  </div>`;
+
+  let body = '';
+  if (BACKUP_TAB === 'save') {
+    body = `<div class="mob-scroll">
+      <div class="kpi2">
+        <div class="kpi2-box"><small>اشخاص مغازه</small><b class="num">${formatNum(LEDGER_STATE.people.length)} نفر</b></div>
+        <div class="kpi2-box"><small>تراکنش‌ها</small><b class="num">${formatNum(LEDGER_STATE.tx.length)} ردیف</b></div>
+        <div class="kpi2-box"><small>آخرین تراکنش</small><b class="num">${last ? toPersianDigits(formatJalaliTimestamp(last)) : '—'}</b></div>
+        <div class="kpi2-box"><small>آخرین پشتیبان</small><b class="num">${lb ? toPersianDigits(lb.j) : 'دانلود نشده'}</b></div>
+      </div>
+      <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="downloadShopBackup()">دانلود فایل پشتیبان (JSON)</button></div>
+      <div class="card"><div class="lbl">خروجی اکسل و جدول مالی (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌ها و مانده حساب‌های مغازه فعلی با فرمت CSV.</p><div class="duo"><button onclick="exportAllTransactionsCsv()">خروجی تراکنش‌ها (CSV)</button><button onclick="exportAllBalancesCsv()">خروجی مانده اشخاص (CSV)</button></div></div>
+      <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${formatNum(SHOPS_REGISTRY.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="downloadAllShopsBackup()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
+    </div>`;
+  } else if (BACKUP_TAB === 'restore') {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی (JSON)<input type="file" accept=".json" onchange="verifyBackupFile(event)" hidden></label></div>
+      <div class="card"><div class="lbl">بازیابی و مهاجرت کامل (JSON)</div><p class="hint">پشتیبان تک‌مغازه فقط «${escapeHtml(getActiveShop().name)}» و بسته مهاجرت همه مغازه‌ها را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importRestoreBackup(event)" hidden></label></div>
+      <div class="card"><div class="lbl">ادغام با دستگاه دیگر (JSON)</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importMergeBackup(event)" hidden></label></div>
+      <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${escapeHtml(getActiveShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCsvBackupFile(event)" hidden></label></div>
+    </div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${ACTIVE_IDB ? 'IndexedDB: ' + escapeHtml(getShopDbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${formatNum(kb)} کیلوبایت${ACTIVE_IDB ? '' : ' (' + formatNum(Math.round(kb / 50)) + '٪)'}</b></div></div>
+      ${getLegacySafetyKeys().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${formatNum(getLegacySafetyKeys().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="clearLegacySafetyKeys()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
+    </div>`;
+  }
+
+  return `<div class="mob-pane"><div class="top"><h2>پشتیبان‌گیری <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2></div>${tabs}${body}</div>`;
+}
+
+let SETTINGS_EDIT_LOCK = { dv: false, cw: false };
+let CALC_ACCORDION = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
+
+function setDisplayDecimals(n) {
+  const valDp = n === 2 ? 2 : 3;
+  if (LEDGER_STATE.dp === valDp) return;
+  LEDGER_STATE.dp = valDp;
+  saveLedger();
+  renderApp();
+}
+
+function unlockSettingsEdit(k) {
+  SETTINGS_TAB = 'rates';
+  SETTINGS_EDIT_LOCK[k] = true;
+  CALC_ACCORDION[k] = true;
+  renderApp();
+}
+
+function cancelSettingsEdit(k) {
+  SETTINGS_EDIT_LOCK[k] = false;
+  renderApp();
+}
+
+async function confirmSaveMizanDivisor() {
+  const el = byId('dvf');
+  if (!el) return;
+  const v = parseNumber(el.value);
+  if (!isFinite(v) || v <= 0 || v >= 20) {
+    el.value = String(getMizanDivisor());
+    return showAlert('ضریب مظنه باید عددی مثبت و معتبر باشد (مقدار استاندارد: ۴٫۳۳۱۸).');
+  }
+  const prev = getMizanDivisor();
+  if (Math.abs(v - prev) < 1e-9) {
+    SETTINGS_EDIT_LOCK.dv = false;
+    return renderApp();
+  }
+  if (!await showConfirm(`آیا از تغییر ضریب مظنه از ${prev.toLocaleString('fa-IR', { maximumFractionDigits: 4 })} به ${v.toLocaleString('fa-IR', { maximumFractionDigits: 4 })} مطمئن هستید؟\n\nمقدار استاندارد بازار ۴٫۳۳۱۸ است و تغییر آن قیمت هر گرم طلای ۷۵۰ را از روی مظنه تغییر می‌دهد.`)) {
+    return;
+  }
+  if (Math.abs(v - DEFAULT_MIZAN_DIVISOR) < 1e-9) delete LEDGER_STATE.dv;
+  else LEDGER_STATE.dv = v;
+  SETTINGS_EDIT_LOCK.dv = false;
+  appendAuditLog(`تغییر ضریب مظنه از ${prev} به ${v}`);
+  saveLedger();
+  renderApp();
+  showAlert('✔ ضریب مظنه با موفقیت تغییر یافت و ذخیره شد.');
+}
+
+async function resetMizanDivisorDefault() {
+  const prev = getMizanDivisor();
+  if (Math.abs(prev - DEFAULT_MIZAN_DIVISOR) < 1e-9) {
+    SETTINGS_EDIT_LOCK.dv = false;
+    return renderApp();
+  }
+  if (!await showConfirm(`ضریب مظنه از ${prev.toLocaleString('fa-IR', { maximumFractionDigits: 4 })} به مقدار استاندارد ۴٫۳۳۱۸ بازگردانده شود؟`)) return;
+  delete LEDGER_STATE.dv;
+  SETTINGS_EDIT_LOCK.dv = false;
+  appendAuditLog(`بازگردانی ضریب مظنه از ${prev} به استاندارد ${DEFAULT_MIZAN_DIVISOR}`);
+  saveLedger();
+  renderApp();
+  showAlert('✔ ضریب مظنه به مقدار استاندارد ۴٫۳۳۱۸ بازگشت.');
+}
+
+const COIN_WEIGHT_GROUPS = [
+  { id: '1', label: 'تمام سکه (بانکی و غیربانکی)', keys: ['cb1', 'cn1'], std: 8.133 },
+  { id: '2', label: 'نیم سکه (بانکی و غیربانکی)', keys: ['cb2', 'cn2'], std: 4.066 },
+  { id: '3', label: 'ربع سکه (بانکی و غیربانکی)', keys: ['cb3', 'cn3'], std: 2.033 },
+  { id: '4', label: 'سکه گرمی بانکی', keys: ['c4'], std: 1.01 }
+];
+
+async function confirmSaveCoinWeights() {
+  const diffs = [];
+  for (const g of COIN_WEIGHT_GROUPS) {
+    const el = byId('cw_g' + g.id);
+    if (!el) continue;
+    const v = parseNumber(el.value);
+    if (!isFinite(v) || v <= 0 || v > 100) {
+      el.value = String(LEDGER_STATE.cw[g.keys[0]] || g.std);
+      return showAlert(`وزن ${g.label} باید عددی مثبت و معتبر (بر حسب گرم) باشد.`);
+    }
+    const prev = LEDGER_STATE.cw[g.keys[0]] || g.std;
+    const mismatch = g.keys.some(k => Math.abs((LEDGER_STATE.cw[k] || 0) - v) > 1e-9);
+    if (mismatch) diffs.push({ g, prev, next: v });
+  }
+  if (!diffs.length) {
+    SETTINGS_EDIT_LOCK.cw = false;
+    return renderApp();
+  }
+  const msg = diffs.map(d => `• ${d.g.label}: ${d.prev} ← ${d.next} گرم`).join('\n');
+  if (!await showConfirm(`آیا تغییرات وزن سکه‌ها را تأیید می‌کنید؟\n\n${msg}\n\nتوجه: وزن ثبت‌شده در تراکنش‌های قبلی تغییر نمی‌کند، اما «حساب وزنی» مانده‌های فعلی با وزن جدید محاسبه می‌شود.`)) {
+    return;
+  }
+  diffs.forEach(d => {
+    d.g.keys.forEach(k => { LEDGER_STATE.cw[k] = d.next; });
+    appendAuditLog(`تغییر وزن ${d.g.label} از ${d.prev} به ${d.next} گرم`);
+  });
+  SETTINGS_EDIT_LOCK.cw = false;
+  saveLedger();
+  renderApp();
+  showAlert('✔ وزن سکه‌ها با موفقیت به‌روزرسانی شد.');
+}
+
+async function resetCoinWeightsDefault() {
+  const hasDiff = COIN_WEIGHT_GROUPS.some(g => g.keys.some(k => Math.abs((LEDGER_STATE.cw[k] || 0) - g.std) > 1e-9));
+  if (!hasDiff) {
+    SETTINGS_EDIT_LOCK.cw = false;
+    return renderApp();
+  }
+  if (!await showConfirm('وزن همه سکه‌ها به مقدار استاندارد پیش‌فرض (تمام ۸٫۱۳۳، نیم ۴٫۰۶۶، ربع ۲٫۰۳۳ و سکه گرمی بانکی ۱٫۰۱ گرم) بازگردانده شود؟')) return;
+  COIN_WEIGHT_GROUPS.forEach(g => { g.keys.forEach(k => { LEDGER_STATE.cw[k] = g.std; }); });
+  SETTINGS_EDIT_LOCK.cw = false;
+  appendAuditLog('بازگردانی وزن سکه‌ها به مقادیر استاندارد');
+  saveLedger();
+  renderApp();
+  showAlert('✔ وزن سکه‌ها به مقادیر استاندارد بازگشت.');
+}
+
+function renderSettingsView() {
+  const curTheme = getThemePreference();
+  const curDp = getDisplayDecimals();
+  const curDv = getMizanDivisor();
+  const isDvStd = Math.abs(curDv - DEFAULT_MIZAN_DIVISOR) < 1e-9;
+  const isCwStd = COIN_WEIGHT_GROUPS.every(g => g.keys.every(k => Math.abs((LEDGER_STATE.cw[k] || 0) - g.std) < 1e-9));
+  const lockAttr = on => on ? 'inputmode="decimal"' : 'disabled readonly';
+
+  const tabs = `<div class="subtabs">
+    <button type="button" class="${SETTINGS_TAB === 'general' ? 'on' : ''}" onclick="SETTINGS_TAB='general';renderApp()">ظاهر و نمایش</button>
+    <button type="button" class="${SETTINGS_TAB === 'shops' ? 'on' : ''}" onclick="SETTINGS_TAB='shops';renderApp()">مغازه‌ها (${formatNum(SHOPS_REGISTRY.shops.length)})</button>
+    <button type="button" class="${SETTINGS_TAB === 'rates' ? 'on' : ''}" onclick="SETTINGS_TAB='rates';renderApp()">محاسبات</button>
+    <button type="button" class="${SETTINGS_TAB === 'update' ? 'on' : ''}" onclick="SETTINGS_TAB='update';renderApp()">بروزرسانی</button>
+  </div>`;
+
+  let body = '';
+  if (SETTINGS_TAB === 'general') {
+    body = `<div class="mob-scroll">
+      <div class="card">
+        <div class="lbl">ظاهر برنامه</div>
+        <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${curTheme === k ? ' on' : ''}" onclick="setThemePreference('${k}')">${n}</button>`).join('')}</div>
+      </div>
+      <div class="card">
+        <div class="lbl">واحد پول</div>
+        <div class="cards two">${[['irt', 'تومان'], ['irr', 'ریال']].map(([k, n]) => `<button type="button" class="opt${LEDGER_STATE.cur === k ? ' on' : ''}" onclick="setCurrencyUnit('${k}')">${n}</button>`).join('')}</div>
+        <p class="hint">همه مبلغ‌ها به ریال ذخیره می‌شوند و تغییر واحد پول محاسبات را تغییر نمی‌دهد.</p>
+      </div>
+      <div class="card">
+        <div class="lbl">رند کردن و تعداد ارقام اعشار</div>
+        <div class="cards two">
+          <button type="button" class="opt${curDp === 2 ? ' on' : ''}" onclick="setDisplayDecimals(2)">۲ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵)</small></button>
+          <button type="button" class="opt${curDp === 3 ? ' on' : ''}" onclick="setDisplayDecimals(3)">۳ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵۴)</small></button>
+        </div>
+        <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
+      </div>
+    </div>`;
+  } else if (SETTINGS_TAB === 'shops') {
+    body = `<div class="mob-scroll">
+      <div class="card">
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0">مغازه‌های دفتر حساب</div>
+          <small>${formatNum(SHOPS_REGISTRY.shops.length)} مغازه</small>
+        </div>
+        <p class="hint">حساب، اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل ذخیره می‌شود.</p>
+        <button type="button" class="pri wide" style="margin:8px 0 4px" onclick="openShopForm(null,'set')">+ افزودن مغازه جدید</button>
+      </div>
+      ${SHOPS_REGISTRY.shops.map(s => buildShopCardHtml(s, false)).join('')}
+    </div>`;
+  } else if (SETTINGS_TAB === 'rates') {
+    const rtCnt = LEDGER_STATE.units.filter(u => u[0] !== 'irr' && LEDGER_STATE.rt[u[0]] > 0).length;
+    const xUnits = LEDGER_STATE.units.filter(u => u[0].startsWith('x'));
+    const archList = LEDGER_STATE.people.filter(p => p.arch);
+    body = `<div class="mob-scroll">
+      <details class="card calc-acc"${CALC_ACCORDION.rt ? ' open' : ''} ontoggle="CALC_ACCORDION.rt=this.open">
+        <summary><span>نرخ روز (ارزش‌گذاری و پوزیشن)</span><small id="calc_rt_sum">${rtCnt ? formatNum(rtCnt) + ' نرخ ثبت‌شده' : 'نرخی ثبت نشده'}</small></summary>
+        <div class="calc-body">${renderMarketRatesFields()}</div>
+      </details>
+
+      <details class="card calc-acc"${CALC_ACCORDION.dv || SETTINGS_EDIT_LOCK.dv ? ' open' : ''} ontoggle="CALC_ACCORDION.dv=this.open" style="${SETTINGS_EDIT_LOCK.dv ? 'border-color:var(--w)' : ''}">
+        <summary><span>ضریب مظنه (فرمول ۷۵۰)</span><small class="${isDvStd ? 'd' : 'w'}">${isDvStd ? 'استاندارد (۴٫۳۳۱۸)' : 'دستی: ' + curDv.toLocaleString('fa-IR', { maximumFractionDigits: 4 })}</small></summary>
+        <div class="calc-body">
+          ${renderTextFieldHtml('dvf', 'مظنه ÷ ضریب = هر گرم ۷۵۰', `value="${curDv}" ${lockAttr(SETTINGS_EDIT_LOCK.dv)}`)}
+          <div class="row" style="margin-top:6px">
+            ${SETTINGS_EDIT_LOCK.dv
+              ? `<button type="button" class="pri sm" onclick="confirmSaveMizanDivisor()">تأیید و ذخیره</button>
+                 <button type="button" class="sm" onclick="resetMizanDivisorDefault()">استاندارد (۴٫۳۳۱۸)</button>
+                 <button type="button" class="bad sm" onclick="cancelSettingsEdit('dv')">انصراف</button>`
+              : `<button type="button" class="pri sm" onclick="unlockSettingsEdit('dv')">تغییر و تأیید ضریب مظنه</button>` +
+                (!isDvStd ? `<button type="button" class="sm" onclick="resetMizanDivisorDefault()">استاندارد</button>` : '')}
+          </div>
+        </div>
+      </details>
+
+      <details class="card calc-acc"${CALC_ACCORDION.cw || SETTINGS_EDIT_LOCK.cw ? ' open' : ''} ontoggle="CALC_ACCORDION.cw=this.open" style="${SETTINGS_EDIT_LOCK.cw ? 'border-color:var(--w)' : ''}">
+        <summary><span>وزن سکه‌ها (گرم)</span><small class="${isCwStd ? 'd' : 'w'}">${isCwStd ? 'استاندارد' : 'دستی'}</small></summary>
+        <div class="calc-body">
+          <div class="duo">${COIN_WEIGHT_GROUPS.map(g => renderTextFieldHtml('cw_g' + g.id, escapeHtml(g.label.replace(' (بانکی و غیربانکی)', '')), `value="${LEDGER_STATE.cw[g.keys[0]] || g.std}" ${lockAttr(SETTINGS_EDIT_LOCK.cw)}`)).join('')}</div>
+          <div class="row" style="margin-top:6px">
+            ${SETTINGS_EDIT_LOCK.cw
+              ? `<button type="button" class="pri sm" onclick="confirmSaveCoinWeights()">تأیید و ذخیره</button>
+                 <button type="button" class="sm" onclick="resetCoinWeightsDefault()">استاندارد</button>
+                 <button type="button" class="bad sm" onclick="cancelSettingsEdit('cw')">انصراف</button>`
+              : `<button type="button" class="pri sm" onclick="unlockSettingsEdit('cw')">تغییر و تأیید وزن سکه‌ها</button>` +
+                (!isCwStd ? `<button type="button" class="sm" onclick="resetCoinWeightsDefault()">استاندارد</button>` : '')}
+          </div>
+        </div>
+      </details>
+
+      <details class="card calc-acc"${CALC_ACCORDION.cur ? ' open' : ''} ontoggle="CALC_ACCORDION.cur=this.open">
+        <summary><span>ارزهای دفتر حساب</span><small>${formatNum(xUnits.length)} ارز افزوده‌شده</small></summary>
+        <div class="calc-body">
+          ${xUnits.length ? `<div class="cards" style="margin:0 0 6px">${xUnits.map(u => `<span class="chip">${escapeHtml(u[1])}</span>`).join('')}</div>` : '<p class="hint">ارزهای پیش‌فرض فعال هستند؛ برای ثبت معامله با ارز دلخواه می‌توانید ارز جدید اضافه کنید.</p>'}
+          <button type="button" class="pri wide" style="margin-top:4px" onclick="addCustomCurrency()">+ افزودن ارز جدید</button>
+        </div>
+      </details>
+
+      <details class="card calc-acc"${CALC_ACCORDION.usr ? ' open' : ''} ontoggle="CALC_ACCORDION.usr=this.open">
+        <summary><span>نام کاربر فعلی</span><small>${LEDGER_STATE.user ? escapeHtml(LEDGER_STATE.user) : 'ثبت‌نشده'}</small></summary>
+        <div class="calc-body">
+          ${renderTextFieldHtml('usr', 'در گزارش تغییرات ثبت می‌شود', `value="${escapeHtml(LEDGER_STATE.user || '')}" onchange="LEDGER_STATE.user=this.value.trim();saveLedger();renderApp()"`, '')}
+        </div>
+      </details>
+
+      <details class="card calc-acc"${CALC_ACCORDION.test ? ' open' : ''} ontoggle="CALC_ACCORDION.test=this.open">
+        <summary><span>آزمون سلامت محاسبات</span><small>بررسی فرمول‌ها</small></summary>
+        <div class="calc-body">
+          <p class="hint">بررسی خودکار صحت فرمول‌های طلا، سکه، مانده اول دوره و تراز حساب‌ها.</p>
+          <button type="button" class="wide" style="margin-top:4px" onclick="runSelfDiagnostics()">اجرای آزمون خودکار محاسبات</button>
+        </div>
+      </details>` +
+      (archList.length ? `<details class="card calc-acc"${CALC_ACCORDION.arch ? ' open' : ''} ontoggle="CALC_ACCORDION.arch=this.open">
+        <summary><span>اشخاص بایگانی‌شده</span><small>${formatNum(archList.length)} نفر</small></summary>
+        <div class="calc-body">${archList.map(p => `<div class="r"><span>${escapeHtml(p.name)}</span><button type="button" class="sm" onclick="unarchivePerson(${p.id})">بازگردانی</button></div>`).join('')}</div>
+      </details>` : '') +
+    `</div>`;
+  } else {
+    body = `<div class="mob-scroll">
+      ${window.parent && window.parent !== window
+        ? `<div class="card" id="host_ver_box">${buildHostUpdateCardHtml()}</div>`
+        : `<div class="card"><div class="lbl">نسخه و به‌روزرسانی برنامه</div><p class="hint">برای مشاهده و بررسی خودکار آخرین نسخه، برنامه را از آدرس اصلی یا نسخه نصب‌شده PWA باز کنید.</p></div>`}
+    </div>`;
+  }
+
+  return `<div class="mob-pane"><div class="top"><h2>تنظیمات</h2></div>${tabs}${body}</div>`;
+}

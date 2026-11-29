@@ -1,0 +1,1681 @@
+// ================= گزارش‌گیری زمانی، خروجی و پشتیبان =================
+const endOfDayTs = ts => { const x = new Date(ts); x.setHours(23, 59, 59, 999); return x.getTime(); };
+const formatTimeHm = ts => { const x = new Date(ts); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
+const formatJalaliTimestamp = ts => formatJalaliIso(ts) + ' ' + formatTimeHm(ts);
+
+function getWeekRange(ts) {
+  const x = new Date(ts);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() - ((x.getDay() + 1) % 7));
+  const a = x.getTime(), y = new Date(a);
+  y.setDate(y.getDate() + 6);
+  y.setHours(23, 59, 59, 999);
+  return [a, y.getTime()];
+}
+
+function getMonthRange(ts) {
+  const j = getJalaliParts(ts), g = jalaliToGregorian(j[0], j[1], 1), h = jalaliToGregorian(j[0], j[1], getJalaliMonthDays(j[0], j[1]));
+  return [new Date(g[0], g[1] - 1, g[2], 0, 0, 0, 0).getTime(), new Date(h[0], h[1] - 1, h[2], 23, 59, 59, 999).getTime()];
+}
+
+function parseJalaliDateTime(str, time, end) {
+  const a = toLatinDigits(str).trim().split(/[\/\-.]/).map(Number);
+  if (a.length !== 3 || a.some(isNaN) || !isValidJalaliDate(a[0], a[1], a[2])) return 0;
+  const q = /^(\d{1,2}):(\d{2})$/.exec(toLatinDigits(time || '').trim());
+  const ok = q && +q[1] < 24 && +q[2] < 60;
+  const h = ok ? +q[1] : (end ? 23 : 0), m = ok ? +q[2] : (end ? 59 : 0);
+  const g = jalaliToGregorian(a[0], a[1], a[2]), x = new Date(g[0], g[1] - 1, g[2], h, m, end ? 59 : 0, end ? 999 : 0);
+  return isNaN(x) ? 0 : x.getTime();
+}
+
+const REPORT_PERIODS = { rep: { k: 'day', a: null }, pst: { k: 'all', a: null } };
+
+function getPeriodRange(o) {
+  const A = o.a == null ? Date.now() : o.a;
+  if (o.k === 'day') return [startOfDayTs(A), endOfDayTs(A)];
+  if (o.k === 'week') return getWeekRange(A);
+  if (o.k === 'month') return getMonthRange(A);
+  if (o.k === 'custom') return [o.ca, o.cb];
+  return [0, Infinity];
+}
+
+function formatPeriodLabel(a, b) {
+  if (!isFinite(b) || a === 0) return 'از ابتدا تا امروز';
+  return startOfDayTs(a) === startOfDayTs(b)
+    ? `${formatJalaliFull(a)}، از ساعت ${toPersianDigits(formatTimeHm(a))} تا ${toPersianDigits(formatTimeHm(b))}`
+    : `از ${formatJalaliFull(a)} ساعت ${toPersianDigits(formatTimeHm(a))} تا ${formatJalaliFull(b)} ساعت ${toPersianDigits(formatTimeHm(b))}`;
+}
+
+function setPeriodPreset(w, k) {
+  const o = REPORT_PERIODS[w];
+  if (k === 'custom' && o.k !== 'custom') {
+    const r = getPeriodRange(o);
+    o.ca = r[0] > 0 ? r[0] : startOfDayTs(Date.now());
+    o.cb = isFinite(r[1]) ? r[1] : endOfDayTs(Date.now());
+  }
+  o.k = k;
+  if (k !== 'custom') o.a = null;
+  renderApp();
+}
+
+function stepReportPeriod(w, d) {
+  const o = REPORT_PERIODS[w], r = getPeriodRange(o);
+  if (o.k === 'day' || o.k === 'week') {
+    const x = new Date(r[0]);
+    x.setDate(x.getDate() + d * (o.k === 'day' ? 1 : 7));
+    o.a = x.getTime();
+  } else if (o.k === 'month') {
+    o.a = d < 0 ? r[0] - 1 : r[1] + 1;
+  } else if (o.k === 'custom') {
+    const n = Math.round((startOfDayTs(o.cb) - startOfDayTs(o.ca)) / 864e5) + 1;
+    const shift = t => { const x = new Date(t); x.setDate(x.getDate() + d * n); return x.getTime(); };
+    o.ca = shift(o.ca);
+    o.cb = shift(o.cb);
+  }
+  renderApp();
+}
+
+function applyCustomPeriod(w) {
+  const o = REPORT_PERIODS[w];
+  const a = parseJalaliDateTime(byId('pa_' + w).value, byId('pt_' + w).value, 0);
+  const b = parseJalaliDateTime(byId('pb_' + w).value, byId('pe_' + w).value, 1);
+  if (!a || !b) return showAlert('تاریخ یا ساعت نامعتبر است. تاریخ را با دکمه «تقویم» انتخاب کنید و ساعت را مثل 14:30 بنویسید.');
+  if (a > b) return showAlert('شروع بازه باید قبل از پایان آن باشد.');
+  o.ca = a;
+  o.cb = b;
+  o.k = 'custom';
+  renderApp();
+}
+
+// دفتر کل زمانی: مانده هر شخص بعد از هر ردیف (به ترتیب تاریخ و ساعت)
+function cloneNonZeroMap(o) {
+  const r = {};
+  for (const k in o) if (o[k]) r[k] = o[k];
+  return r;
+}
+
+function buildChronologicalLedger(a, b, pid) {
+  const cur = {}, open = {}, rows = [], voided = [];
+  const sorted = LEDGER_STATE.tx.filter(t => !pid || t.p === pid).sort((x, y) => x.t - y.t || x.id - y.id);
+  for (const t of sorted) {
+    if (t.t > b) break;
+    const o = cur[t.p] || (cur[t.p] = {});
+    if (t.t < a) {
+      if (isEffectiveTx(t)) o[t.u] = (o[t.u] || 0) + t.v;
+      continue;
+    }
+    if (!(t.p in open)) open[t.p] = cloneNonZeroMap(o);
+    if (t.void) { voided.push(t); continue; }
+    const ef = isEffectiveTx(t);
+    if (ef) o[t.u] = (o[t.u] || 0) + t.v;
+    rows.push({ t, ef, after: cloneNonZeroMap(o) });
+  }
+  return { rows, open, cur, voided };
+}
+
+function formatBalanceLines(sn) {
+  return LEDGER_STATE.units.map(u => u[0]).filter(k => sn[k]).map(k => `${formatUnitAmount(sn[k], k)} — ${formatBalanceDirection(sn[k])}`);
+}
+
+const makeBalanceCell = sn => {
+  const L = formatBalanceLines(sn);
+  return L.length ? { x: L.join('\n') } : { x: 'تسویه‌شده (۰)', c: 'm' };
+};
+
+function formatWeightSummaryLine(sn) {
+  if (!Object.keys(sn).some(k => sn[k] && ['g', 'cb', 'cn', 'cp'].includes(getUnitGroup(k)))) return '';
+  const w = computeGoldWeightSummary(sn);
+  return `جمع وزنی خالص: ${formatNum(Math.abs(w.g))} گرم${Math.abs(w.g) > 1e-9 ? ' (' + formatBalanceDirection(w.g) + ')' : ''} · معادل ۷۵۰: ${formatNum(Math.abs(w.e))} گرم`;
+}
+
+function formatNetValuationLine(sn) {
+  if (!hasAnyMarketRates() || !Object.keys(sn).some(k => sn[k])) return '';
+  const x = computeNetValuation(sn);
+  return `ارزش خالص با نرخ روز: ${formatUnitAmount(roundMoneyByCurrency(x.v), 'irr')}${Math.abs(x.v) >= 1 ? (x.v > 0 ? ' (به نفع ما)' : ' (به نفع او)') : ' (سر به سر)'}${x.m.length ? ' — بدون نرخ: ' + x.m.join('، ') : ''}`;
+}
+
+const getRowTone = t => t.v > 0 ? 'd' : 'c';
+
+function buildStatementTableRowCells(r, withPerson, n) {
+  const t = r.t;
+  const pendNote = t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده';
+  const detText = formatTxDescription(t);
+  const det = detText + (r.ef ? '' : (detText ? ' · ' : '') + pendNote);
+  return [
+    withPerson ? { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) } : { x: toPersianDigits(n) },
+    withPerson ? { x: getPersonName(t.p), b: 1 } : { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) },
+    { x: TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), b: 1 },
+    { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 },
+    { x: det || '—', c: 'm' },
+    makeBalanceCell(r.after)
+  ];
+}
+
+function countOperationsByKind(rows) {
+  const seen = {};
+  rows.forEach(r => {
+    if (r.ef) {
+      const t = r.t;
+      seen[(t.k || '?') + '|' + (t.g != null ? t.g : t.id)] = t.k || '?';
+    }
+  });
+  const counts = {};
+  Object.keys(seen).forEach(k => {
+    const v = seen[k];
+    counts[v] = (counts[v] || 0) + 1;
+  });
+  return counts;
+}
+
+function buildExportSpanDates(a, b, rows) {
+  const now = Date.now();
+  const hasStart = a > 0;
+  const hasEnd = isFinite(b);
+  const firstTs = hasStart ? a : (rows && rows.length ? rows[0].t.t : now);
+  const endTs = hasEnd ? b : now;
+  const startShort = hasStart
+    ? toPersianDigits(formatJalaliIso(a)) + ' (' + toPersianDigits(formatTimeHm(a)) + ')'
+    : (rows && rows.length ? toPersianDigits(formatJalaliIso(firstTs)) + ' (ابتدا)' : 'از ابتدا');
+  const endShort = toPersianDigits(formatJalaliIso(endTs)) + ' (' + toPersianDigits(formatTimeHm(endTs)) + ')';
+  return {
+    startTs: firstTs,
+    endTs,
+    startShort,
+    endShort,
+    rangeText: `از ${startShort} تا ${endShort}`,
+    startCsv: hasStart ? formatJalaliIso(a) : (rows && rows.length ? formatJalaliIso(firstTs) : formatJalaliIso(now)),
+    endCsv: formatJalaliIso(endTs)
+  };
+}
+
+function buildPeriodReport(a, b, title) {
+  const L = buildChronologicalLedger(a, b, 0), R = L.rows, R_DISP = R.slice().reverse(), eff = R.filter(r => r.ef), ops = countOperationsByKind(R), act = {};
+  R.forEach(r => { act[r.t.p] = 1; });
+  const span = buildExportSpanDates(a, b, R);
+  const M = { title, sub: ['مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
+  const B = M.blocks;
+
+  B.push(
+    { t: 'h', x: 'خلاصه' },
+    {
+      t: 'kv',
+      rows: [
+        ['بازه زمانی گزارش', span.rangeText],
+        ['عملیات انجام‌شده', Object.keys(ops).map(k => (TX_LABELS[k] || k) + ': ' + toPersianDigits(ops[k])).join(' · ') || '—'],
+        ['تعداد ردیف‌های حسابداری', toPersianDigits(eff.length)],
+        ['اشخاص فعال در بازه', toPersianDigits(Object.keys(act).length)],
+        ['ردیف‌های باطل‌شده (نمایش داده نشد)', toPersianDigits(L.voided.length)]
+      ]
+    }
+  );
+
+  const fl = {};
+  eff.forEach(r => {
+    const t = r.t;
+    if (t.k === 'recv' || t.k === 'pay') {
+      const o = fl[t.u] || (fl[t.u] = { i: 0, o: 0 });
+      if (t.v < 0) o.i -= t.v;
+      else o.o += t.v;
+    }
+  });
+  const fk = LEDGER_STATE.units.map(u => u[0]).filter(k => fl[k]);
+  if (fk.length) {
+    B.push(
+      { t: 'h', x: 'گردش دریافت و پرداخت (دریافتی‌ها و پرداختی‌های واقعی)' },
+      {
+        t: 'tbl',
+        cols: [{ h: 'واحد', w: 1.4 }, { h: 'دریافت شده', w: 2 }, { h: 'پرداخت شده', w: 2 }, { h: 'خالص (دریافتی − پرداختی)', w: 2.2 }],
+        rows: fk.map(k => {
+          const o = fl[k], n = o.i - o.o;
+          return [
+            { x: getUnitMeta(k)[1], b: 1 },
+            { x: o.i ? formatUnitAmount(o.i, k) : '—', c: 'd' },
+            { x: o.o ? formatUnitAmount(o.o, k) : '—', c: 'c' },
+            { x: n ? formatUnitAmount(n, k) + (n > 0 ? ' (بیشتر دریافت شد)' : ' (بیشتر پرداخت شد)') : '۰', c: n > 0 ? 'd' : n < 0 ? 'c' : 'm' }
+          ];
+        })
+      }
+    );
+  }
+
+  const dl = {};
+  eff.forEach(r => {
+    const t = r.t;
+    if (t.u === 'irr' && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      const key = t.k + '|' + t.d.it;
+      const o = dl[key] || (dl[key] = { k: t.k, it: t.d.it, n: 0, q: 0, m: 0 });
+      o.n++;
+      o.q += t.d.q || 0;
+      o.m += Math.abs(t.v);
+    }
+  });
+  const dk = Object.keys(dl);
+  if (dk.length) {
+    B.push(
+      { t: 'h', x: 'معاملات (خرید، فروش و تسویه به نرخ)' },
+      {
+        t: 'tbl',
+        cols: [{ h: 'نوع', w: 1.3 }, { h: 'کالا', w: 1.5 }, { h: 'تعداد معامله', w: 1.3 }, { h: 'مقدار', w: 2 }, { h: 'مبلغ کل', w: 2.2 }, { h: 'میانگین قیمت', w: 2.2 }],
+        rows: dk.map(key => {
+          const o = dl[key], dec = getUnitMeta(o.it)[3];
+          return [
+            { x: TX_LABELS[o.k], b: 1 },
+            { x: o.it === 'g' ? 'طلا' : getUnitMeta(o.it)[1] },
+            { x: toPersianDigits(o.n) },
+            { x: formatUnitAmount(o.q, o.it) },
+            { x: formatUnitAmount(o.m, 'irr'), b: 1 },
+            { x: o.q ? formatUnitAmount(Math.round(o.m / (o.q / 10 ** dec)), 'irr') + ' / ' + (dec === 3 ? 'گرم' : 'واحد') : '—', c: 'm' }
+          ];
+        })
+      }
+    );
+  }
+
+  const nc = {};
+  eff.forEach(r => { nc[r.t.u] = (nc[r.t.u] || 0) + r.t.v; });
+  const nk = LEDGER_STATE.units.map(u => u[0]).filter(k => nc[k]);
+  if (nk.length) {
+    B.push(
+      { t: 'h', x: 'تغییر خالص حساب اشخاص در این بازه' },
+      {
+        t: 'tbl',
+        cols: [{ h: 'واحد', w: 1.4 }, { h: 'تغییر', w: 2.2 }, { h: 'معنی', w: 4 }],
+        rows: nk.map(k => [
+          { x: getUnitMeta(k)[1], b: 1 },
+          { x: formatUnitAmount(nc[k], k), c: nc[k] > 0 ? 'd' : 'c', b: 1 },
+          { x: nc[k] > 0 ? 'اشخاص در مجموع بدهکارتر شدند (طلب ما بیشتر شد)' : 'اشخاص در مجموع بستانکارتر شدند (بدهی ما بیشتر شد)', c: 'm' }
+        ])
+      }
+    );
+  }
+
+  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب هر شخص پس از هر ردیف (جدیدترین در ابتدا)' });
+  if (R_DISP.length) {
+    B.push({
+      t: 'tbl',
+      cols: [{ h: 'زمان', w: 1.15 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این ردیف', w: 2.7 }],
+      rows: R_DISP.map(r => buildStatementTableRowCells(r, true))
+    });
+  } else {
+    B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
+  }
+
+  const ap = Object.keys(act).map(Number);
+  if (ap.length) {
+    B.push(
+      { t: 'h', x: `مانده اشخاص فعال (${span.rangeText})` },
+      {
+        t: 'tbl',
+        cols: [{ h: 'طرف حساب', w: 1.5 }, { h: `مانده ابتدا (${span.startShort})`, w: 3 }, { h: `مانده پایان (${span.endShort})`, w: 3 }],
+        rows: ap.sort((x, y) => getPersonName(x) < getPersonName(y) ? -1 : 1).map(pid => [
+          { x: getPersonName(pid), b: 1 },
+          makeBalanceCell(L.open[pid] || {}),
+          makeBalanceCell(cloneNonZeroMap(L.cur[pid] || {}))
+        ])
+      }
+    );
+  }
+
+  const tot = {};
+  Object.keys(L.cur).forEach(pid => {
+    const o = L.cur[pid];
+    for (const k in o) {
+      if (!o[k]) continue;
+      const z = tot[k] || (tot[k] = [0, 0]);
+      z[o[k] > 0 ? 0 : 1] += o[k];
+    }
+  });
+  const tk = LEDGER_STATE.units.map(u => u[0]).filter(k => tot[k]);
+  if (tk.length) {
+    B.push(
+      { t: 'h', x: `جمع مانده همه اشخاص در پایان بازه (${span.rangeText})` },
+      {
+        t: 'kv',
+        rows: [
+          ['طرف حساب / دامنه', { x: `همه اشخاص (${getActiveShop().name})`, b: 1 }],
+          ['بازه تاریخ', span.rangeText]
+        ]
+      },
+      {
+        t: 'tbl',
+        cols: [{ h: 'واحد', w: 1.4 }, { h: 'طلب ما (او به ما بدهکار است)', w: 2.6 }, { h: 'بدهی ما (ما به او بدهکاریم)', w: 2.6 }, { h: 'خالص', w: 2 }],
+        rows: tk.map(k => {
+          const z = tot[k], n = z[0] + z[1];
+          return [
+            { x: getUnitMeta(k)[1], b: 1 },
+            { x: z[0] ? formatUnitAmount(z[0], k) : '—', c: 'd' },
+            { x: z[1] ? formatUnitAmount(z[1], k) : '—', c: 'c' },
+            { x: n ? formatUnitAmount(n, k) + (n > 0 ? ' (طلب)' : ' (بدهی)') : '۰', c: n > 0 ? 'd' : n < 0 ? 'c' : 'm' }
+          ];
+        })
+      }
+    );
+  }
+  M.csv = () => {
+    const shop = getActiveShop().name;
+    const periodTxt = span.startCsv + ' تا ' + span.endCsv;
+    const cr = [
+      ['ردیف', 'مغازه', 'بازه گزارش', 'تاریخ شمسی', 'ساعت', 'شماره سند', 'طرف حساب', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده واحد پس از ردیف', 'تشخیص مانده', 'شرح']
+    ];
+    let idx = 0;
+    R_DISP.forEach(r => {
+      idx++;
+      const t = r.t, signedVal = csvFormatValue(t.v, t.u), absVal = Math.abs(signedVal);
+      const afUnit = r.after[t.u] || 0;
+      const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
+      const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
+      cr.push([
+        idx, shop, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.g || t.id, getPersonName(t.p),
+        TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), getUnitMeta(t.u)[1], csvUnitLabel(t.u),
+        r.ef && t.v > 0 ? absVal : 0, r.ef && t.v < 0 ? absVal : 0, afCsv,
+        afUnit ? formatBalanceDirection(afUnit) : 'تسویه‌شده', det
+      ]);
+    });
+    tk.forEach(k => {
+      idx++;
+      const z = tot[k], n = z[0] + z[1];
+      cr.push([
+        idx, shop, periodTxt, span.endCsv, '-', '-', 'همه اشخاص (' + shop + ')', 'تراز پایان بازه',
+        getUnitMeta(k)[1], csvUnitLabel(k), z[0] ? csvFormatValue(z[0], k) : 0, z[1] ? Math.abs(csvFormatValue(z[1], k)) : 0,
+        n ? csvFormatValue(n, k) : 0, n ? formatBalanceDirection(n) : 'تسویه‌شده',
+        'جمع مانده همه اشخاص (' + periodTxt + ')'
+      ]);
+    });
+    if (!idx) {
+      cr.push([1, shop, periodTxt, '-', '-', '-', '-', 'تراکنشی ثبت نشده', '-', '-', 0, 0, 0, 'تسویه‌شده', '']);
+    }
+    return cr;
+  };
+  return M;
+}
+
+function buildPersonStatementReport(pid, a, b) {
+  const L = buildChronologicalLedger(a, b, pid), p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse();
+  const open = cloneNonZeroMap(L.open[pid] !== undefined ? L.open[pid] : (L.cur[pid] || {}));
+  const close = cloneNonZeroMap(L.cur[pid] || {});
+  const span = buildExportSpanDates(a, b, R);
+  const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
+  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
+  const B = M.blocks;
+
+  B.push({ t: 'h', x: 'مانده ابتدای بازه' });
+  const ol = formatBalanceLines(open);
+  const openRows = [
+    ['طرف حساب', { x: pTitle, b: 1 }],
+    ['بازه تاریخ', span.rangeText]
+  ].concat(ol.length
+    ? ol.map(x => { const q = x.split(' — '); return [q[1] || 'مانده ابتدا', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; })
+    : [['وضعیت مانده ابتدا', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
+  B.push({ t: 'kv', rows: openRows });
+
+  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب پس از هر ردیف (جدیدترین در ابتدا)' });
+  if (R_DISP.length) {
+    B.push({
+      t: 'tbl',
+      cols: [{ h: 'ردیف', w: 0.75 }, { h: 'زمان', w: 1.15 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.2 }, { h: 'مانده حساب پس از این ردیف', w: 2.7 }],
+      rows: R_DISP.map((r, i) => buildStatementTableRowCells(r, false, i + 1))
+    });
+  } else {
+    B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
+  }
+
+  const sm = {};
+  R.forEach(r => {
+    if (r.ef) {
+      const z = sm[r.t.u] || (sm[r.t.u] = [0, 0]);
+      z[r.t.v > 0 ? 0 : 1] += r.t.v;
+    }
+  });
+  const sk = LEDGER_STATE.units.map(u => u[0]).filter(k => sm[k]);
+  if (sk.length) {
+    B.push(
+      { t: 'h', x: `جمع گردش بازه (${span.startShort} تا ${span.endShort})` },
+      {
+        t: 'tbl',
+        cols: [{ h: 'واحد', w: 1.4 }, { h: 'افزایش بدهکاری او', w: 2.4 }, { h: 'افزایش بستانکاری او', w: 2.4 }, { h: 'خالص تغییر', w: 2.2 }],
+        rows: sk.map(k => {
+          const z = sm[k], n = z[0] + z[1];
+          return [
+            { x: getUnitMeta(k)[1], b: 1 },
+            { x: z[0] ? formatUnitAmount(z[0], k) : '—', c: 'd' },
+            { x: z[1] ? formatUnitAmount(z[1], k) : '—', c: 'c' },
+            { x: n ? formatUnitAmount(n, k) : '۰', c: n > 0 ? 'd' : n < 0 ? 'c' : 'm' }
+          ];
+        })
+      }
+    );
+  }
+
+  B.push({ t: 'h', x: 'مانده پایان بازه' });
+  const cl = formatBalanceLines(close);
+  const closeWt = formatWeightSummaryLine(close);
+  const closeNv = formatNetValuationLine(close);
+  const closeRows = [
+    ['طرف حساب', { x: pTitle, b: 1 }],
+    ['بازه تاریخ', span.rangeText]
+  ].concat(cl.length
+    ? cl.map(x => { const q = x.split(' — '); return [q[1] || 'مانده پایان', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; })
+      .concat(closeWt ? [['وزن', { x: closeWt, c: 'm' }]] : [])
+      .concat(closeNv ? [['ارزش‌گذاری', { x: closeNv, c: 'm' }]] : [])
+    : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
+  B.push({ t: 'kv', rows: closeRows });
+
+  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه نمایش داده نشد.', c: 'm' });
+  if (!isFinite(b) || b >= Date.now()) {
+    const ob = computeOpenObligations(pid);
+    if (ob.open.length) {
+      B.push(
+        { t: 'h', x: 'تعهدهای باز' },
+        {
+          t: 'tbl',
+          cols: [{ h: 'تاریخ', w: 1.3 }, { h: 'نوع', w: 1.1 }, { h: 'باقی‌مانده', w: 2.3 }, { h: 'از مقدار اصلی', w: 2.3 }, { h: 'وضعیت', w: 2 }],
+          rows: ob.open.map(o => [
+            { x: toPersianDigits(formatJalaliIso(o.t.t)) },
+            { x: TX_LABELS[o.t.k] || (o.t.v > 0 ? 'پرداخت' : 'دریافت'), b: 1 },
+            { x: formatUnitAmount(o.r, o.t.u), c: o.t.v > 0 ? 'd' : 'c', b: 1 },
+            { x: formatUnitAmount(o.t.v, o.t.u), c: 'm' },
+            { x: o.t.v > 0 ? 'طلب ما' : 'بدهی ما', c: o.t.v > 0 ? 'd' : 'c' }
+          ])
+        }
+      );
+    }
+  }
+  M.csv = () => {
+    const shop = getActiveShop().name;
+    const periodTxt = span.startCsv + ' تا ' + span.endCsv;
+    const cr = [
+      ['ردیف', 'مغازه', 'طرف حساب', 'بازه گزارش', 'تاریخ شمسی', 'ساعت', 'شماره سند', 'نوع عملیات', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده واحد پس از ردیف', 'تشخیص مانده', 'شرح']
+    ];
+    let idx = 0;
+    const openKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => open[k]);
+    openKeys.forEach(k => {
+      idx++;
+      const v = csvFormatValue(open[k], k);
+      cr.push([
+        idx, shop, p.name, periodTxt, span.startCsv, '-', '-',
+        'مانده ابتدای بازه', getUnitMeta(k)[1], csvUnitLabel(k),
+        v > 0 ? v : 0, v < 0 ? Math.abs(v) : 0, v,
+        formatBalanceDirection(open[k]), `مانده ابتدای بازه (${periodTxt}) — ${p.name}`
+      ]);
+    });
+
+    R_DISP.forEach(r => {
+      idx++;
+      const t = r.t, signedVal = csvFormatValue(t.v, t.u), absVal = Math.abs(signedVal);
+      const afUnit = r.after[t.u] || 0;
+      const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
+      const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
+      cr.push([
+        idx, shop, p.name, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.g || t.id,
+        TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'),
+        getUnitMeta(t.u)[1], csvUnitLabel(t.u),
+        r.ef && t.v > 0 ? absVal : 0,
+        r.ef && t.v < 0 ? absVal : 0,
+        afCsv,
+        afUnit ? formatBalanceDirection(afUnit) : 'تسویه‌شده',
+        det
+      ]);
+    });
+
+    const trialKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => open[k] || sm[k] || close[k]);
+    trialKeys.forEach(k => {
+      idx++;
+      const z = sm[k] || [0, 0], cV = close[k] || 0;
+      cr.push([
+        idx, shop, p.name, periodTxt, span.endCsv, '-', '-',
+        'جمع گردش و مانده پایان', getUnitMeta(k)[1], csvUnitLabel(k),
+        z[0] ? csvFormatValue(z[0], k) : 0,
+        z[1] ? Math.abs(csvFormatValue(z[1], k)) : 0,
+        cV ? csvFormatValue(cV, k) : 0,
+        cV ? formatBalanceDirection(cV) : 'تسویه‌شده',
+        `تراز نهایی واحد (${periodTxt}) — ${p.name}`
+      ]);
+    });
+
+    if (!idx) {
+      cr.push([1, shop, p.name, periodTxt, span.endCsv, '-', '-', 'مانده حساب', 'همه واحدها', '-', 0, 0, 0, 'تسویه‌شده', `حساب تسویه و بدون تراکنش (${periodTxt}) — ${p.name}`]);
+    }
+    return cr;
+  };
+  return M;
+}
+
+function buildPersonInstantBalanceReport(pid) {
+  const now = Date.now();
+  const p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' };
+  const b = getPersonBalance(pid);
+  const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
+  const dateFull = formatJalaliFull(now);
+  const dateIso = formatJalaliIso(now);
+  const timeHm = formatTimeHm(now);
+  const dateLine = `${dateFull} (${toPersianDigits(dateIso)}) · ساعت ${toPersianDigits(timeHm)}`;
+
+  const M = {
+    title: 'مانده حساب لحظه‌ای — ' + p.name,
+    sub: [
+      'نام شخص: ' + pTitle,
+      'مغازه: ' + getActiveShop().name,
+      'تاریخ و زمان لحظه‌ای: ' + dateLine
+    ],
+    blocks: []
+  };
+  const B = M.blocks;
+
+  B.push({
+    t: 'kv',
+    rows: [
+      ['نام شخص', { x: pTitle, b: 1 }],
+      ['تاریخ و زمان', { x: dateLine, b: 1 }],
+      ['مغازه', getActiveShop().name]
+    ]
+  });
+
+  const unitDisplayName = u => {
+    if (u[0] === 'g') return 'طلا (آبشده ۷۵۰)';
+    if (u[0] === 'irr') return 'وجه نقد (' + getCurrencyName() + ')';
+    return u[1];
+  };
+
+  const zeroUnitLabel = u => '۰ ' + (u[0] === 'irr' ? getCurrencyName() : (u[2] || u[1] || ''));
+
+  const tableRows = LEDGER_STATE.units.map((u, idx) => {
+    const code = u[0], val = b[code] || 0;
+    const tone = val > 0 ? 'd' : val < 0 ? 'c' : 'm';
+    const amtTxt = val ? formatUnitAmount(val, code) : zeroUnitLabel(u);
+    const statusTxt = val > 0
+      ? 'طلب ما (او به ما بدهکار است)'
+      : val < 0
+        ? 'بدهی ما (ما به او بدهکاریم)'
+        : 'تسویه (۰)';
+    return [
+      { x: toPersianDigits(idx + 1) },
+      { x: unitDisplayName(u), b: 1 },
+      { x: amtTxt, c: tone, b: val !== 0 ? 1 : 0 },
+      { x: statusTxt, c: tone }
+    ];
+  });
+
+  B.push(
+    { t: 'h', x: 'جدول مانده حساب لحظه‌ای تمام کالاها و ارزها' },
+    {
+      t: 'tbl',
+      cols: [
+        { h: 'ردیف', w: 0.65 },
+        { h: 'کالا / ارز', w: 2.3 },
+        { h: 'مانده لحظه‌ای', w: 2.5 },
+        { h: 'وضعیت حساب', w: 2.35 }
+      ],
+      rows: tableRows
+    }
+  );
+
+  const nonZeroCount = LEDGER_STATE.units.filter(u => b[u[0]]).length;
+  const closeWt = formatWeightSummaryLine(b);
+  const closeNv = formatNetValuationLine(b);
+  const pendCount = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.d && t.d.pend && !t.d.cl).length;
+  const sumRows = [
+    ['اقلام دارای مانده', nonZeroCount ? toPersianDigits(nonZeroCount) + ' مورد' : { x: 'همه حساب‌ها تسویه (۰)', c: 'd' }]
+  ];
+  if (closeWt) sumRows.push(['جمع وزنی طلا و مسکوکات', { x: closeWt, c: 'm' }]);
+  if (closeNv) sumRows.push(['ارزش خالص با نرخ روز', { x: closeNv, c: 'm' }]);
+  if (pendCount) sumRows.push(['چک‌های معلق در انتظار وصول', { x: toPersianDigits(pendCount) + ' فقره (در مانده حساب لحاظ نشده)', c: 'w' }]);
+  B.push({ t: 'h', x: 'خلاصه وضعیت' }, { t: 'kv', rows: sumRows });
+
+  M.csv = () => {
+    const shop = getActiveShop().name;
+    const cr = [
+      ['ردیف', 'مغازه', 'نام شخص', 'تاریخ شمسی', 'ساعت', 'کالا / واحد', 'واحد اندازه‌گیری', 'مقدار خالص', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'وضعیت حساب']
+    ];
+    LEDGER_STATE.units.forEach((u, idx) => {
+      const code = u[0], val = b[code] || 0;
+      const csvVal = val ? csvFormatValue(val, code) : 0;
+      cr.push([
+        idx + 1,
+        shop,
+        p.name,
+        dateIso,
+        timeHm,
+        unitDisplayName(u),
+        csvUnitLabel(code),
+        csvVal,
+        csvVal > 0 ? csvVal : 0,
+        csvVal < 0 ? Math.abs(csvVal) : 0,
+        val ? formatBalanceDirection(val) : 'تسویه (۰)'
+      ]);
+    });
+    return cr;
+  };
+  return M;
+}
+
+function buildAllBalancesReport() {
+  const now = Date.now();
+  const reportDateShort = toPersianDigits(formatJalaliIso(now)) + ' (' + toPersianDigits(formatTimeHm(now)) + ')';
+  const collectSide = sign => {
+    const rows = [], totals = {};
+    LEDGER_STATE.people.forEach(p => {
+      const b = getPersonBalance(p.id), l = LEDGER_STATE.units.map(u => u[0]).filter(k => b[k] && (sign > 0 ? b[k] > 0 : b[k] < 0));
+      if (l.length) {
+        l.forEach(k => { totals[k] = (totals[k] || 0) + b[k]; });
+        rows.push([{ x: p.name + (p.arch ? ' (بایگانی)' : ''), b: 1 }, { x: l.map(k => formatUnitAmount(b[k], k)).join('\n'), c: sign > 0 ? 'd' : 'c', b: 1 }]);
+      }
+    });
+    return { rows, totals };
+  };
+  const M = { title: 'صورتحساب کل بدهکاران و بستانکاران', sub: ['مغازه: ' + getActiveShop().name, 'وضعیت تا لحظه تهیه: ' + formatJalaliFull(now) + ' ساعت ' + toPersianDigits(formatTimeHm(now))], blocks: [] };
+  const B = M.blocks;
+  [[1, 'بدهکاران (به ما بدهکارند)', 'همه بدهکاران'], [-1, 'بستانکاران (ما به آن‌ها بدهکاریم)', 'همه بستانکاران']].forEach(([sign, t, grpLbl]) => {
+    const o = collectSide(sign);
+    B.push({ t: 'h', x: t });
+    if (o.rows.length) {
+      B.push({ t: 'tbl', cols: [{ h: 'طرف حساب', w: 2 }, { h: 'مانده', w: 4 }], rows: o.rows });
+      const tl = Object.keys(o.totals).map(k => formatUnitAmount(o.totals[k], k));
+      const sideWt = formatWeightSummaryLine(o.totals);
+      const sideNv = formatNetValuationLine(o.totals);
+      B.push({
+        t: 'kv',
+        rows: [
+          ['طرف حساب / گروه', { x: `${grpLbl} (${getActiveShop().name})`, b: 1 }],
+          ['تاریخ مانده', 'تا ' + reportDateShort],
+          ['جمع', { x: tl.join('\n'), c: sign > 0 ? 'd' : 'c' }]
+        ]
+          .concat(sideWt ? [['وزن', { x: sideWt, c: 'm' }]] : [])
+          .concat(sideNv ? [['ارزش‌گذاری', { x: sideNv, c: 'm' }]] : [])
+      });
+    } else {
+      B.push({ t: 'p', x: 'موردی نیست.', c: 'm' });
+    }
+  });
+  M.csv = () => {
+    const shop = getActiveShop().name, todayStr = formatJalaliIso(Date.now());
+    const cr = [
+      ['ردیف', 'مغازه', 'تاریخ گزارش', 'طرف حساب', 'وضعیت بایگانی', 'کالا / واحد', 'واحد اندازه‌گیری', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'مانده خالص', 'تشخیص']
+    ];
+    let idx = 0;
+    const sumMap = {};
+    LEDGER_STATE.people.slice().sort((x, y) => x.name < y.name ? -1 : 1).forEach(p => {
+      const b = getPersonBalance(p.id);
+      LEDGER_STATE.units.map(u => u[0]).filter(k => b[k]).forEach(k => {
+        idx++;
+        const v = csvFormatValue(b[k], k);
+        const z = sumMap[k] || (sumMap[k] = [0, 0]);
+        if (b[k] > 0) z[0] += b[k];
+        else z[1] += b[k];
+        cr.push([
+          idx, shop, todayStr, p.name, p.arch ? 'بایگانی' : 'فعال',
+          getUnitMeta(k)[1], csvUnitLabel(k),
+          v > 0 ? v : 0, v < 0 ? Math.abs(v) : 0, v,
+          formatBalanceDirection(b[k])
+        ]);
+      });
+    });
+    LEDGER_STATE.units.map(u => u[0]).filter(k => sumMap[k]).forEach(k => {
+      idx++;
+      const z = sumMap[k], n = z[0] + z[1];
+      cr.push([
+        idx, shop, todayStr, 'جمع کل', '-',
+        getUnitMeta(k)[1], csvUnitLabel(k),
+        csvFormatValue(z[0], k), Math.abs(csvFormatValue(z[1], k)), csvFormatValue(n, k),
+        n ? formatBalanceDirection(n) : 'تسویه‌شده'
+      ]);
+    });
+    if (!idx) {
+      cr.push([1, shop, todayStr, '-', '-', 'همه واحدها', '-', 0, 0, 0, 'تسویه‌شده']);
+    }
+    return cr;
+  };
+  return M;
+}
+
+// خروجی‌ها: HTML، TXT، CSV، PNG، PDF
+const getCellText = c => typeof c === 'object' && c ? c.x : c;
+const getCellTone = c => typeof c === 'object' && c && c.c ? c.c : '';
+const getCellHtml = c => escapeHtml(getCellText(c)).replace(/\n/g, '<br>');
+
+function renderReportHtml(m, lim) {
+  lim = lim || 300;
+  return `<div class="card" style="border-color:var(--ac)"><b style="font-size:17px">${escapeHtml(m.title)}</b>${(m.sub || []).map(x => `<div><small>${escapeHtml(x)}</small></div>`).join('')}</div>` + m.blocks.map(b => {
+    if (b.t === 'h') return `<h3 class="dh">${escapeHtml(b.x)}</h3>`;
+    if (b.t === 'p') return `<p class="${getCellTone(b) || ''}">${escapeHtml(b.x).replace(/\n/g, '<br>')}</p>`;
+    if (b.t === 'kv') return `<div class="card">${b.rows.map(r => `<div class="b"><span>${escapeHtml(r[0])}</span><b class="num ${getCellTone(r[1])}">${getCellHtml(r[1])}</b></div>`).join('')}</div>`;
+    const rows = b.rows.slice(0, lim);
+    return `<div class="card"><div class="tbl-wrap"><table class="rt"><thead><tr>${b.cols.map(c => `<th>${escapeHtml(c.h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${escapeHtml(b.cols[i].h)}" class="num ${getCellTone(c)}">${getCellHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${b.rows.length > lim ? `<p class="hint">فقط ${toPersianDigits(lim)} ردیف اول از ${toPersianDigits(b.rows.length)} ردیف نمایش داده شد؛ خروجی‌ها کامل‌اند.</p>` : ''}</div>`;
+  }).join('');
+}
+
+function renderReportTxt(m) {
+  const clean = s => String(s == null ? '' : s)
+    .replace(/[\u200E\u200F]/g, '')
+    .replace(/\u200C/g, ' ')
+    .replace(/\u00B7/g, ' - ')
+    .replace(/\u2014/g, ' - ')
+    .replace(/[■●✔✘]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  const lines = ['گزارش: ' + clean(m.title), '='.repeat(36)];
+  (m.sub || []).forEach(x => lines.push(clean(x)));
+  m.blocks.forEach(b => {
+    lines.push('');
+    if (b.t === 'h') {
+      lines.push('بخش: ' + clean(b.x));
+      lines.push('-'.repeat(36));
+    } else if (b.t === 'p') {
+      lines.push(clean(b.x));
+    } else if (b.t === 'kv') {
+      b.rows.forEach(r => {
+        const val = String(getCellText(r[1]) == null ? '' : getCellText(r[1]))
+          .split('\n')
+          .map(clean)
+          .filter(Boolean)
+          .join(' ، ');
+        lines.push(clean(r[0]) + ': ' + val);
+      });
+    } else {
+      const isIdxFirst = b.cols[0] && b.cols[0].h === 'ردیف';
+      b.rows.forEach((r, i) => {
+        const headVal = clean(String(getCellText(r[0])).replace(/\n/g, ' '));
+        const secVal = isIdxFirst && r.length > 1 ? clean(String(getCellText(r[1])).replace(/\n/g, ' ')) : '';
+        lines.push('ردیف ' + toPersianDigits(i + 1) + ': ' + headVal + (secVal ? ' - ' + secVal : ''));
+        r.forEach((c, j) => {
+          if (j === 0 || (isIdxFirst && j === 1)) return;
+          const parts = String(getCellText(c) == null ? '' : getCellText(c)).split('\n').map(clean).filter(Boolean);
+          const hLbl = clean(b.cols[j].h);
+          if (!parts.length) {
+            lines.push('  ' + hLbl + ': -');
+          } else {
+            lines.push('  ' + hLbl + ': ' + parts[0]);
+            parts.slice(1).forEach(x => lines.push('    ' + x));
+          }
+        });
+        lines.push('  ' + '-'.repeat(28));
+      });
+    }
+  });
+  return lines.join('\r\n');
+}
+
+function extractReportRows(m) {
+  if (typeof m.csv === 'function') return m.csv();
+  const rows = [[m.title]].concat((m.sub || []).map(x => [x]));
+  rows.push([]);
+  m.blocks.forEach(b => {
+    if (b.t === 'h') rows.push([], [b.x]);
+    else if (b.t === 'p') rows.push([b.x]);
+    else if (b.t === 'kv') b.rows.forEach(r => rows.push([r[0], String(getCellText(r[1])).replace(/\n/g, ' | ')]));
+    else {
+      rows.push(b.cols.map(c => c.h));
+      b.rows.forEach(r => rows.push(r.map(c => String(getCellText(c)).replace(/\n/g, ' | '))));
+    }
+  });
+  return rows;
+}
+
+const rowsToCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
+  if (typeof c === 'number' && Number.isFinite(c)) return String(c);
+  let x = String(c == null ? '' : c);
+  if (typeof c === 'string' && /^[=+\-@\t\r]/.test(x)) x = "'" + x;
+  return '"' + x.replace(/"/g, '""') + '"';
+}).join(',')).join('\r\n');
+
+function saveBlob(blob, fn) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fn;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch (e) {} }, 10000);
+}
+
+const sanitizeFileName = b => String(b).replace(/[\\/:*?"<>|\u200f\u200e]/g, '-').replace(/\s+/g, '-').slice(0, 120);
+
+function showBlockingProgressModal(msg) {
+  const m = document.createElement('div');
+  m.className = 'mo';
+  m._noBack = true;
+  m.innerHTML = `<div class="md"><p>${escapeHtml(msg)}</p></div>`;
+  document.body.appendChild(m);
+  return () => m.remove();
+}
+
+async function renderDocumentToCanvases(m, PH, SC, crop) {
+  await document.fonts.load('400 20px VazirEmb');
+  await document.fonts.load('700 20px VazirEmb');
+  const W = 1000, P = 40, TW = W - 2 * P, pages = [], ends = [];
+  const COL = { d: '#15803d', c: '#c62828', w: '#b45309', m: '#475569', k: '#0f172a' };
+  let cv, cx, y;
+  const F = (sz, b) => `${b ? 700 : 400} ${sz}px VazirEmb,Vazirmatn,Tahoma,sans-serif`;
+  const newPage = () => {
+    if (pages.length) ends[pages.length - 1] = y;
+    cv = document.createElement('canvas');
+    cv.width = Math.round(W * SC);
+    cv.height = Math.round(PH * SC);
+    cx = cv.getContext('2d');
+    cx.setTransform(SC, 0, 0, SC, 0, 0);
+    cx.fillStyle = '#fff';
+    cx.fillRect(0, 0, W, PH);
+    cx.direction = 'rtl';
+    cx.textBaseline = 'top';
+    cx.textAlign = 'right';
+    pages.push(cv);
+    y = P;
+  };
+  const wrapLines = (t, maxW, font) => {
+    cx.font = font;
+    const out = [];
+    String(t == null ? '' : t).split('\n').forEach(par => {
+      let ln = '';
+      par.split(' ').forEach(w => {
+        let word = w;
+        while (cx.measureText(word).width > maxW && word.length > 1) {
+          let k = word.length;
+          while (k > 1 && cx.measureText(word.slice(0, k)).width > maxW) k--;
+          if (ln) { out.push(ln); ln = ''; }
+          out.push(word.slice(0, k));
+          word = word.slice(k);
+        }
+        const t2 = ln ? ln + ' ' + word : word;
+        if (cx.measureText(t2).width > maxW && ln) { out.push(ln); ln = word; }
+        else ln = t2;
+      });
+      out.push(ln);
+    });
+    return out;
+  };
+  const T = (t, xr, yy, sz, b, col) => { cx.font = F(sz, b); cx.fillStyle = col || COL.k; cx.textAlign = 'right'; cx.fillText(t, xr, yy); };
+  const room = h => { if (y + h > PH - P - 30) newPage(); };
+
+  newPage();
+  T(m.title, W - P, y, 28, 1, '#1e3a5f');
+  y += 42;
+  (m.sub || []).forEach(s => wrapLines(s, TW, F(16)).forEach(l => { T(l, W - P, y, 16, 0, COL.m); y += 23; }));
+  y += 8;
+  cx.fillStyle = '#1e3a5f';
+  cx.fillRect(P, y, TW, 2.5);
+  y += 14;
+
+  for (const b of m.blocks) {
+    if (b.t === 'h') {
+      room(64);
+      y += 8;
+      cx.fillStyle = '#b45309';
+      cx.fillRect(W - P - 4, y + 3, 4, 21);
+      T(b.x, W - P - 12, y, 20, 1, '#1e3a5f');
+      y += 32;
+    } else if (b.t === 'p') {
+      wrapLines(b.x, TW, F(16.5)).forEach(l => { room(28); T(l, W - P, y, 16.5, 0, COL[getCellTone(b)] || COL.k); y += 24; });
+      y += 6;
+    } else if (b.t === 'kv') {
+      const lw = 230, vw = TW - lw - 24;
+      const kvRows = b.rows.map(r => {
+        const ll = wrapLines(r[0], lw - 16, F(15.5, 0));
+        const lv2 = wrapLines(getCellText(r[1]), vw, F(16, 1));
+        const h = Math.max(1, lv2.length, ll.length) * 22 + 10;
+        return { r, ll, lv2, h };
+      });
+      const drawKvFrameTop = () => {
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, TW, 1);
+      };
+      drawKvFrameTop();
+      kvRows.forEach((it, ri) => {
+        if (y + it.h > PH - P - 30) {
+          newPage();
+          drawKvFrameTop();
+        }
+        cx.fillStyle = ri % 2 ? '#f3f6fb' : '#ffffff';
+        cx.fillRect(P, y + 1, TW, it.h - 1);
+        it.ll.forEach((l, i) => T(l, W - P - 9, y + 5 + i * 22, 15.5, 0, COL.m));
+        it.lv2.forEach((l, i) => T(l, W - P - lw - 12, y + 5 + i * 22, 16, 1, COL[getCellTone(it.r[1])] || COL.k));
+        cx.fillStyle = '#e2e8f0';
+        cx.fillRect(W - P - lw, y, 1, it.h);
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, 1, it.h);
+        cx.fillRect(W - P - 1, y, 1, it.h);
+        cx.fillRect(P, y + it.h - 1, TW, 1);
+        y += it.h;
+      });
+      y += 10;
+    } else {
+      const tw = b.cols.reduce((a, c) => a + (c.w || 1), 0), cw = b.cols.map(c => (c.w || 1) / tw * TW);
+      const hlList = b.cols.map((c, i) => wrapLines(c.h, cw[i] - 14, F(15.5, 1)));
+      const hdrH = Math.max(34, Math.max(...hlList.map(hl => hl.length)) * 21 + 12);
+      const drawVerts = (rowTop, rowH, colStr) => {
+        cx.fillStyle = colStr;
+        cx.fillRect(P, rowTop, 1, rowH);
+        let vx = W - P;
+        for (let i = 0; i < cw.length; i++) {
+          cx.fillRect(Math.round(vx), rowTop, 1, rowH);
+          vx -= cw[i];
+        }
+        cx.fillRect(P, rowTop, 1, rowH);
+      };
+      const hdr = () => {
+        room(hdrH + 38);
+        cx.fillStyle = '#dbe4f0';
+        cx.fillRect(P, y, TW, hdrH);
+        cx.fillStyle = '#94a3b8';
+        cx.fillRect(P, y, TW, 1);
+        let xr = W - P;
+        b.cols.forEach((c, i) => {
+          hlList[i].forEach((ln, li) => T(ln, xr - 7, y + 6 + li * 21, 15.5, 1, '#1e293b'));
+          xr -= cw[i];
+        });
+        drawVerts(y, hdrH, '#b8c7dc');
+        cx.fillStyle = '#8fa3bf';
+        cx.fillRect(P, y + hdrH - 1.5, TW, 1.5);
+        y += hdrH;
+      };
+      hdr();
+      b.rows.forEach((r, ri) => {
+        const cl = r.map((c, i) => wrapLines(getCellText(c), cw[i] - 14, F(15, typeof c === 'object' && c && c.b)));
+        const h = Math.max(1, ...cl.map(l => l.length)) * 21 + 10;
+        if (y + h > PH - P - 30) { newPage(); hdr(); }
+        cx.fillStyle = ri % 2 ? '#f7f9fc' : '#ffffff';
+        cx.fillRect(P, y, TW, h);
+        let xr = W - P;
+        r.forEach((c, i) => {
+          const col = COL[getCellTone(c)] || COL.k, bold = typeof c === 'object' && c && c.b;
+          cl[i].forEach((l, li) => T(l, xr - 7, y + 5 + li * 21, 15, bold, col));
+          xr -= cw[i];
+        });
+        drawVerts(y, h, '#e2e8f0');
+        cx.fillStyle = '#cbd5e1';
+        cx.fillRect(P, y, 1, h);
+        cx.fillRect(W - P - 1, y, 1, h);
+        cx.fillRect(P, y + h - 1, TW, 1);
+        y += h;
+      });
+      y += 12;
+    }
+  }
+
+  ends[pages.length - 1] = y;
+  return pages.map((c, i) => {
+    let o = c, hh = PH;
+    if (crop && i === pages.length - 1) {
+      hh = Math.min(PH, Math.ceil(ends[i] + P + 22));
+      o = document.createElement('canvas');
+      o.width = c.width;
+      o.height = Math.round(hh * SC);
+      o.getContext('2d').drawImage(c, 0, 0);
+    }
+    const k = o.getContext('2d');
+    k.setTransform(SC, 0, 0, SC, 0, 0);
+    k.direction = 'rtl';
+    k.textAlign = 'center';
+    k.textBaseline = 'top';
+    k.fillStyle = COL.m;
+    k.font = F(15);
+    k.fillText('دفتر حساب (' + getActiveShop().name + ') · صفحه ' + toPersianDigits(i + 1) + ' از ' + toPersianDigits(pages.length), W / 2, hh - 30);
+    return o;
+  });
+}
+
+function buildPdfFromJpegs(imgs) {
+  const enc = new TextEncoder(), chunks = [], offs = [];
+  let pos = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); pos += b.length; };
+  const obj = (id, body) => { offs[id] = pos; push(id + ' 0 obj\n' + body + '\nendobj\n'); };
+  const n = imgs.length;
+  push('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [' + imgs.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + '] /Count ' + n + ' >>');
+  imgs.forEach((im, i) => {
+    const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2;
+    const c = `q 595.28 0 0 841.89 0 0 cm /Im${i} Do Q`;
+    obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im${i} ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
+    obj(cid, `<< /Length ${c.length} >>\nstream\n${c}\nendstream`);
+    offs[iid] = pos;
+    push(`${iid} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`);
+    push(im.bytes);
+    push('\nendstream\nendobj\n');
+  });
+  const xr = pos, total = 3 + n * 3;
+  let x = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+  push(x + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`);
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
+async function exportReportDocument(m, fmt, base) {
+  const name = sanitizeFileName(base), n = m.blocks.reduce((a, b) => a + (b.rows ? b.rows.length : 1), 0);
+  if (fmt === 'txt') return saveBlob(new Blob(['\ufeff' + renderReportTxt(m)], { type: 'text/plain;charset=utf-8' }), name + '.txt');
+  if (fmt === 'csv') return saveBlob(new Blob([rowsToCsv(extractReportRows(m))], { type: 'text/csv;charset=utf-8' }), name + '.csv');
+  if (n > 1500 && !await showConfirm(`این گزارش حدود ${formatNum(n)} ردیف دارد و ساخت ${fmt === 'pdf' ? 'PDF' : 'تصویر'} ممکن است طولانی شود یا حافظه دستگاه را پر کند. برای حجم بالا CSV مناسب‌تر است. ادامه می‌دهید؟`)) return;
+  const done = showBlockingProgressModal('در حال ساخت فایل…');
+  try {
+    await sleepMs(60);
+    if (fmt === 'png') {
+      const pg = await renderDocumentToCanvases(m, 3600, 1.5, true);
+      for (let i = 0; i < pg.length; i++) {
+        const b = await new Promise(r => pg[i].toBlob(r, 'image/png'));
+        saveBlob(b, name + (pg.length > 1 ? '_بخش-' + (i + 1) : '') + '.png');
+        if (pg.length > 1) await sleepMs(400);
+      }
+    } else if (fmt === 'pdf') {
+      const pg = await renderDocumentToCanvases(m, 1414, 2, false);
+      const imgs = pg.map(c => {
+        const u = c.toDataURL('image/jpeg', 0.92), bin = atob(u.split(',')[1]), by = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) by[i] = bin.charCodeAt(i);
+        return { bytes: by, w: c.width, h: c.height };
+      });
+      saveBlob(buildPdfFromJpegs(imgs), name + '.pdf');
+    }
+  } catch (e) {
+    done();
+    return showAlert('ساخت فایل ناموفق بود: ' + (e && e.message || e));
+  }
+  done();
+}
+
+let ACTIVE_REPORT_DOC = null;
+
+function confirmExportDownload(info) {
+  const html = `<div style="line-height:1.85">
+    <div class="lbl" style="font-size:15.5px;color:var(--fg);margin-bottom:8px">تأیید دانلود فایل خروجی</div>
+    <div class="b"><span>نوع فایل:</span><b>${escapeHtml(info.title)} — ${escapeHtml(info.fmtLabel)}</b></div>
+    <div class="b"><span>مربوط به:</span><b>${escapeHtml(info.person)}</b></div>
+    <div class="b"><span>بازه زمانی:</span><b class="num">${escapeHtml(info.range)}</b></div>
+    <small style="display:block;margin-top:8px;word-break:break-word">نام فایل: <span class="num">${escapeHtml(info.fileName)}</span></small>
+  </div>`;
+  return showConfirmHtml(html, 'دانلود ' + escapeHtml(info.fmtUpper));
+}
+
+async function exportActiveReport(fmt) {
+  if (!ACTIVE_REPORT_DOC) return;
+  const fmtUpper = String(fmt || '').toUpperCase();
+  const fmtLabel = {
+    png: 'تصویر (PNG)',
+    pdf: 'سند PDF',
+    csv: 'جدول اکسل (CSV)',
+    txt: 'فایل متنی (TXT)'
+  }[fmt] || fmtUpper;
+  const docObj = ACTIVE_REPORT_DOC.m();
+  const baseName = ACTIVE_REPORT_DOC.name();
+  const fileName = sanitizeFileName(baseName) + '.' + fmt;
+  const meta = typeof ACTIVE_REPORT_DOC.meta === 'function' ? ACTIVE_REPORT_DOC.meta() : null;
+  const ok = await confirmExportDownload({
+    title: (meta && meta.title) || docObj.title || 'گزارش',
+    fmtLabel,
+    fmtUpper,
+    person: (meta && meta.person) || `همه اشخاص (${getActiveShop().name})`,
+    range: (meta && meta.range) || `تا ${formatJalaliText(Date.now())}`,
+    fileName
+  });
+  if (!ok) return;
+  return exportReportDocument(docObj, fmt, baseName);
+}
+
+function renderExportToolbarHtml() {
+  return `<div class="card exbar"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exportActiveReport('png')">PNG</button><button class="pri sm" onclick="exportActiveReport('pdf')">PDF</button><button class="pri sm" onclick="exportActiveReport('csv')">CSV</button><button class="pri sm" onclick="exportActiveReport('txt')">TXT</button><button class="sm" onclick="printCurrentPage()">چاپ</button></div></div>`;
+}
+
+// SHA-256 و پشتیبان راستی‌آزمایی‌شده
+function sha256Hex(str) {
+  const b = new TextEncoder().encode(str), n = b.length, K = [], H = [];
+  let p = 2, c = 0;
+  const isP = x => { for (let i = 2; i * i <= x; i++) if (x % i === 0) return false; return true; };
+  while (K.length < 64) {
+    if (isP(p)) {
+      if (c < 8) H.push(Math.floor((Math.sqrt(p) % 1) * 4294967296));
+      K.push(Math.floor((Math.cbrt(p) % 1) * 4294967296));
+      c++;
+    }
+    p++;
+  }
+  const l = ((n + 9 + 63) >> 6) << 6, m = new Uint8Array(l);
+  m.set(b);
+  m[n] = 0x80;
+  const dv2 = new DataView(m.buffer);
+  dv2.setUint32(l - 8, Math.floor(n * 8 / 4294967296));
+  dv2.setUint32(l - 4, (n * 8) >>> 0);
+  const w = new Uint32Array(64), R = (x, k) => (x >>> k) | (x << (32 - k));
+  for (let o = 0; o < l; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv2.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15], z = w[i - 2];
+      w[i] = (w[i - 16] + (R(a, 7) ^ R(a, 18) ^ (a >>> 3)) + w[i - 7] + (R(z, 17) ^ R(z, 19) ^ (z >>> 10))) >>> 0;
+    }
+    let [a, b2, c2, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (R(e, 6) ^ R(e, 11) ^ R(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const t2 = ((R(a, 2) ^ R(a, 13) ^ R(a, 22)) + ((a & b2) ^ (a & c2) ^ (b2 & c2))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c2; c2 = b2; b2 = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b2) >>> 0; H[2] = (H[2] + c2) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map(x => x.toString(16).padStart(8, '0')).join('');
+}
+
+const canonicalJson = x => x === null || typeof x !== 'object'
+  ? JSON.stringify(x)
+  : Array.isArray(x)
+    ? '[' + x.map(canonicalJson).join(',') + ']'
+    : '{' + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(x[k])).join(',') + '}';
+
+function buildBackupFileName(ts) {
+  const x = new Date(ts);
+  return 'دفتر-حساب_' + sanitizeFileName(getActiveShop().name) + '_پشتیبان_' + formatJalaliIso(ts).replace(/\//g, '-') + '_' + [x.getHours(), x.getMinutes(), x.getSeconds()].map(v => String(v).padStart(2, '0')).join('-') + '.json';
+}
+
+function createShopBackup() {
+  const data = deepClone(LEDGER_STATE), tt = data.tx.map(t => t.t), now = Date.now(), cs = canonicalJson(data);
+  const body = {
+    format: 'gold-ledger-backup', version: 2, app: 'دفتر حساب طلافروشی', shopId: ACTIVE_SHOP_ID, shopName: getActiveShop().name, created: now, createdJalali: formatJalaliTimestamp(now),
+    counts: { people: data.people.length, tx: data.tx.length, units: data.units.length, log: data.log.length },
+    firstTx: tt.length ? Math.min.apply(null, tt) : 0, lastTx: tt.length ? Math.max.apply(null, tt) : 0,
+    checksum: sha256Hex(cs), data
+  };
+  const text = JSON.stringify(body), back = JSON.parse(text);
+  const ok = back.checksum === sha256Hex(canonicalJson(back.data)) && back.counts.tx === LEDGER_STATE.tx.length && back.counts.people === LEDGER_STATE.people.length && back.data.tx.length === LEDGER_STATE.tx.length && back.data.people.length === LEDGER_STATE.people.length;
+  return { text, body, ok, name: buildBackupFileName(now) };
+}
+
+function parseBackupFile(text) {
+  let d;
+  try { d = JSON.parse(text); } catch (e) { return { err: 'فایل خوانده نشد؛ محتوای آن JSON معتبر نیست یا ناقص است.' }; }
+  if (d && d.format === 'gold-ledger-migration' && Array.isArray(d.shops) && d.shops.length && d.shopsData) {
+    if (!d.checksum || sha256Hex(canonicalJson({ shops: d.shops, shopsData: d.shopsData })) !== d.checksum) {
+      return { err: 'کد کنترل بسته مهاجرت مطابقت ندارد؛ فایل آسیب دیده یا ناقص است.' };
+    }
+    const activeData = d.shopsData[d.activeId] || d.shopsData[d.shops[0] && d.shops[0].id] || createEmptyLedger();
+    const n = normalizeLedgerSnapshot(deepClone(activeData));
+    let totalPeople = 0, totalTx = 0;
+    Object.keys(d.shopsData).forEach(k => {
+      const sd = d.shopsData[k];
+      if (sd && Array.isArray(sd.people)) totalPeople += sd.people.length;
+      if (sd && Array.isArray(sd.tx)) totalTx += sd.tx.length;
+    });
+    return {
+      isMigration: true,
+      migration: d,
+      data: activeData,
+      n,
+      meta: d,
+      legacy: false,
+      dropped: 0,
+      sum: d.checksum,
+      info: { people: totalPeople, tx: totalTx, shopCount: d.shops.length, first: 0, last: 0, created: d.created || 0 }
+    };
+  }
+  let data, meta = null, legacy = false, sum = '';
+  if (d && d.format === 'gold-ledger-backup' && d.data) {
+    meta = d;
+    data = d.data;
+    if (!d.checksum || sha256Hex(canonicalJson(data)) !== d.checksum) return { err: 'کد کنترل فایل مطابقت ندارد؛ فایل آسیب دیده، ناقص یا دستکاری شده است و استفاده نمی‌شود.' };
+    if (d.counts && (d.counts.tx !== (data.tx || []).length || d.counts.people !== (data.people || []).length)) return { err: 'تعداد اشخاص یا تراکنش‌های فایل با اطلاعات سرایند آن نمی‌خواند؛ فایل ناقص است.' };
+    sum = d.checksum;
+  } else if (d && Array.isArray(d.people) && Array.isArray(d.tx)) {
+    data = d;
+    legacy = true;
+  } else {
+    return { err: 'این فایل، پشتیبان «دفتر حساب» نیست.' };
+  }
+  if (!Array.isArray(data.people) || !Array.isArray(data.tx)) return { err: 'ساختار فایل ناقص است (اشخاص یا تراکنش‌ها پیدا نشد).' };
+  const n = normalizeLedgerSnapshot(deepClone(data)), dropped = (data.tx.length - n.tx.length) + (data.people.length - n.people.length), tt = n.tx.map(t => t.t);
+  return {
+    data, n, meta, legacy, dropped, sum,
+    info: { people: n.people.length, tx: n.tx.length, first: tt.length ? Math.min.apply(null, tt) : 0, last: tt.length ? Math.max.apply(null, tt) : 0, created: meta ? meta.created : 0 }
+  };
+}
+
+const formatMetaJalali = m => m.createdJalali || formatJalaliTimestamp(m.created);
+
+function formatBackupSummary(r) {
+  const i = r.info;
+  if (r.isMigration) {
+    return `بسته مهاجرت کامل (${formatNum(i.shopCount)} مغازه)\n${r.meta ? 'ساخته‌شده: ' + toPersianDigits(formatMetaJalali(r.meta)) + '\n' : ''}مجموع ${formatNum(i.people)} شخص و ${formatNum(i.tx)} تراکنش در همه مغازه‌ها\nکد کنترل (SHA-256): ${r.sum.slice(0, 16)}… ✔ مطابقت دارد.`;
+  }
+  return `${r.meta && r.meta.shopName ? 'مغازه پشتیبان: ' + r.meta.shopName + '\n' : ''}${r.meta ? 'ساخته‌شده: ' + toPersianDigits(formatMetaJalali(r.meta)) + '\n' : ''}${formatNum(i.people)} شخص، ${formatNum(i.tx)} تراکنش${i.last ? '\nتراکنش‌ها از ' + toPersianDigits(formatJalaliIso(i.first)) + ' تا ' + toPersianDigits(formatJalaliIso(i.last)) : ''}${r.legacy ? '\nفایل قدیمی است و کد کنترل ندارد؛ فقط ساختار آن بررسی شد.' : '\nکد کنترل (SHA-256): ' + r.sum.slice(0, 16) + '… ✔ مطابقت دارد.'}${r.dropped ? '\nتوجه: ' + formatNum(r.dropped) + ' ردیف نامعتبر هنگام استفاده کنار گذاشته می‌شود.' : ''}`;
+}
+
+function parseCsvRows(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [], cur = '', inQ = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ',') {
+      row.push(cur);
+      cur = '';
+    } else if (ch === '\r') {
+      if (clean[i + 1] === '\n') i++;
+      row.push(cur);
+      if (row.some(c => c.trim() !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else if (ch === '\n') {
+      row.push(cur);
+      if (row.some(c => c.trim() !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur !== '' || row.length) {
+    row.push(cur);
+    if (row.some(c => c.trim() !== '')) rows.push(row);
+  }
+  return rows;
+}
+
+function resolveCsvUnit(rawUnit, rawMeasure) {
+  const uNorm = normalizeSearchText(rawUnit);
+  const mNorm = normalizeSearchText(rawMeasure);
+  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰') return 'g';
+  if (uNorm === 'تومان' || uNorm === 'نقد' || uNorm === 'وجه نقد') return 'irr';
+  const hit = LEDGER_STATE.units.find(u => normalizeSearchText(u[1]) === uNorm || normalizeSearchText(u[0]) === uNorm);
+  if (hit) return hit[0];
+  if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';
+  return 'irr';
+}
+
+function resolveCsvTxKind(rawKind, val) {
+  const kNorm = normalizeSearchText(rawKind);
+  const hit = Object.keys(TX_LABELS).find(k => normalizeSearchText(TX_LABELS[k]) === kNorm || k === kNorm);
+  if (hit) return hit;
+  if (kNorm.includes('اول دوره')) return 'open';
+  if (kNorm.includes('خرید')) return 'buy';
+  if (kNorm.includes('فروش')) return 'sell';
+  if (kNorm.includes('حواله')) return 'tr';
+  if (kNorm.includes('تبدیل') || kNorm.includes('تسویه')) return 'cv';
+  if (kNorm.includes('دریافت')) return 'recv';
+  if (kNorm.includes('پرداخت')) return 'pay';
+  return val > 0 ? 'pay' : 'recv';
+}
+
+function buildCsvImportPlan(text) {
+  const rows = parseCsvRows(text);
+  if (rows.length < 2) return { err: 'فایل CSV خالی است یا سطر داده ندارد.' };
+  const hdr = rows[0].map(normalizeSearchText);
+  const col = (...alts) => hdr.findIndex(h => alts.some(a => h === normalizeSearchText(a) || h.includes(normalizeSearchText(a))));
+
+  const cPerson = col('طرف حساب', 'شخص', 'نام', 'person', 'customer', 'name');
+  const cDate = col('تاریخ شمسی', 'تاریخ', 'date');
+  const cTime = col('ساعت', 'time');
+  const cKind = col('نوع عملیات', 'نوع', 'type', 'kind');
+  const cUnit = col('کالا / واحد', 'کالا', 'واحد', 'unit', 'item');
+  const cMeas = col('واحد اندازه‌گیری', 'واحد اندازه گيري', 'measure');
+  const cDebt = col('بدهکار (طلب ما)', 'بدهکار', 'طلب', 'debit');
+  const cCred = col('بستانکار (بدهی ما)', 'بستانکار', 'بدهی', 'credit');
+  const cNet = col('اثر خالص', 'خالص', 'مقدار', 'مبلغ', 'amount', 'net', 'value');
+  const cNote = col('شرح', 'توضیح', 'یادداشت', 'note', 'description');
+  const cStat = col('وضعیت', 'status');
+
+  if (cPerson < 0 || (cNet < 0 && cDebt < 0 && cCred < 0)) {
+    return { err: 'ستون‌های الزامی CSV (مانند «طرف حساب» و «بدهکار/بستانکار/اثر خالص») پیدا نشد.' };
+  }
+
+  const stripQuote = v => String(v == null ? '' : v).replace(/^'+/, '').trim();
+  const skipPerson = new Set(['-', 'جمع کل', 'جمع کل اشخاص']);
+  const skipKind = new Set(['تراز پایان بازه', 'جمع گردش و مانده پایان', 'تراکنشی ثبت نشده', 'مانده حساب']);
+  const skipNote = new Set(['تراز نهایی واحد', 'جمع مانده همه اشخاص در پایان بازه', 'حساب تسویه و بدون تراکنش در این بازه']);
+
+  const pMap = {};
+  LEDGER_STATE.people.forEach(p => { pMap[normalizeSearchText(p.name)] = p; });
+  const newPeople = [];
+  const txs = [];
+  let skipped = 0;
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const pname = stripQuote(r[cPerson]).slice(0, 60);
+    const pNorm = normalizeSearchText(pname);
+    const kRaw = cKind >= 0 ? stripQuote(r[cKind]) : '';
+    const kNorm = normalizeSearchText(kRaw);
+    const note = cNote >= 0 ? csvCleanValue(stripQuote(r[cNote])).slice(0, 200) : '';
+    const noteNorm = normalizeSearchText(note);
+
+    if (!pname || skipPerson.has(pNorm) || (kNorm && skipKind.has(kNorm)) || (noteNorm && skipNote.has(noteNorm))) {
+      skipped++;
+      continue;
+    }
+
+    const uKey = resolveCsvUnit(cUnit >= 0 ? r[cUnit] : '', cMeas >= 0 ? r[cMeas] : '');
+    const mStr = cMeas >= 0 ? normalizeSearchText(r[cMeas]) : '';
+    const uStr = cUnit >= 0 ? normalizeSearchText(r[cUnit]) : '';
+
+    let rawNum = 0;
+    const netStr = cNet >= 0 ? stripQuote(r[cNet]) : '';
+    if (cNet >= 0 && netStr !== '') {
+      rawNum = parseNumber(netStr);
+    }
+    if (!rawNum) {
+      const dv2 = cDebt >= 0 ? Math.abs(parseNumber(stripQuote(r[cDebt]))) : 0;
+      const cv2 = cCred >= 0 ? Math.abs(parseNumber(stripQuote(r[cCred]))) : 0;
+      rawNum = dv2 > 0 ? dv2 : (cv2 > 0 ? -cv2 : 0);
+    }
+    if (!rawNum || !isFinite(rawNum)) { skipped++; continue; }
+
+    let intVal;
+    if (uKey === 'irr') {
+      const isToman = mStr.includes('تومان') || (!mStr.includes('ریال') && (uStr.includes('تومان') || LEDGER_STATE.cur === 'irt'));
+      intVal = Math.round(rawNum * (isToman ? 10 : 1));
+    } else {
+      const dec = getUnitMeta(uKey)[3];
+      intVal = Math.round(rawNum * 10 ** dec);
+    }
+    if (!intVal) { skipped++; continue; }
+
+    const ts = cDate >= 0 ? parseJalaliDateTime(r[cDate], cTime >= 0 ? r[cTime] : '', false) : 0;
+    const tVal = ts > 0 ? ts : Date.now() + i;
+    const kind = kNorm.includes('ابتدای بازه') || kNorm.includes('اول دوره') ? 'open' : resolveCsvTxKind(kRaw, intVal);
+    const stat = cStat >= 0 ? normalizeSearchText(r[cStat]) : '';
+    const isVoid = stat.includes('باطل') ? 1 : 0;
+
+    if (!pMap[pNorm]) {
+      const np = { name: pname, norm: pNorm };
+      pMap[pNorm] = np;
+      newPeople.push(np);
+    }
+    txs.push({
+      pNorm,
+      t: tVal,
+      k: kind,
+      u: uKey,
+      v: intVal,
+      void: isVoid,
+      n: note
+    });
+  }
+
+  if (!txs.length) return { err: 'هیچ ردیف تراکنش معتبری در فایل CSV پیدا نشد.' };
+  return { txs, newPeople, skipped };
+}
+
+function getLegacySafetyKeys() {
+  const list = isDefaultShop()
+    ? ['zd', 'zd_premig', 'zd_corrupt', 'goldledger.pre-idb']
+    : [getShopPreMigrationKey(), getShopCorruptKey(), getShopPreIdbKey()];
+  return list.filter(k => {
+    try { return localStorage.getItem(k); } catch (e) { return 0; }
+  });
+}
+
+async function clearLegacySafetyKeys() {
+  if (!await showConfirm('نسخه‌های ایمنی قدیمی (مهاجرت، فایل خراب، فایل نسخه قبلی) پاک شوند؟ اطلاعات اصلی دست‌نخورده می‌ماند. اگر هنوز از اطلاعات اصلی پشتیبان نگرفته‌اید، اول پشتیبان بگیرید.')) return;
+  getLegacySafetyKeys().forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+  renderApp();
+}
+
+async function addCustomCurrency() {
+  const n = ((await showPrompt('نام ارز جدید:', '')) || '').replace(/[<>&"]/g, '').trim();
+  if (!n) return;
+  if (LEDGER_STATE.units.some(u => normalizeSearchText(u[1]) === normalizeSearchText(n))) {
+    return showAlert(`واحد «${n}» از قبل وجود دارد.`);
+  }
+  LEDGER_STATE.units.push(['x' + LEDGER_STATE.n++, n, '', 2]);
+  saveLedger();
+  renderApp();
+}
+
+const readFileAsText = f => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(r.result);
+  r.onerror = () => rej(r.error);
+  r.readAsText(f);
+});
+
+async function readShopSnapshot(shopId) {
+  if (shopId === ACTIVE_SHOP_ID && LEDGER_STATE) return deepClone(LEDGER_STATE);
+  const sh = readShadowSnapshot(shopId);
+  if (window.indexedDB) {
+    try {
+      const db = await openShopDatabase(shopId);
+      const val = await idbReadValue(db, 'S');
+      try { db.close(); } catch (e) {}
+      if (val && typeof val === 'object') {
+        if (sh && sh.data && (sh.unflushed || sh.rev > (+val.rev || 0))) {
+          return mergeLedgerStates(val, sh.data).S;
+        }
+        return normalizeLedgerSnapshot(deepClone(val));
+      }
+    } catch (e) {}
+  }
+  try {
+    const raw = localStorage.getItem(getShopStorageKey(shopId));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (sh && sh.data) return mergeLedgerStates(parsed, sh.data).S;
+        return normalizeLedgerSnapshot(deepClone(parsed));
+      }
+    }
+  } catch (e) {}
+  if (sh && sh.data) return normalizeLedgerSnapshot(deepClone(sh.data));
+  return createEmptyLedger();
+}
+
+async function writeShopSnapshot(shopId, dataObj) {
+  const clean = normalizeLedgerSnapshot(deepClone(dataObj));
+  if (shopId === ACTIVE_SHOP_ID) {
+    LEDGER_STATE = clean;
+    saveLedger();
+    await flushLedgerSaves();
+    return;
+  }
+  let savedIdb = false;
+  if (window.indexedDB) {
+    try {
+      const db = await openShopDatabase(shopId);
+      await new Promise((res, rej) => {
+        const tx = db.transaction('k', 'readwrite');
+        tx.objectStore('k').put(clean, 'S');
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+      try { db.close(); } catch (e) {}
+      savedIdb = true;
+    } catch (e) {}
+  }
+  writeShadowSnapshot(shopId, clean, !savedIdb);
+  if (!savedIdb) {
+    try { localStorage.setItem(getShopStorageKey(shopId), JSON.stringify(clean)); } catch (e) {}
+  }
+}
+
+async function downloadAllShopsBackup() {
+  const now = Date.now();
+  const shops = deepClone(SHOPS_REGISTRY.shops);
+  const shopsData = {};
+  let totalPeople = 0, totalTx = 0;
+  for (const sh of shops) {
+    const d = await readShopSnapshot(sh.id);
+    shopsData[sh.id] = d;
+    totalPeople += (d.people || []).length;
+    totalTx += (d.tx || []).length;
+  }
+  const checksum = sha256Hex(canonicalJson({ shops, shopsData }));
+  const body = {
+    format: 'gold-ledger-migration',
+    version: 1,
+    app: 'دفتر حساب طلافروشی',
+    activeId: ACTIVE_SHOP_ID,
+    created: now,
+    createdJalali: formatJalaliTimestamp(now),
+    shops,
+    shopsData,
+    checksum
+  };
+  const name = 'دفتر-حساب_مهاجرت-کل_' + formatJalaliIso(now).replace(/\//g, '-') + '.json';
+  const ok = await confirmExportDownload({
+    title: 'بسته مهاجرت کل مغازه‌ها',
+    fmtLabel: 'فایل پشتیبان (JSON)',
+    fmtUpper: 'JSON',
+    person: `همه مغازه‌ها (${formatNum(shops.length)} مغازه، ${formatNum(totalPeople)} شخص)`,
+    range: `وضعیت فعلی تا ${formatJalaliText(now)}`,
+    fileName: name
+  });
+  if (!ok) return;
+  saveBlob(new Blob([JSON.stringify(body)], { type: 'application/json;charset=utf-8' }), name);
+  await showAlert(`✔ بسته مهاجرت همه مغازه‌ها ساخته شد.\nتعداد مغازه‌ها: ${formatNum(shops.length)}\nمجموع ${formatNum(totalPeople)} شخص و ${formatNum(totalTx)} تراکنش\nکد کنترل (SHA-256): ${checksum.slice(0, 16)}…`);
+}
+
+async function downloadShopBackup() {
+  const r = createShopBackup();
+  if (!r.ok) return showAlert('ساخت فایل پشتیبان با خطا روبه‌رو شد: بازخوانی فایل با اطلاعات فعلی نمی‌خواند. چیزی دانلود نشد؛ صفحه را تازه کنید و دوباره تلاش کنید.');
+  const txSorted = (LEDGER_STATE.tx || []).slice().sort((a, b) => a.t - b.t);
+  const rangeTxt = txSorted.length
+    ? `از ${formatJalaliText(txSorted[0].t)} تا ${formatJalaliText(txSorted[txSorted.length - 1].t)} (${formatNum(txSorted.length)} تراکنش)`
+    : `وضعیت فعلی تا ${formatJalaliText(r.body.created)}`;
+  const ok = await confirmExportDownload({
+    title: 'پشتیبان کامل مغازه',
+    fmtLabel: 'فایل پشتیبان (JSON)',
+    fmtUpper: 'JSON',
+    person: `همه اشخاص (${getActiveShop().name})`,
+    range: rangeTxt,
+    fileName: r.name
+  });
+  if (!ok) return;
+  saveBlob(new Blob([r.text], { type: 'application/json;charset=utf-8' }), r.name);
+  try { localStorage.setItem(getShopBackupKey(), JSON.stringify({ t: r.body.created, j: r.body.createdJalali, name: r.name, counts: r.body.counts })); } catch (e) {}
+  renderApp();
+  await showAlert(`✔ فایل پشتیبان مغازه «${getActiveShop().name}» ساخته و راستی‌آزمایی شد.\nنام فایل: ${r.name}\nحجم: حدود ${formatNum(Math.max(1, Math.round(r.text.length / 1024)))} کیلوبایت\n${formatNum(r.body.counts.people)} شخص، ${formatNum(r.body.counts.tx)} تراکنش\nکد کنترل (SHA-256): ${r.body.checksum.slice(0, 16)}…\n\nفایل را روی فلش یا فضای ابری نگه دارید.`);
+}
+
+async function verifyBackupFile(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const r = parseBackupFile(await readFileAsText(f));
+  if (r.err) return showAlert('✘ ' + r.err);
+  showAlert('✔ فایل سالم است.\nنام فایل: ' + f.name + '\n' + formatBackupSummary(r));
+}
+
+async function importMergeBackup(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const r = parseBackupFile(await readFileAsText(f));
+  if (r.err) return showAlert('✘ ' + r.err);
+  if (r.isMigration) {
+    if (!await showConfirm(`ادغام بسته مهاجرت «${f.name}»\n${formatBackupSummary(r)}\n\nتراکنش‌ها و اشخاص جدید هر مغازه با اطلاعات فعلی همان مغازه (یا مغازه جدید) ادغام می‌شود. ادامه می‌دهید؟`)) return;
+    let addedShops = 0, addedTx = 0, addedPpl = 0;
+    for (const sh of r.migration.shops) {
+      const inc = r.migration.shopsData[sh.id];
+      if (!inc) continue;
+      if (!SHOPS_REGISTRY.shops.some(x => x.id === sh.id)) {
+        SHOPS_REGISTRY.shops.push(normalizeShop(sh));
+        await writeShopSnapshot(sh.id, inc);
+        addedShops++;
+        addedPpl += (inc.people || []).length;
+        addedTx += (inc.tx || []).length;
+      } else {
+        const curD = await readShopSnapshot(sh.id);
+        const merged = mergeLedgerStates(curD, inc);
+        await writeShopSnapshot(sh.id, merged.S);
+        addedPpl += merged.st.np;
+        addedTx += merged.st.nt + merged.st.ut;
+      }
+    }
+    saveShopsRegistry();
+    renderApp();
+    return showAlert(`✔ ادغام بسته مهاجرت انجام شد (${formatNum(addedShops)} مغازه جدید، ${formatNum(addedPpl)} شخص، ${formatNum(addedTx)} تراکنش).`);
+  }
+  const preview = mergeLedgerStates(LEDGER_STATE, r.data), st = preview.st;
+  if (!await showConfirm(`ادغام با فایل پشتیبان «${f.name}» برای مغازه فعلی (${getActiveShop().name})\n${formatBackupSummary(r)}\n\nنتیجه ادغام: ${formatNum(st.np)} شخص جدید، ${formatNum(st.nt)} تراکنش جدید، ${formatNum(st.ut)} تراکنش به‌روزشده${st.pm ? `، ${formatNum(st.pm)} شخص هم‌نام یکی شد` : ''}${st.dp ? `، ${formatNum(st.dp)} شخص حذف‌شده در فایل` : ''}.\nاطلاعات فعلی حفظ می‌شود. ادامه می‌دهید؟`)) return;
+  const latest = mergeLedgerStates(LEDGER_STATE, r.data), st2 = latest.st;
+  const rev = Math.max(+LEDGER_STATE.rev || 0, +latest.S.rev || 0);
+  LEDGER_STATE = latest.S;
+  LEDGER_STATE.rev = rev;
+  appendAuditLog(`ادغام فایل پشتیبان: ${st2.nt} تراکنش جدید، ${st2.ut} به‌روزشده، ${st2.np} شخص جدید`);
+  saveLedger();
+  renderApp();
+}
+
+async function importRestoreBackup(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const r = parseBackupFile(await readFileAsText(f));
+  if (r.err) return showAlert('✘ ' + r.err);
+  if (r.isMigration) {
+    if (!await showConfirm(`بازیابی کامل بسته مهاجرت «${f.name}»\n${formatBackupSummary(r)}\n\nهمه مغازه‌های فعلی با مغازه‌های موجود در فایل جایگزین می‌شوند. ادامه می‌دهید؟`)) return;
+    SHOPS_REGISTRY = {
+      activeId: r.migration.activeId && r.migration.shops.some(x => x.id === r.migration.activeId)
+        ? r.migration.activeId
+        : r.migration.shops[0].id,
+      shops: r.migration.shops.map(normalizeShop)
+    };
+    saveShopsRegistry();
+    for (const sh of SHOPS_REGISTRY.shops) {
+      await writeShopSnapshot(sh.id, r.migration.shopsData[sh.id] || createEmptyLedger());
+    }
+    ACTIVE_SHOP_ID = SHOPS_REGISTRY.activeId;
+    LEDGER_STATE = null; RAW_STORAGE_DATA = null; KNOWN_SAVED_REV = 0; NAV_STACK = [];
+    if (ACTIVE_IDB) { try { ACTIVE_IDB.close(); } catch (x) {} ACTIVE_IDB = null; }
+    await bootActiveShop();
+    return showAlert(`✔ بازیابی کامل ${formatNum(SHOPS_REGISTRY.shops.length)} مغازه انجام شد.`);
+  }
+  if (!await showConfirm(`بازیابی از فایل پشتیبان «${f.name}» برای مغازه فعلی (${getActiveShop().name})\n${formatBackupSummary(r)}\n\nاطلاعات فعلی این مغازه (${formatNum(LEDGER_STATE.people.length)} شخص، ${formatNum(LEDGER_STATE.tx.length)} تراکنش) با این فایل جایگزین می‌شود و مغازه‌های دیگر تغییری نمی‌کنند. ادامه می‌دهید؟`)) return;
+  if (r.data.ver !== SCHEMA_VERSION) {
+    try { localStorage.setItem(getShopPreMigrationKey(), JSON.stringify(r.data)); } catch (x) {}
+  }
+  const d = r.data;
+  d.rev = Math.max(+d.rev || 0, KNOWN_SAVED_REV, +LEDGER_STATE.rev || 0);
+  LEDGER_STATE = d;
+  migrateAndSanitize();
+  appendAuditLog('بازیابی از فایل پشتیبان: ' + f.name);
+  saveLedger();
+  renderApp();
+  showAlert('✔ بازیابی برای مغازه «' + getActiveShop().name + '» انجام شد.');
+}
+
+async function importCsvBackupFile(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const plan = buildCsvImportPlan(await readFileAsText(f));
+  if (plan.err) return showAlert('✘ ' + plan.err);
+  if (!await showConfirm(`درون‌ریزی فایل CSV «${f.name}» به مغازه «${getActiveShop().name}»\n\n• ${formatNum(plan.txs.length)} تراکنش آماده ثبت\n• ${formatNum(plan.newPeople.length)} شخص جدید ایجاد می‌شود${plan.skipped ? `\n• ${formatNum(plan.skipped)} سطر خالی یا نامعتبر نادیده گرفته می‌شود` : ''}\n\nاطلاعات فعلی حفظ شده و ردیف‌های CSV به آن‌ها افزوده می‌شوند. ادامه می‌دهید؟`)) return;
+
+  const pByNorm = {};
+  LEDGER_STATE.people.forEach(p => { pByNorm[normalizeSearchText(p.name)] = p; });
+  const now = Date.now();
+  plan.newPeople.forEach(np => {
+    if (!pByNorm[np.norm]) {
+      const hasOpen = plan.txs.some(t => t.pNorm === np.norm && t.k === 'open' && !t.void);
+      const pObj = { id: LEDGER_STATE.n++, uid: generateUid(), name: np.name, arch: 0, mt: now, ob: { st: hasOpen ? 'set' : 'zero', at: now } };
+      LEDGER_STATE.people.push(pObj);
+      pByNorm[np.norm] = pObj;
+    }
+  });
+  plan.txs.forEach(t => {
+    const pObj = pByNorm[t.pNorm];
+    if (!pObj) return;
+    LEDGER_STATE.tx.push({
+      id: LEDGER_STATE.n++,
+      uid: generateUid(),
+      p: pObj.id,
+      t: t.t,
+      k: t.k,
+      u: t.u,
+      v: t.v,
+      n: t.n || '',
+      void: t.void ? 1 : 0,
+      mt: now,
+      d: t.d || {}
+    });
+  });
+  sanitizeLedgerState(LEDGER_STATE);
+  appendAuditLog(`درون‌ریزی CSV (${f.name}): ${plan.txs.length} تراکنش، ${plan.newPeople.length} شخص جدید`);
+  saveLedger();
+  renderApp();
+  await showAlert(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${formatNum(plan.txs.length)} تراکنش و ${formatNum(plan.newPeople.length)} شخص جدید به «${getActiveShop().name}» اضافه شد.`);
+}
