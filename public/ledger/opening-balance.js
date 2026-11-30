@@ -134,7 +134,7 @@ function renderOpeningBalanceEditor() {
     `<button type="button" class="opt${x === g ? ' on' : ''}" onclick="selectOpeningBalanceUnit('${x === g ? u : GROUP_DEFAULT_UNITS[x]}')">${n}</button>`
   ).join('');
 
-  sb.innerHTML = ['cb', 'cn', 'm'].includes(g)
+  sb.innerHTML = ['g', 'cb', 'cn', 'm'].includes(g)
     ? LEDGER_STATE.units.filter(a => getUnitGroup(a[0]) === g).map(a =>
       `<button type="button" class="chip${a[0] === u ? ' on' : ''}" onclick="selectOpeningBalanceUnit('${a[0]}')">${escapeHtml(a[1])}</button>`
     ).join('')
@@ -367,12 +367,14 @@ async function submitOpeningBalance() {
   });
 
   const batchGroup = LEDGER_STATE.n++;
+  const obDoc = allocateDocNumber(ts);
   OPENING_BAL_FORM.items.forEach(it => {
     if ((oldMap[it.u] || 0) !== it.v) {
       LEDGER_STATE.tx.push({
         id: LEDGER_STATE.n++,
         uid: generateUid(),
         g: batchGroup,
+        doc: obDoc,
         t: ts,
         p: pid,
         k: 'open',
@@ -413,26 +415,32 @@ function renderOpeningBalanceView() {
           ? 'ورود مانده اول دوره الزامی است: هر نماد را با بدهکار یا بستانکار اضافه و تأیید نهایی کنید یا «حساب صفر» بزنید.'
           : (OPENING_BAL_FORM.hasExisting ? 'ویرایش مانده اول دوره با تأیید دومرحله‌ای انجام می‌شود (نمادهای دارای معامله قفل هستند).' : 'ثبت مانده اول دوره برای هر نماد با وضعیت بدهکار یا بستانکار.')}</small>
       </div>
-      <div class="card">
-        <div class="lbl">افزودن نماد به مانده اول دوره</div>
-        <div class="cards g3" id="ob_tp"></div>
-        <div class="cards" id="ob_sb"></div>
-        <div id="ob_fl"></div>
+      <div class="form-grid">
+        <div class="card">
+          <div class="lbl">افزودن نماد به مانده اول دوره</div>
+          <div class="cards g3" id="ob_tp"></div>
+          <div class="cards" id="ob_sb"></div>
+          <div id="ob_fl"></div>
+        </div>
+        <div class="form-col-side">
+          <div class="card">
+            <div class="lbl">لیست نمادهای ثبت‌شده در مانده اول دوره</div>
+            <div id="ob_list" class="pl-scroll"></div>
+          </div>
+          <details class="card"><summary><span>تاریخ و توضیح: <b id="ob_dsum">${formatJalaliFull((OPENING_BAL_FORM.date && parseJalaliDate(OPENING_BAL_FORM.date)) || Date.now())}</b></span><small>اختیاری</small></summary>
+            <div style="margin-top:6px">${renderDateFieldHtml('ob_fd', 'تاریخ مانده اول دوره (شمسی)', OPENING_BAL_FORM.date || getTodayJalali())}${renderTextFieldHtml('ob_nt', 'توضیح (اختیاری)', '', '')}</div>
+          </details>
+        </div>
       </div>
-      <div class="card">
-        <div class="lbl">لیست نمادهای ثبت‌شده در مانده اول دوره</div>
-        <div id="ob_list" class="pl-scroll"></div>
-      </div>
-      <details class="card"><summary><span>تاریخ و توضیح: <b id="ob_dsum">${formatJalaliFull((OPENING_BAL_FORM.date && parseJalaliDate(OPENING_BAL_FORM.date)) || Date.now())}</b></span><small>اختیاری</small></summary>
-        <div style="margin-top:6px">${renderDateFieldHtml('ob_fd', 'تاریخ مانده اول دوره (شمسی)', OPENING_BAL_FORM.date || getTodayJalali())}${renderTextFieldHtml('ob_nt', 'توضیح (اختیاری)', '', '')}</div>
-      </details>
     </div>
     <div class="subbar">
-      <div class="duo">
+      <div class="subbar-actions">
         <button type="button" class="pri wide" onclick="submitOpeningBalance()" style="font-size:14px">تأیید نهایی مانده</button>
         <button type="button" class="wide" onclick="confirmZeroOpeningBalance()" style="font-size:13.5px">تأیید مانده اول دوره صفر (حساب صفر)</button>
+        ${canDelNew
+          ? `<button type="button" class="bad wide" style="font-size:13px" onclick="cancelPendingNewPerson()">انصراف و حذف شخص تازه ثبت‌شده</button>`
+          : `<button type="button" class="bad wide" onclick="navigateBackFromOpeningBalance(false)">انصراف</button>`}
       </div>
-      ${canDelNew ? `<button type="button" class="bad wide" style="margin-top:4px;font-size:13px" onclick="cancelPendingNewPerson()">انصراف و حذف شخص تازه ثبت‌شده</button>` : ''}
     </div></div>`;
 }
 

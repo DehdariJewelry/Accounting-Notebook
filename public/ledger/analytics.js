@@ -13,6 +13,177 @@ function computeShopPosition() {
   return position;
 }
 
+let FIN_REPORT_SCOPE = 'all';
+
+function computeFinancialAnalysis(scope) {
+  const sc = ['all', 'irr', 'gold', 'coins', 'fx'].includes(scope) ? scope : 'all';
+  const statsIndex = typeof getPeopleTxHistoryIndex === 'function' ? getPeopleTxHistoryIndex() : {};
+  const debtors = [];
+  const creditors = [];
+  const unpricedSet = new Set();
+  const roleMap = {};
+  const initRole = r => {
+    const key = isValidPersonRole(r) ? r : 'none';
+    if (!roleMap[key]) {
+      roleMap[key] = {
+        role: key,
+        label: key === 'none' ? 'سایر (بدون نقش)' : getPersonRoleLabel(key),
+        receivable: 0,
+        payable: 0,
+        net: 0,
+        debtorsCount: 0,
+        creditorsCount: 0
+      };
+    }
+    return roleMap[key];
+  };
+
+  let totalReceivable = 0;
+  let totalPayable = 0;
+  let settledCount = 0;
+  let activePeopleCount = 0;
+
+  LEDGER_STATE.people.forEach(p => {
+    if (p.arch) return;
+    activePeopleCount += 1;
+    const b = getPersonBalance(p.id);
+    let val = 0;
+    let hasRelevant = false;
+
+    if (sc === 'irr') {
+      val = Math.round(b.irr || 0);
+      hasRelevant = val !== 0;
+    } else if (sc === 'gold') {
+      val = Math.round((b.g || 0) + (b.gm || 0));
+      hasRelevant = val !== 0;
+    } else if (sc === 'coins') {
+      Object.keys(b).forEach(k => {
+        if (!b[k]) return;
+        const grp = getUnitGroup(k);
+        if (grp === 'cp') {
+          val += b[k];
+          hasRelevant = true;
+        } else if (grp === 'cb' || grp === 'cn') {
+          val += Math.round(b[k] * (LEDGER_STATE.cw[k] || 0) * 1000);
+          hasRelevant = true;
+        }
+      });
+    } else if (sc === 'fx') {
+      Object.keys(b).forEach(k => {
+        if (!b[k] || getUnitGroup(k) !== 'm') return;
+        hasRelevant = true;
+        const irrV = computeUnitValueIrr(k, b[k]);
+        if (irrV == null) unpricedSet.add(getUnitMeta(k)[1]);
+        else val += irrV;
+      });
+      val = Math.round(val);
+    } else {
+      Object.keys(b).forEach(k => {
+        if (!b[k]) return;
+        hasRelevant = true;
+        const irrV = computeUnitValueIrr(k, b[k]);
+        if (irrV == null) unpricedSet.add(getUnitMeta(k)[1]);
+        else val += irrV;
+      });
+      val = Math.round(val);
+    }
+
+    const pStat = statsIndex[p.id] || { txCount: 0, lastTs: 0 };
+    if (!hasRelevant || Math.abs(val) < (sc === 'gold' || sc === 'coins' ? 1 : 1)) {
+      if (!hasRelevant) settledCount += 1;
+      return;
+    }
+
+    const rEntry = initRole(p.role);
+    if (val > 0) {
+      totalReceivable += val;
+      rEntry.receivable += val;
+      rEntry.net += val;
+      rEntry.debtorsCount += 1;
+      debtors.push({
+        id: p.id,
+        name: p.name,
+        role: p.role || 'none',
+        roleLabel: isValidPersonRole(p.role) ? getPersonRoleLabel(p.role) : 'بدون نقش',
+        val,
+        txCount: pStat.txCount || 0,
+        lastTs: pStat.lastTs || 0
+      });
+    } else if (val < 0) {
+      const mag = Math.abs(val);
+      totalPayable += mag;
+      rEntry.payable += mag;
+      rEntry.net -= mag;
+      rEntry.creditorsCount += 1;
+      creditors.push({
+        id: p.id,
+        name: p.name,
+        role: p.role || 'none',
+        roleLabel: isValidPersonRole(p.role) ? getPersonRoleLabel(p.role) : 'بدون نقش',
+        val: mag,
+        txCount: pStat.txCount || 0,
+        lastTs: pStat.lastTs || 0
+      });
+    }
+  });
+
+  debtors.sort((a, b) => b.val - a.val || a.name.localeCompare(b.name, 'fa'));
+  creditors.sort((a, b) => b.val - a.val || a.name.localeCompare(b.name, 'fa'));
+  debtors.forEach(x => { x.sharePct = totalReceivable > 0 ? Math.round((x.val / totalReceivable) * 1000) / 10 : 0; });
+  creditors.forEach(x => { x.sharePct = totalPayable > 0 ? Math.round((x.val / totalPayable) * 1000) / 10 : 0; });
+
+  const pmStats = {};
+  PAYMENT_METHODS.forEach(pm => { pmStats[pm] = { pm, count: 0, totalIrr: 0, recvIrr: 0, payIrr: 0 }; });
+  const txMix = { buy: 0, sell: 0, recv: 0, pay: 0, tr: 0, cv: 0 };
+  const primaryByG = {};
+  let activeTxCount = 0;
+
+  LEDGER_STATE.tx.forEach(t => {
+    if (!t.void && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+      primaryByG[t.g] = 1;
+    }
+  });
+
+  LEDGER_STATE.tx.forEach(t => {
+    if (t.void) return;
+    if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return;
+    activeTxCount += 1;
+    if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
+    if ((t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && isEffectiveTx(t)) {
+      const pmKey = normalizePaymentMethod((t.d && t.d.pm) || 'نقد');
+      const slot = pmStats[pmKey] || (pmStats[pmKey] = { pm: pmKey, count: 0, totalIrr: 0, recvIrr: 0, payIrr: 0 });
+      const amt = Math.abs(t.v);
+      slot.count += 1;
+      slot.totalIrr += amt;
+      if (t.k === 'recv' || t.v < 0) slot.recvIrr += amt;
+      else slot.payIrr += amt;
+    }
+  });
+
+  const byRole = Object.values(roleMap).sort((a, b) => (b.receivable + b.payable) - (a.receivable + a.payable));
+  const byPaymentMethod = PAYMENT_METHODS.map(pm => pmStats[pm]);
+  Object.keys(pmStats).forEach(k => {
+    if (!PAYMENT_METHODS.includes(k)) byPaymentMethod.push(pmStats[k]);
+  });
+
+  return {
+    scope: sc,
+    unit: (sc === 'gold' || sc === 'coins') ? 'g' : 'irr',
+    totalReceivable,
+    totalPayable,
+    netBalance: totalReceivable - totalPayable,
+    debtors,
+    creditors,
+    byRole,
+    byPaymentMethod,
+    txMix,
+    activeTxCount,
+    activePeopleCount,
+    settledCount,
+    unpriced: Array.from(unpricedSet)
+  };
+}
+
 function computeRealizedPnl() {
   const stats = {};
   LEDGER_STATE.tx
@@ -407,7 +578,7 @@ async function exportAllTransactionsCsv() {
     rows.push([
       idx + 1,
       shop,
-      t.g || t.id,
+      t.doc || String(t.g || t.id),
       formatJalaliIso(t.t),
       formatTimeHm(t.t),
       getPersonName(t.p),
@@ -463,7 +634,7 @@ function runSelfDiagnostics() {
   check('حفظ ساعت در ویرایش تاریخ', parseJalaliDate('1405/08/30', new Date(2026, 10, 1, 14, 35, 12).getTime()) > 0 && formatTimeHm(parseJalaliDate('1405/08/30', new Date(2026, 10, 1, 14, 35, 12).getTime())) === '14:35');
   check('وزن معادل ۷۵۰ (۱۰۰ گرم، عیار ۷۴۰)', Math.round(100 * 740 / 750 * 1000) / 1000 === 98.667);
   check('مظنه به قیمت هر گرم', Math.round(2e8 / 4.3318) === 46170183);
-  check('ارزش‌گذاری نقد', computeUnitValueIrr('irr', 123) === 123);
+  check('ارزش‌گذاری پول', computeUnitValueIrr('irr', 123) === 123);
   check('ارقام فارسی و انگلیسی و ممیز', parseNumber('۱٬۲۳۴٫۵') === 1234.5 && parseNumber('۱۲/۵') === 12.5 && parseNumber('١٠٫٢٥') === 10.25 && normalizeSearchText('علي‌اكبر') === 'علی اکبر');
   check('جداسازی سه‌رقمی و فارسی', (() => { const e = { value: '۱۲۳۴٫۵' }; formatNumericInput(e); const f = { value: '۱۲/۲۵' }; formatNumericInput(f); return e.value === '1,234.5' && f.value === '12.25'; })());
   check('انگ فقط عددی (فارسی و انگلیسی)', (() => { const e = { value: '۱۴۰۵ الف-۲۳' }; sanitizeDigitsOnlyInput(e); return e.value === '140523'; })());

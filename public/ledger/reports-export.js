@@ -141,8 +141,10 @@ function buildStatementTableRowCells(r, withPerson, n) {
   const pendNote = t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده';
   const detText = formatTxDescription(t);
   const det = detText + (r.ef ? '' : (detText ? ' · ' : '') + pendNote);
+  const docTag = 'سند ' + formatTxDocNumber(t);
+  const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
   return [
-    withPerson ? { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) } : { x: toPersianDigits(n) },
+    withPerson ? { x: timeCell } : { x: toPersianDigits(n) + '\n' + docTag },
     withPerson ? { x: getPersonName(t.p), b: 1 } : { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) },
     { x: TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), b: 1 },
     { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 },
@@ -260,7 +262,7 @@ function buildPeriodReport(a, b, title) {
           const o = dl[key], dec = getUnitMeta(o.it)[3];
           return [
             { x: TX_LABELS[o.k], b: 1 },
-            { x: o.it === 'g' ? 'طلا' : getUnitMeta(o.it)[1] },
+            { x: o.it === 'g' ? 'طلا (آبشده)' : getUnitMeta(o.it)[1] },
             { x: toPersianDigits(o.n) },
             { x: formatUnitAmount(o.q, o.it) },
             { x: formatUnitAmount(o.m, 'irr'), b: 1 },
@@ -293,7 +295,7 @@ function buildPeriodReport(a, b, title) {
   if (R_DISP.length) {
     B.push({
       t: 'tbl',
-      cols: [{ h: 'زمان', w: 1.15 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این ردیف', w: 2.7 }],
+      cols: [{ h: 'زمان / شماره سند', w: 1.25 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این ردیف', w: 2.7 }],
       rows: R_DISP.map(r => buildStatementTableRowCells(r, true))
     });
   } else {
@@ -365,7 +367,7 @@ function buildPeriodReport(a, b, title) {
       const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
       const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
       cr.push([
-        idx, shop, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.g || t.id, getPersonName(t.p),
+        idx, shop, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.doc || String(t.g || t.id), getPersonName(t.p),
         TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), getUnitMeta(t.u)[1], csvUnitLabel(t.u),
         r.ef && t.v > 0 ? absVal : 0, r.ef && t.v < 0 ? absVal : 0, afCsv,
         afUnit ? formatBalanceDirection(afUnit) : 'تسویه‌شده', det
@@ -412,7 +414,7 @@ function buildPersonStatementReport(pid, a, b) {
   if (R_DISP.length) {
     B.push({
       t: 'tbl',
-      cols: [{ h: 'ردیف', w: 0.75 }, { h: 'زمان', w: 1.15 }, { h: 'نوع', w: 1 }, { h: 'مقدار', w: 1.7 }, { h: 'جزئیات', w: 2.2 }, { h: 'مانده حساب پس از این ردیف', w: 2.7 }],
+      cols: [{ h: 'ردیف / سند', w: 1 }, { h: 'زمان', w: 1.1 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.15 }, { h: 'مانده حساب پس از این ردیف', w: 2.65 }],
       rows: R_DISP.map((r, i) => buildStatementTableRowCells(r, false, i + 1))
     });
   } else {
@@ -506,7 +508,7 @@ function buildPersonStatementReport(pid, a, b) {
       const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
       const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
       cr.push([
-        idx, shop, p.name, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.g || t.id,
+        idx, shop, p.name, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.doc || String(t.g || t.id),
         TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'),
         getUnitMeta(t.u)[1], csvUnitLabel(t.u),
         r.ef && t.v > 0 ? absVal : 0,
@@ -561,18 +563,23 @@ function buildPersonInstantBalanceReport(pid) {
   };
   const B = M.blocks;
 
+  const kvRows = [
+    ['نام شخص', { x: pTitle, b: 1 }],
+    ['تاریخ و زمان', { x: dateLine, b: 1 }],
+    ['مغازه', getActiveShop().name]
+  ];
+  const rLbl = getPersonRoleLabel(p.role);
+  if (rLbl) kvRows.splice(1, 0, ['نقش', rLbl]);
+  if (p.ph) kvRows.push(['شماره تماس', toPersianDigits(p.ph)]);
+  if (p.nc) kvRows.push(['کدملی', toPersianDigits(p.nc)]);
   B.push({
     t: 'kv',
-    rows: [
-      ['نام شخص', { x: pTitle, b: 1 }],
-      ['تاریخ و زمان', { x: dateLine, b: 1 }],
-      ['مغازه', getActiveShop().name]
-    ]
+    rows: kvRows
   });
 
   const unitDisplayName = u => {
     if (u[0] === 'g') return 'طلا (آبشده ۷۵۰)';
-    if (u[0] === 'irr') return 'وجه نقد (' + getCurrencyName() + ')';
+    if (u[0] === 'irr') return 'پول (' + getCurrencyName() + ')';
     return u[1];
   };
 
@@ -1279,7 +1286,7 @@ function resolveCsvUnit(rawUnit, rawMeasure) {
   const uNorm = normalizeSearchText(rawUnit);
   const mNorm = normalizeSearchText(rawMeasure);
   if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰') return 'g';
-  if (uNorm === 'تومان' || uNorm === 'نقد' || uNorm === 'وجه نقد') return 'irr';
+  if (uNorm === 'تومان' || uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول') return 'irr';
   const hit = LEDGER_STATE.units.find(u => normalizeSearchText(u[1]) === uNorm || normalizeSearchText(u[0]) === uNorm);
   if (hit) return hit[0];
   if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';

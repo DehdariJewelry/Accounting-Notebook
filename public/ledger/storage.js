@@ -51,11 +51,28 @@ function migrateV3ToV4() {
   LEDGER_STATE.ver = 4;
 }
 
+function allocateDocNumber(ts, stateObj) {
+  const st = stateObj || LEDGER_STATE;
+  const dt = ts || Date.now();
+  const jy = typeof getJalaliParts === 'function' ? getJalaliParts(dt)[0] : (new Date(dt).getFullYear() - 621);
+  st.docSeq = Math.max(1, Math.round(+st.docSeq) || 1);
+  const used = new Set();
+  (st.tx || []).forEach(t => { if (t && t.doc) used.add(String(t.doc)); });
+  let code = '';
+  do {
+    const seq = st.docSeq++;
+    code = jy + '-' + String(seq).padStart(4, '0');
+  } while (used.has(code));
+  return code;
+}
+
 function sanitizeLedgerState(stateObj) {
   stateObj = stateObj || LEDGER_STATE;
   const asArray = x => Array.isArray(x) ? x : [];
   const isFiniteNum = x => x !== null && x !== '' && x !== undefined && Number.isFinite(+x);
   const stripHtmlChars = x => String(x == null ? '' : x).replace(/[<>&"'`]/g, '');
+  const toLatin = x => String(x == null ? '' : x).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  const cleanField = (x, maxLen) => stripHtmlChars(x).replace(/\s+/g, ' ').trim().slice(0, maxLen || 80);
 
   stateObj.units = asArray(stateObj.units)
     .filter(u => Array.isArray(u) && u[0])
@@ -66,7 +83,16 @@ function sanitizeLedgerState(stateObj) {
       Math.max(0, Math.min(4, Math.round(+u[3] || 0)))
     ]);
   BASE_UNITS.forEach(u => {
-    if (!stateObj.units.some(x => x[0] === u[0])) stateObj.units.push(u.slice());
+    if (!stateObj.units.some(x => x[0] === u[0])) {
+      if (u[0] === 'gm') {
+        const gIdx = stateObj.units.findIndex(x => x[0] === 'g');
+        if (gIdx >= 0) {
+          stateObj.units.splice(gIdx + 1, 0, u.slice());
+          return;
+        }
+      }
+      stateObj.units.push(u.slice());
+    }
   });
 
   const seenPersonId = {}, seenPersonUid = {};
@@ -80,6 +106,22 @@ function sanitizeLedgerState(stateObj) {
         arch: p.arch ? 1 : 0,
         mt: Math.round(+p.mt) || 0
       };
+      if (p.role && isValidPersonRole(p.role)) cleanPerson.role = p.role;
+      const fn = cleanField(p.fn, 50);
+      const ln = cleanField(p.ln, 50);
+      const biz = cleanField(p.biz, 60);
+      const nc = toLatin(p.nc).replace(/\D/g, '').slice(0, 10);
+      const ph = toLatin(p.ph).replace(/[^0-9+]/g, '').slice(0, 20);
+      if (fn) cleanPerson.fn = fn;
+      if (ln) cleanPerson.ln = ln;
+      if (biz) cleanPerson.biz = biz;
+      if (nc) cleanPerson.nc = nc;
+      if (ph) cleanPerson.ph = ph;
+      if (fn || ln || biz || cleanPerson.role === 'lab') {
+        if (typeof formatPersonDisplayName === 'function') {
+          cleanPerson.name = formatPersonDisplayName(cleanPerson);
+        }
+      }
       if (p.note) {
         const cleanNote = String(p.note).replace(/[<>&"`']/g, '').trim().slice(0, 120);
         if (cleanNote) cleanPerson.note = cleanNote;
@@ -110,6 +152,10 @@ function sanitizeLedgerState(stateObj) {
         const cleanTo = String(t.d.pt).replace(/[<>&"`']/g, '').trim().slice(0, 80);
         if (cleanTo) t.d.pt = cleanTo; else delete t.d.pt;
       }
+      if (t.doc != null) {
+        const cleanDoc = stripHtmlChars(toLatin(t.doc)).trim().slice(0, 32);
+        if (cleanDoc) t.doc = cleanDoc; else delete t.doc;
+      }
       t.uid = String(t.uid || '') || ('t' + t.id + '-' + t.t);
       t.mt = Math.round(+t.mt) || 0;
       return t;
@@ -120,6 +166,46 @@ function sanitizeLedgerState(stateObj) {
   stateObj.people.forEach(p => { maxId = Math.max(maxId, p.id); });
   stateObj.tx.forEach(t => { maxId = Math.max(maxId, t.id, Math.round(+t.g) || 0); });
   stateObj.n = Math.max(Math.round(+stateObj.n) || 1, maxId + 1);
+
+  let maxDocSeq = Math.max(0, (Math.round(+stateObj.docSeq) || 1) - 1);
+  stateObj.tx.forEach(t => {
+    if (t.doc) {
+      const mSeq = /-(\d+)$/.exec(String(t.doc));
+      if (mSeq) maxDocSeq = Math.max(maxDocSeq, +mSeq[1] || 0);
+    }
+  });
+  stateObj.docSeq = Math.max(1, maxDocSeq + 1);
+  const docGroupMap = new Map();
+  stateObj.tx.forEach(t => {
+    const gk = (t.d && t.d.adj) ? ('i:' + t.id) : (t.g != null ? ('g:' + t.g) : ('i:' + t.id));
+    let grp = docGroupMap.get(gk);
+    if (!grp) { grp = []; docGroupMap.set(gk, grp); }
+    grp.push(t);
+  });
+  const docGroups = Array.from(docGroupMap.values()).sort((a, b) => {
+    const ta = Math.min(...a.map(x => x.t)), tb = Math.min(...b.map(x => x.t));
+    if (ta !== tb) return ta - tb;
+    return Math.min(...a.map(x => x.id)) - Math.min(...b.map(x => x.id));
+  });
+  const usedDocCodes = new Set();
+  docGroups.forEach(rows => {
+    let chosen = '';
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].doc && !usedDocCodes.has(rows[i].doc)) {
+        chosen = rows[i].doc;
+        break;
+      }
+    }
+    if (!chosen) {
+      const minTs = Math.min(...rows.map(x => x.t));
+      const jy = typeof getJalaliParts === 'function' ? getJalaliParts(minTs)[0] : (new Date(minTs).getFullYear() - 621);
+      do {
+        chosen = jy + '-' + String(stateObj.docSeq++).padStart(4, '0');
+      } while (usedDocCodes.has(chosen));
+    }
+    usedDocCodes.add(chosen);
+    rows.forEach(r => { r.doc = chosen; });
+  });
 
   stateObj.dead = (stateObj.dead && typeof stateObj.dead === 'object' && !Array.isArray(stateObj.dead)) ? stateObj.dead : {};
   if (stateObj.cur !== 'irr' && stateObj.cur !== 'irt') stateObj.cur = 'irt';
@@ -191,8 +277,10 @@ function mergeLedgerData(base, incoming) {
           basePerson.name = incPerson.name;
           basePerson.arch = incPerson.arch;
           basePerson.mt = incPerson.mt;
-          if (incPerson.note) basePerson.note = incPerson.note;
-          else delete basePerson.note;
+          ['role', 'fn', 'ln', 'nc', 'ph', 'biz', 'note'].forEach(fk => {
+            if (incPerson[fk]) basePerson[fk] = incPerson[fk];
+            else delete basePerson[fk];
+          });
           if (incPerson.ob) basePerson.ob = deepClone(incPerson.ob);
         }
       } else {
@@ -206,7 +294,9 @@ function mergeLedgerData(base, incoming) {
         arch: incPerson.arch,
         mt: incPerson.mt || 0
       };
-      if (incPerson.note) addedPerson.note = incPerson.note;
+      ['role', 'fn', 'ln', 'nc', 'ph', 'biz', 'note'].forEach(fk => {
+        if (incPerson[fk]) addedPerson[fk] = incPerson[fk];
+      });
       if (incPerson.ob) addedPerson.ob = deepClone(incPerson.ob);
       base.people.push(addedPerson);
       personByUid[addedPerson.uid] = addedPerson;

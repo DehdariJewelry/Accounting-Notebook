@@ -18,6 +18,7 @@ const PnlChartModal = lazy(() => import('./components/PnlChartModal'));
 interface LedgerMessage {
   type?: string;
   depth?: number;
+  dirty?: boolean;
   payload?: ChartSyncPayload;
 }
 
@@ -48,6 +49,8 @@ export default function App() {
   const chartOpenRef = useRef(false);
   const whatsNewOpenRef = useRef(false);
   const showSplashRef = useRef(true);
+  const ledgerDirtyRef = useRef(false);
+  const updatingRef = useRef(false);
 
   const {
     currentVersion,
@@ -149,6 +152,7 @@ export default function App() {
   chartOpenRef.current = chartOpen;
   whatsNewOpenRef.current = whatsNewOpen;
   showSplashRef.current = showSplash;
+  updatingRef.current = updating;
 
   const reconcileHistoryDepth = useCallback(() => {
     const desired = desiredHostDepthRef.current;
@@ -238,6 +242,8 @@ export default function App() {
             ? Math.max(0, Math.floor(msg.depth))
             : 0;
         setLedgerDepth(nextDepth);
+      } else if (msg.type === 'gl:dirty-sync') {
+        ledgerDirtyRef.current = !!msg.dirty;
       } else if (msg.type === 'gl:sync' && msg.payload) {
         setChartData(msg.payload);
       } else if (msg.type === 'gl:open-chart' && msg.payload) {
@@ -305,6 +311,17 @@ export default function App() {
     sendHostInfo,
     updating,
   ]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (ledgerDirtyRef.current && !updatingRef.current) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   useEffect(() => {
     if (!chartOpen) return;

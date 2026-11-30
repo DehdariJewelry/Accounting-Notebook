@@ -6,6 +6,10 @@
     background-color: #232a34;
     font-family: Vazirmatn, Tahoma, system-ui, -apple-system, sans-serif;
     margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    overscroll-behavior-y: none;
   }
 }
 

@@ -15,6 +15,7 @@ async function markCheckBounced(id) {
       id: LEDGER_STATE.n++,
       uid: generateUid(),
       g: LEDGER_STATE.n++,
+      doc: allocateDocNumber(now),
       mt: now,
       t: now,
       p: freshTx.p,
@@ -46,18 +47,67 @@ function markCheckCleared(id) {
 
 const findDuplicatePerson = (name, excludedId) => {
   const norm = normalizeSearchText(name);
+  if (!norm) return null;
   return LEDGER_STATE.people.find(p => normalizeSearchText(p.name) === norm && p.id !== excludedId) || null;
 };
 
-let NEW_PERSON_FORM = { name: '', note: '', obMode: 'ob', ret: 'people', retForm: null, retKey: null };
+const findDuplicateNationalCode = (nc, excludedId) => {
+  const norm = normalizeNationalCode(nc);
+  if (!norm) return null;
+  return LEDGER_STATE.people.find(p => p.nc && normalizeNationalCode(p.nc) === norm && p.id !== excludedId) || null;
+};
+
+let NEW_PERSON_FORM = {
+  editId: 0,
+  role: 'customer',
+  fn: '',
+  ln: '',
+  nc: '',
+  ph: '',
+  biz: '',
+  note: '',
+  obMode: 'ob',
+  ret: 'people',
+  retForm: null,
+  retKey: null
+};
+
+function syncNewPersonDomFields() {
+  if (byId('np_fn')) NEW_PERSON_FORM.fn = byId('np_fn').value;
+  if (byId('np_ln')) NEW_PERSON_FORM.ln = byId('np_ln').value;
+  if (byId('np_nc')) NEW_PERSON_FORM.nc = byId('np_nc').value;
+  if (byId('np_ph')) NEW_PERSON_FORM.ph = byId('np_ph').value;
+  if (byId('np_biz')) NEW_PERSON_FORM.biz = byId('np_biz').value;
+  if (byId('np_note')) NEW_PERSON_FORM.note = byId('np_note').value;
+}
 
 function openNewPerson(prefillName, ret, retForm, retKey) {
   if (ACTIVE_VIEW !== 'newperson') {
     NAV_STACK.push(snapshotNavEntry(['form', 'newperson', 'newshop', 'openbal'].includes(ACTIVE_VIEW)));
   }
   ACTIVE_VIEW = 'newperson';
+  const raw = cleanPersonField(prefillName || '', 80);
+  const labMatch = /^آزمایشگاه\s*(?:\((.+)\)|(.+))?$/.exec(raw);
+  const isPureDigits = /^\d{4,}$/.test(toLatinDigits(raw).replace(/[\s-]/g, ''));
+  const cleanDigits = toLatinDigits(raw).replace(/\D/g, '');
+  let initRole = 'customer', initFn = raw, initLn = '', initBiz = '', initPh = '', initNc = '';
+  if (labMatch && (labMatch[1] || labMatch[2])) {
+    initRole = 'lab';
+    initBiz = cleanPersonField(labMatch[1] || labMatch[2] || '', 60);
+    initFn = '';
+  } else if (isPureDigits) {
+    initFn = '';
+    if (cleanDigits.length === 10 && !cleanDigits.startsWith('09')) initNc = cleanDigits;
+    else initPh = cleanDigits;
+  }
   NEW_PERSON_FORM = {
-    name: String(prefillName || '').trim(),
+    editId: 0,
+    role: initRole,
+    fn: initFn,
+    ln: initLn,
+    nc: initNc,
+    ph: initPh,
+    biz: initBiz,
     note: '',
     obMode: 'ob',
     ret: ret || 'people',
@@ -68,26 +118,120 @@ function openNewPerson(prefillName, ret, retForm, retKey) {
   window.scrollTo(0, 0);
 }
 
+function openEditPersonView(pid) {
+  const p = LEDGER_STATE.people.find(x => x.id === (pid || ACTIVE_PERSON_ID));
+  if (!p) return;
+  if (ACTIVE_VIEW !== 'newperson') {
+    NAV_STACK.push(snapshotNavEntry(['form', 'newperson', 'newshop', 'openbal'].includes(ACTIVE_VIEW)));
+  }
+  ACTIVE_VIEW = 'newperson';
+  let role = isValidPersonRole(p.role) ? p.role : '';
+  let fn = p.fn || '';
+  let ln = p.ln || '';
+  let biz = p.biz || '';
+  if (!fn && !ln && !biz) {
+    const labM = /^آزمایشگاه\s*\((.+)\)$/.exec(p.name || '');
+    const parM = /^(.+?)\s*\(([^()]+)\)$/.exec(p.name || '');
+    if (labM) {
+      role = role || 'lab';
+      biz = labM[1].trim();
+    } else if (parM) {
+      fn = parM[1].trim();
+      biz = parM[2].trim();
+    } else {
+      fn = p.name || '';
+    }
+  }
+  NEW_PERSON_FORM = {
+    editId: p.id,
+    role: role || 'customer',
+    fn,
+    ln,
+    nc: p.nc || '',
+    ph: p.ph || '',
+    biz,
+    note: p.note || '',
+    obMode: 'zero',
+    ret: 'person',
+    retForm: null,
+    retKey: null
+  };
+  renderApp();
+  window.scrollTo(0, 0);
+}
+
+function setNewPersonRole(roleKey) {
+  if (!isValidPersonRole(roleKey)) return;
+  syncNewPersonDomFields();
+  const prevRole = NEW_PERSON_FORM.role;
+  NEW_PERSON_FORM.role = roleKey;
+  if (roleKey === 'lab' && !NEW_PERSON_FORM.biz && NEW_PERSON_FORM.fn && !NEW_PERSON_FORM.ln && !NEW_PERSON_FORM.editId) {
+    NEW_PERSON_FORM.biz = NEW_PERSON_FORM.fn;
+    NEW_PERSON_FORM.fn = '';
+  } else if (prevRole === 'lab' && roleKey !== 'lab' && !NEW_PERSON_FORM.fn && NEW_PERSON_FORM.biz && !NEW_PERSON_FORM.editId) {
+    NEW_PERSON_FORM.fn = NEW_PERSON_FORM.biz;
+    NEW_PERSON_FORM.biz = '';
+  }
+  renderApp();
+}
+
 function setNewPersonObMode(mode) {
-  NEW_PERSON_FORM.name = byId('np_name') ? byId('np_name').value : NEW_PERSON_FORM.name;
-  NEW_PERSON_FORM.note = byId('np_note') ? byId('np_note').value : NEW_PERSON_FORM.note;
+  syncNewPersonDomFields();
   NEW_PERSON_FORM.obMode = mode === 'zero' ? 'zero' : 'ob';
   renderApp();
 }
 
+function getNewPersonPreviewName() {
+  return formatPersonDisplayName({
+    role: NEW_PERSON_FORM.role,
+    fn: byId('np_fn') ? byId('np_fn').value : NEW_PERSON_FORM.fn,
+    ln: byId('np_ln') ? byId('np_ln').value : NEW_PERSON_FORM.ln,
+    biz: byId('np_biz') ? byId('np_biz').value : NEW_PERSON_FORM.biz,
+    name: ''
+  });
+}
+
 function updateNewPersonDuplicateHint() {
-  const h = byId('np_hint'), nEl = byId('np_name');
-  if (!h || !nEl) return;
-  const v = nEl.value.trim();
-  if (!v) { h.innerHTML = ''; return; }
-  const dup = findDuplicatePerson(v);
-  if (!dup) { h.innerHTML = ''; return; }
-  h.innerHTML = dup.arch
-    ? `<small class="w">شخصی با نام «${escapeHtml(dup.name)}» در بایگانی وجود دارد. با زدن دکمه ثبت می‌توانید او را بازگردانی کنید.</small>`
-    : `<small class="c">طرف حسابی با نام «${escapeHtml(dup.name)}» از قبل در دفتر وجود دارد.</small>`;
+  syncNewPersonDomFields();
+  const prevEl = byId('np_preview');
+  const role = NEW_PERSON_FORM.role || 'customer';
+  const hasCore = role === 'lab'
+    ? !!cleanPersonField(NEW_PERSON_FORM.biz, 60)
+    : !!(cleanPersonField(NEW_PERSON_FORM.fn, 50) || cleanPersonField(NEW_PERSON_FORM.ln, 50));
+  const dispName = hasCore ? getNewPersonPreviewName() : '';
+  if (prevEl) {
+    prevEl.innerHTML = dispName
+      ? `<small>نام نمایشی: <b style="color:var(--fg)">${escapeHtml(dispName)}</b> · <span class="role-tag" data-role="${escapeHtml(role)}">${escapeHtml(getPersonRoleLabel(role))}</span></small>`
+      : `<small>${role === 'lab' ? 'برای ثبت آزمایشگاه، وارد کردن نام واحد صنفی کافی است.' : 'با پر کردن مشخصات، نحوه نمایش نام در اینجا نشان داده می‌شود.'}</small>`;
+  }
+  const h = byId('np_hint');
+  if (!h) return;
+  const msgs = [];
+  if (dispName) {
+    const dup = findDuplicatePerson(dispName, NEW_PERSON_FORM.editId || 0);
+    if (dup) {
+      msgs.push(dup.arch
+        ? `<small class="w">شخصی با نام «${escapeHtml(dup.name)}» در بایگانی وجود دارد. با زدن دکمه ثبت می‌توانید او را بازگردانی کنید.</small>`
+        : `<small class="c">طرف حسابی با نام «${escapeHtml(dup.name)}» از قبل در دفتر وجود دارد.</small>`);
+    }
+  }
+  const nc = normalizeNationalCode(NEW_PERSON_FORM.nc);
+  if (nc.length > 0 && nc.length < 10) {
+    msgs.push('<small class="w">کدملی باید ۱۰ رقم باشد.</small>');
+  } else if (nc.length === 10) {
+    const dupNc = findDuplicateNationalCode(nc, NEW_PERSON_FORM.editId || 0);
+    if (dupNc) {
+      msgs.push(`<small class="c">این کدملی قبلاً برای «${escapeHtml(dupNc.name)}» ثبت شده است.</small>`);
+    }
+  }
+  h.innerHTML = msgs.join('<br>');
 }
 
 function cancelNewPerson(fromHardwareBack) {
+  if (NEW_PERSON_FORM.editId) {
+    navigateTo('person', NEW_PERSON_FORM.editId, { commit: true });
+    return;
+  }
   if (NEW_PERSON_FORM.ret === 'form' && NEW_PERSON_FORM.retForm) {
     trimTrailingTransientNav();
     ACTIVE_VIEW = 'form';
@@ -103,19 +247,46 @@ function cancelNewPerson(fromHardwareBack) {
 }
 
 async function submitNewPerson() {
-  const name = (byId('np_name') ? byId('np_name').value : NEW_PERSON_FORM.name).trim();
-  const note = (byId('np_note') ? byId('np_note').value : NEW_PERSON_FORM.note).replace(/[<>&"`']/g, '').trim().slice(0, 120);
-  if (!name) {
-    if (byId('np_name')) byId('np_name').focus();
+  syncNewPersonDomFields();
+  const editId = NEW_PERSON_FORM.editId || 0;
+  const role = isValidPersonRole(NEW_PERSON_FORM.role) ? NEW_PERSON_FORM.role : 'customer';
+  const fn = cleanPersonField(NEW_PERSON_FORM.fn, 50);
+  const ln = cleanPersonField(NEW_PERSON_FORM.ln, 50);
+  const nc = normalizeNationalCode(NEW_PERSON_FORM.nc);
+  const ph = normalizePhoneNumber(NEW_PERSON_FORM.ph);
+  const biz = cleanPersonField(NEW_PERSON_FORM.biz, 60);
+  const note = cleanPersonField(NEW_PERSON_FORM.note, 120);
+
+  if (role === 'lab') {
+    if (!biz) {
+      if (byId('np_biz')) byId('np_biz').focus();
+      return showAlert('برای ثبت آزمایشگاه، نام واحد صنفی را وارد کنید.');
+    }
+  } else if (!fn && !ln) {
+    if (byId('np_fn')) byId('np_fn').focus();
     return showAlert('نام طرف حساب را وارد کنید.');
   }
-  const dup = findDuplicatePerson(name);
+
+  if (nc && nc.length !== 10) {
+    if (byId('np_nc')) byId('np_nc').focus();
+    return showAlert('کدملی باید ۱۰ رقم باشد (یا فیلد کدملی را خالی بگذارید).');
+  }
+
+  const name = formatPersonDisplayName({ role, fn, ln, biz, name: '' });
+  const dup = findDuplicatePerson(name, editId);
   if (dup) {
-    if (dup.arch) {
+    if (!editId && dup.arch) {
       if (!await showConfirm(`شخصی با نام «${dup.name}» در بایگانی وجود دارد. از بایگانی خارج و انتخاب شود؟`)) return;
       dup.arch = 0;
       dup.mt = Date.now();
+      dup.role = role;
+      if (fn) dup.fn = fn;
+      if (ln) dup.ln = ln;
+      if (biz) dup.biz = biz;
+      if (nc) dup.nc = nc;
+      if (ph) dup.ph = ph;
       if (note && !dup.note) dup.note = note;
+      dup.name = formatPersonDisplayName(dup);
       appendAuditLog('بازگردانی از بایگانی ' + dup.name);
       saveLedger();
       PEOPLE_QUERY = '';
@@ -133,13 +304,42 @@ async function submitNewPerson() {
     return showAlert('طرف حسابی با این نام از قبل ثبت شده است.');
   }
 
+  if (nc) {
+    const dupNc = findDuplicateNationalCode(nc, editId);
+    if (dupNc) return showAlert(`کدملی واردشده قبلاً برای «${dupNc.name}» ثبت شده است.`);
+  }
+
   const now = Date.now();
+  if (editId) {
+    const existing = LEDGER_STATE.people.find(x => x.id === editId);
+    if (!existing) return cancelNewPerson(false);
+    const oldName = existing.name;
+    existing.role = role;
+    if (fn) existing.fn = fn; else delete existing.fn;
+    if (ln) existing.ln = ln; else delete existing.ln;
+    if (nc) existing.nc = nc; else delete existing.nc;
+    if (ph) existing.ph = ph; else delete existing.ph;
+    if (biz) existing.biz = biz; else delete existing.biz;
+    if (note) existing.note = note; else delete existing.note;
+    existing.name = name;
+    existing.mt = now;
+    appendAuditLog(`ویرایش مشخصات ${oldName} به ${name} (${getPersonRoleLabel(role)})`);
+    saveLedger();
+    navigateTo('person', existing.id, { commit: true });
+    return;
+  }
+
   const id = LEDGER_STATE.n++;
   const obSt = NEW_PERSON_FORM.obMode === 'zero' ? 'zero' : 'pending';
-  const personObj = { id, uid: generateUid(), name, arch: 0, mt: now, ob: { st: obSt, at: now } };
+  const personObj = { id, uid: generateUid(), name, role, arch: 0, mt: now, ob: { st: obSt, at: now } };
+  if (fn) personObj.fn = fn;
+  if (ln) personObj.ln = ln;
+  if (nc) personObj.nc = nc;
+  if (ph) personObj.ph = ph;
+  if (biz) personObj.biz = biz;
   if (note) personObj.note = note;
   LEDGER_STATE.people.push(personObj);
-  appendAuditLog('شخص جدید: ' + name + (obSt === 'zero' ? ' (حساب صفر)' : ''));
+  appendAuditLog(`شخص جدید (${getPersonRoleLabel(role)}): ${name}${obSt === 'zero' ? ' (حساب صفر)' : ''}`);
   saveLedger();
   PEOPLE_QUERY = '';
 
@@ -160,19 +360,7 @@ async function submitNewPerson() {
 
 function openAddPersonFromSearch() { openNewPerson(PEOPLE_QUERY); }
 
-async function renameActivePerson() {
-  const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
-  const newName = ((await showPrompt('نام جدید:', p.name)) || '').trim();
-  if (!newName || newName === p.name) return;
-  const dup = findDuplicatePerson(newName, p.id);
-  if (dup) return showAlert(dup.arch ? `شخصی با نام «${dup.name}» در بایگانی وجود دارد.` : 'شخصی با این نام از قبل هست.');
-  if (!await showConfirm(`نام «${p.name}» به «${newName}» تغییر کند؟`)) return;
-  appendAuditLog(`تغییر نام ${p.name} به ${newName}`);
-  p.name = newName;
-  p.mt = Date.now();
-  saveLedger();
-  renderApp();
-}
+function renameActivePerson() { openEditPersonView(ACTIVE_PERSON_ID); }
 
 async function archiveActivePerson() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
@@ -212,7 +400,8 @@ async function deleteActivePerson() {
 
 function buildPersonShareSummary() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID), b = getPersonBalance(ACTIVE_PERSON_ID);
-  const lines = [`صورتحساب ${p.name} — ${getActiveShop().name}`, 'تاریخ: ' + toPersianDigits(getTodayJalali()) + ' (' + formatJalaliFull(Date.now()) + ')', ''];
+  const roleLbl = getPersonRoleLabel(p.role);
+  const lines = [`صورتحساب ${p.name}${roleLbl ? ' [' + roleLbl + ']' : ''} — ${getActiveShop().name}`, 'تاریخ: ' + toPersianDigits(getTodayJalali()) + ' (' + formatJalaliFull(Date.now()) + ')', ''];
   LEDGER_STATE.units.map(u => u[0]).filter(k => b[k]).forEach(k => lines.push(`${formatUnitAmount(b[k], k)} — ${formatBalanceDirection(b[k])}`));
   if (lines.length === 3) lines.push('تسویه‌شده');
   const w = computeGoldWeightSummary(b);
@@ -222,7 +411,7 @@ function buildPersonShareSummary() {
     lines.push('', 'آخرین تراکنش‌ها:');
     tx.forEach(t => {
       const tag = t.d && t.d.bn ? ' [برگشت خورد — بدون اثر]' : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
-      lines.push(`${toPersianDigits(formatJalaliText(t.t))} ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
+      lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
     });
   }
   return lines.join('\n');

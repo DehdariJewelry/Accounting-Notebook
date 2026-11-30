@@ -1,5 +1,5 @@
 // ================= ناوبری صفحات و فرم تراکنش =================
-const UNIT_GROUPS = [['g', 'آبشده'], ['cb', 'سکه بانکی'], ['cn', 'سکه غیربانکی'], ['cp', 'پارسیان'], ['m', 'ارز'], ['cash', 'نقد']];
+const UNIT_GROUPS = [['g', 'طلا'], ['cb', 'سکه بانکی'], ['cn', 'سکه غیربانکی'], ['cp', 'پارسیان'], ['m', 'ارز'], ['cash', 'پول']];
 const GROUP_DEFAULT_UNITS = { g: 'g', cb: 'cb1', cn: 'cn1', cp: 'cp', m: 'usd', cash: 'irr' };
 
 let PERSON_TAB = 'ops';
@@ -155,6 +155,19 @@ function goBackOneStep(fromHardwareBack) {
   return false;
 }
 
+function cancelTransactionForm() {
+  delete FORM_STATE._draft;
+  trimTrailingTransientNav();
+  if (NAV_STACK.length) {
+    restoreNavSnapshot(NAV_STACK.pop());
+    return;
+  }
+  const target = FORM_STATE.edit
+    ? 'person'
+    : (FORM_STATE.ret === 'person' && ACTIVE_PERSON_ID ? 'person' : (FORM_STATE.ret === 'people' ? 'people' : 'home'));
+  navigateTo(target, target === 'person' ? (FORM_STATE.pid || ACTIVE_PERSON_ID) : 0, { commit: true });
+}
+
 const PERSON_ROLE_LABELS = {
   buy: 'خرید از',
   sell: 'فروش به',
@@ -164,6 +177,8 @@ const PERSON_ROLE_LABELS = {
   cv: 'تبدیل حساب',
   open: 'شخص'
 };
+const isPayTransferMode = () => FORM_STATE.mode === 'tr' && FORM_STATE.baseMode === 'pay';
+const getPrimaryPersonRoleLabel = () => isPayTransferMode() ? 'حواله به' : (PERSON_ROLE_LABELS[FORM_STATE.mode] || 'شخص');
 
 function openTransactionForm(mode, pid, ret) {
   if (mode === 'open') return openOpeningBalanceView(pid || 0, ret || (pid ? 'person' : 'people'));
@@ -194,6 +209,7 @@ function openTransactionForm(mode, pid, ret) {
     goldCoin: false,
     party: '',
     duo: false,
+    duoRcv: false,
     pfMode: 'pct',
     pfVal: '',
     pfAmtR: 0,
@@ -243,6 +259,12 @@ function switchTransactionMode(mode) {
     pm: FORM_STATE.pm || 'نقد',
     goldCoin: false,
     party: '',
+    duo: false,
+    duoRcv: false,
+    pfMode: 'pct',
+    pfVal: '',
+    pfAmtR: 0,
+    duoTotR: 0,
     ret: keepRet
   };
   renderApp();
@@ -285,12 +307,12 @@ function setOpeningDirection(x) {
 
 function buildTopPersonBannerHtml() {
   const m = FORM_STATE.mode;
-  const role = PERSON_ROLE_LABELS[m] || 'شخص';
+  const role = getPrimaryPersonRoleLabel();
   const p = LEDGER_STATE.people.find(x => x.id === FORM_STATE.pid);
   const isDuo = (m === 'buy' || m === 'sell') && !!FORM_STATE.duo && !FORM_STATE.edit;
   const p2 = (m === 'tr' || isDuo) ? LEDGER_STATE.people.find(x => x.id === FORM_STATE.pid2) : null;
   const nameTxt = p ? escapeHtml(p.name) : '<small style="font-weight:600;color:var(--c)">(انتخاب نشده)</small>';
-  const p2Role = m === 'buy' ? 'فروش به:' : m === 'sell' ? 'خرید از:' : 'به:';
+  const p2Role = m === 'buy' ? 'فروش به:' : m === 'sell' ? 'خرید از:' : (isPayTransferMode() ? 'از:' : 'به:');
   const toPart = (m === 'tr' || isDuo) && p2 ? `<span class="fhp-role" style="margin-inline-start:6px">${p2Role}</span><b class="fhp-name">${escapeHtml(p2.name)}</b>` : '';
   const isOpen = !p || !!FORM_STATE.pickOpen;
   return `<div class="fhp-main"><span class="fhp-role">${role}:</span><b class="fhp-name">${nameTxt}</b>${toPart}</div>${p ? `<button type="button" class="sm" onclick="toggleTopPersonPicker()">${isOpen ? 'بستن' : 'تغییر شخص'}</button>` : ''}`;
@@ -358,18 +380,23 @@ function buildCategorizedPeopleHtml(opts) {
 
   if (normQ) {
     const matched = active
-      .filter(p => normalizeSearchText(p.name).includes(normQ))
+      .filter(p => matchesPersonQuery(p, rawQ, 'all', 'all'))
       .sort((a, b) => {
         const na = normalizeSearchText(a.name), nb = normalizeSearchText(b.name);
         const sa = na.startsWith(normQ) ? 0 : 1, sb = nb.startsWith(normQ) ? 0 : 1;
         return sa !== sb ? sa - sb : na.localeCompare(nb, 'fa');
       });
     const archived = opts.onUnarchive
-      ? LEDGER_STATE.people.filter(p => p.arch && p.id !== excludeId && normalizeSearchText(p.name).includes(normQ)).slice(0, 8)
+      ? LEDGER_STATE.people.filter(p => p.arch && p.id !== excludeId && matchesPersonQuery(p, rawQ, 'all', 'all')).slice(0, 8)
       : [];
-    const exactAny = LEDGER_STATE.people.some(p => normalizeSearchText(p.name) === normQ);
+    const qNc = normalizeNationalCode(rawQ), qPh = normalizePhoneNumber(rawQ);
+    const exactAny = LEDGER_STATE.people.some(p =>
+      normalizeSearchText(p.name) === normQ ||
+      (qNc && p.nc && normalizeNationalCode(p.nc) === qNc) ||
+      (qPh && p.ph && normalizePhoneNumber(p.ph) === qPh)
+    );
     let h = matched.length
-      ? `<div class="pp-grid">${matched.map(p => renderBtn(p, '')).join('')}</div>`
+      ? `<div class="pp-grid">${matched.map(p => renderBtn(p, getPersonRoleLabel(p.role))).join('')}</div>`
       : '<small style="display:block;padding:4px 2px">شخصی با این عبارت پیدا نشد.</small>';
     if (archived.length) {
       h += `<div class="pp-group"><div class="pp-group-hdr"><span>در بایگانی</span></div><div class="pp-grid">${archived.map(p => `<button type="button" class="pp-btn" onclick="${opts.onUnarchive(p.id)}"><span>${escapeHtml(p.name)}</span><span class="pp-btn-sub">بازگردانی و انتخاب</span></button>`).join('')}</div></div>`;
@@ -383,7 +410,7 @@ function buildCategorizedPeopleHtml(opts) {
   const mostUsed = active
     .filter(p => (metrics.counts[p.id] || 0) > 0)
     .sort((a, b) => ((metrics.counts[b.id] || 0) - (metrics.counts[a.id] || 0)) || ((metrics.lastTsByPid[b.id] || 0) - (metrics.lastTsByPid[a.id] || 0)) || (b.id - a.id))
-    .slice(0, 6);
+    .slice(0, 10);
 
   const recentTs = p => Math.max(metrics.lastTsByPid[p.id] || 0, (p.ob && p.ob.at) || 0, p.mt || 0);
   const recent = active
@@ -397,15 +424,15 @@ function buildCategorizedPeopleHtml(opts) {
 
   return `<div class="pp-group">
       <div class="pp-group-hdr"><span>۱. بیشترین</span><small>${mostUsed.length ? toPersianDigits(mostUsed.length) + ' شخص پرکاربرد' : ''}</small></div>
-      ${mostUsed.length ? `<div class="pp-grid">${mostUsed.map(p => renderBtn(p, toPersianDigits(metrics.counts[p.id]) + ' معامله')).join('')}</div>` : '<small style="display:block;padding:2px 4px">هنوز تراکنشی ثبت نشده است.</small>'}
+      ${mostUsed.length ? `<div class="pp-grid">${mostUsed.map(p => renderBtn(p, toPersianDigits(metrics.counts[p.id]) + ' معامله' + (getPersonRoleLabel(p.role) ? ' · ' + getPersonRoleLabel(p.role) : ''))).join('')}</div>` : '<small style="display:block;padding:2px 4px">هنوز تراکنشی ثبت نشده است.</small>'}
     </div>
     <div class="pp-group">
       <div class="pp-group-hdr"><span>۲. جدیدترین</span><small>${recent.length ? toPersianDigits(recent.length) + ' مورد اخیر' : ''}</small></div>
-      ${recent.length ? `<div class="pp-grid">${recent.map(p => renderBtn(p, '')).join('')}</div>` : '<small style="display:block;padding:2px 4px">شخصی ثبت نشده است.</small>'}
+      ${recent.length ? `<div class="pp-grid">${recent.map(p => renderBtn(p, getPersonRoleLabel(p.role))).join('')}</div>` : '<small style="display:block;padding:2px 4px">شخصی ثبت نشده است.</small>'}
     </div>
     <div class="pp-group">
       <div class="pp-group-hdr"><span>۳. همه</span><small>${toPersianDigits(allSorted.length)} شخص</small></div>
-      ${allSorted.length ? `<div class="pp-grid">${allSorted.map(p => renderBtn(p, '')).join('')}</div>` : '<small style="display:block;padding:2px 4px">هنوز شخصی اضافه نشده است.</small>'}
+      ${allSorted.length ? `<div class="pp-grid">${allSorted.map(p => renderBtn(p, getPersonRoleLabel(p.role))).join('')}</div>` : '<small style="display:block;padding:2px 4px">هنوز شخصی اضافه نشده است.</small>'}
     </div>`;
 }
 
@@ -484,7 +511,7 @@ function renderPersonSelector(fieldKey) {
   if (!container) return;
   const person = LEDGER_STATE.people.find(x => x.id === FORM_STATE[fieldKey]);
   const isStep1 = fieldKey === 'pid' && FORM_STATE.step === 1 && !FORM_STATE.edit;
-  const searchBar = `<div class="pp-search-row"><input id="ps${fieldKey}" placeholder="جستجوی شخص، یا نوشتن نام شخص جدید" oninput="filterFormPeopleList('${fieldKey}')"><button type="button" class="pri pp-add-btn" onclick="addQuickPersonFromForm('${fieldKey}',true)">+ شخص جدید</button></div>`;
+  const searchBar = `<div class="pp-search-row"><input id="ps${fieldKey}" placeholder="جستجوی نام، واحد صنفی، تماس یا کدملی…" oninput="filterFormPeopleList('${fieldKey}')"><button type="button" class="pri pp-add-btn" onclick="addQuickPersonFromForm('${fieldKey}',true)">+ شخص جدید</button></div>`;
   if (fieldKey === 'pid') {
     if (isStep1) {
       container.className = '';
@@ -536,6 +563,10 @@ function buildTwoSidedCardHtml() {
   const p2Lbl = m === 'buy' ? 'فروش هم‌زمان به شخص دوم (خریدار)' : 'تأمین/خرید هم‌زمان از شخص دوم (فروشنده)';
   const tot2Lbl = m === 'buy' ? 'مبلغ نهایی فروش به شخص دوم' : 'مبلغ نهایی خرید از شخص دوم';
   const srcTag = k => `<span class="duo-src-tag" id="duo_src_${k}">${pfMode === k ? '(مبنا)' : ''}</span>`;
+  const rcvOn = !!FORM_STATE.duoRcv;
+  const sellerNameRcv = m === 'buy'
+    ? (FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'فروشنده')
+    : (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'فروشنده (شخص دوم)');
   return `<button type="button" class="duo-tog on" onclick="toggleTwoSidedTrade(false)"><span><span>معامله دوطرفه فعال است</span><small>${subTxt}</small></span><span class="duo-badge">روشن</span></button>` +
     `<div style="margin-top:10px"><div class="lbl">${p2Lbl}</div><div id="pp2"></div></div>` +
     `<div style="margin-top:10px">` +
@@ -546,6 +577,11 @@ function buildTwoSidedCardHtml() {
         `<div class="duo-field-wrap${pfMode === 'amt' ? ' src' : ''}" id="duo_box_amt">${renderMoneyFieldHtml('duo_pf_amt', 'مبلغ سود' + srcTag('amt'), `placeholder="مثلاً ۱۵۰۰۰۰۰۰"`)}</div>` +
       `</div>` +
       `<div class="duo-field-wrap${pfMode === 'tot' ? ' src' : ''}" id="duo_box_tot">${renderMoneyFieldHtml('duo_tot2', tot2Lbl + srcTag('tot'), `placeholder="مثال: ۵۰۰۰۰۰۰۰۰"`)}</div>` +
+      `<button type="button" class="duo-rcv-tog${rcvOn ? ' on' : ''}" id="duo_rcv_btn" onclick="toggleTwoSidedDelivery()">` +
+        `<span><span>تأیید دریافت کالا از <b id="duo_rcv_who">${escapeHtml(sellerNameRcv)}</b></span>` +
+        `<small id="duo_rcv_sub">${rcvOn ? 'کالا تحویل گرفته شد — پس از ثبت، فروشنده کالا را بدهکار نمی‌شود' : 'در صورت تحویل کالا توسط مشتری در این معامله روشن کنید تا بدهکار کالا نباشد'}</small></span>` +
+        `<span class="duo-badge" id="duo_rcv_bdg">${rcvOn ? 'دریافت شد' : 'خاموش'}</span>` +
+      `</button>` +
       `<div class="duo-prev" id="duo_prev"></div>` +
     `</div>`;
 }
@@ -565,9 +601,25 @@ function renderTwoSidedCard() {
   }
 }
 
+function toggleTwoSidedDelivery(force) {
+  if (FORM_STATE.edit || !FORM_STATE.duo || !(FORM_STATE.mode === 'buy' || FORM_STATE.mode === 'sell')) return;
+  FORM_STATE.duoRcv = force !== undefined ? !!force : !FORM_STATE.duoRcv;
+  const rcvOn = !!FORM_STATE.duoRcv;
+  const btn = byId('duo_rcv_btn');
+  if (btn) btn.className = 'duo-rcv-tog' + (rcvOn ? ' on' : '');
+  const sub = byId('duo_rcv_sub');
+  if (sub) sub.textContent = rcvOn
+    ? 'کالا تحویل گرفته شد — پس از ثبت، فروشنده کالا را بدهکار نمی‌شود'
+    : 'در صورت تحویل کالا توسط مشتری در این معامله روشن کنید تا بدهکار کالا نباشد';
+  const bdg = byId('duo_rcv_bdg');
+  if (bdg) bdg.textContent = rcvOn ? 'دریافت شد' : 'خاموش';
+  updateTwoSidedPreview();
+}
+
 function toggleTwoSidedTrade(on) {
   if (FORM_STATE.edit || !(FORM_STATE.mode === 'buy' || FORM_STATE.mode === 'sell')) return;
   FORM_STATE.duo = !!on;
+  if (!FORM_STATE.duo) FORM_STATE.duoRcv = false;
   renderTwoSidedCard();
   updateTopPersonCard();
 }
@@ -682,6 +734,10 @@ function computeTwoSidedTrade() {
 }
 
 function updateTwoSidedPreview() {
+  const sellerNameRcv = FORM_STATE.mode === 'buy'
+    ? (FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'فروشنده')
+    : (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'فروشنده (شخص دوم)');
+  if (byId('duo_rcv_who')) byId('duo_rcv_who').textContent = sellerNameRcv;
   const box = byId('duo_prev');
   if (!box) return;
   const c = computeTwoSidedTrade();
@@ -707,9 +763,13 @@ function updateTwoSidedPreview() {
   const rateLbl = c.u === 'g'
     ? (mz => mz ? ` <small>(مظنه ${formatUnitAmount(mz, 'irr')})</small>` : '')
     : (rt => rt ? ` <small>(نرخ ${formatUnitAmount(rt, 'irr')})</small>` : '');
+  const rcvRow = FORM_STATE.duoRcv
+    ? `<div class="duo-prev-row"><span>تحویل کالا از <b>${escapeHtml(sellerName)}</b>:</span><span class="num"><b class="d">تأیید شد — مانده کالا ۰ (بدهکار کالا نیست)</b></span></div>`
+    : '';
   box.innerHTML =
     `<div class="lbl" style="margin-bottom:4px">پیش‌نمایش ثبت معامله دوطرفه</div>` +
     `<div class="duo-prev-row"><span>خرید از <b>${escapeHtml(sellerName)}</b>:</span><span class="num"><b class="c">${formatUnitAmount(c.buyTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.buyMz) : rateLbl(c.buyRate)}</span></div>` +
+    rcvRow +
     `<div class="duo-prev-row"><span>فروش به <b>${escapeHtml(buyerName)}</b>:</span><span class="num"><b class="d">${formatUnitAmount(c.sellTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.sellMz) : rateLbl(c.sellRate)}</span></div>` +
     `<div class="duo-prev-row"><span>سود شما:</span><span class="num"><b style="color:var(--ac)">${formatUnitAmount(c.profit, 'irr')}</b> <small>(${c.effPct.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪)</small></span></div>`;
 }
@@ -771,14 +831,17 @@ function renderPaymentMethodFields() {
     e.innerHTML = '';
     return;
   }
+  const activePm = normalizePaymentMethod(FORM_STATE.pm || 'نقد');
+  FORM_STATE.pm = activePm;
   const prevCheckNum = byId('fck') ? byId('fck').value : '';
   const prevCheckDate = byId('fcd') ? byId('fcd').value : '';
-  e.innerHTML = `<h3 style="margin-top:12px">روش پرداخت</h3><div class="cards">${
-    ['نقد', 'کارت‌به‌کارت', 'پوز', 'چک'].map(x => `<button type="button" class="chip${(FORM_STATE.pm || 'نقد') === x ? ' on' : ''}" onclick="FORM_STATE.pm='${x}';renderPaymentMethodFields()">${x}</button>`).join('')
-  }</div>` + (FORM_STATE.pm === 'چک'
+  const methodTitle = FORM_STATE.mode === 'recv' ? 'روش دریافت' : 'روش پرداخت';
+  e.innerHTML = `<h3 style="margin-top:12px">${methodTitle}</h3><div class="cards">${
+    PAYMENT_METHODS.map(x => `<button type="button" class="chip${activePm === x ? ' on' : ''}" onclick="FORM_STATE.pm='${x}';renderPaymentMethodFields()">${x}</button>`).join('')
+  }</div>` + (activePm === 'چک'
     ? `<div class="row">${renderTextFieldHtml('fck', 'شماره چک', '', '')}${renderDateFieldHtml('fcd', 'سررسید چک (شمسی)', '')}</div><div class="lbl" style="margin-top:6px">زمان نشستن در حساب</div><div class="cards two"><button type="button" class="chip${FORM_STATE.cm === 'clear' ? '' : ' on'}" onclick="FORM_STATE.cm='now';renderPaymentMethodFields()">هنگام ثبت</button><button type="button" class="chip${FORM_STATE.cm === 'clear' ? ' on' : ''}" onclick="FORM_STATE.cm='clear';renderPaymentMethodFields()">پس از وصول</button></div>`
     : '');
-  if (FORM_STATE.pm === 'چک') {
+  if (activePm === 'چک') {
     if (byId('fck')) byId('fck').value = prevCheckNum;
     if (byId('fcd')) { byId('fcd').value = prevCheckDate; updateDateInputPreview('fcd'); }
   }
@@ -841,10 +904,10 @@ function renderTransactionFields() {
   const hideCash = pm && !isCv;
 
   byId('tp').innerHTML = UNIT_GROUPS.filter(x => !(hideCash && x[0] === 'cash'))
-    .map(([x, n]) => `<button type="button" class="opt${x === g ? ' on' : ''}" onclick="selectFormUnit('${x === g ? u : GROUP_DEFAULT_UNITS[x]}')">${pm && !isCv && x === 'g' ? 'طلا' : n}</button>`)
+    .map(([x, n]) => `<button type="button" class="opt${x === g ? ' on' : ''}" onclick="selectFormUnit('${x === g ? u : GROUP_DEFAULT_UNITS[x]}')">${n}</button>`)
     .join('');
 
-  byId('sb').innerHTML = ['cb', 'cn', 'm'].includes(g)
+  byId('sb').innerHTML = ['g', 'cb', 'cn', 'm'].includes(g)
     ? LEDGER_STATE.units.filter(a => getUnitGroup(a[0]) === g).map(a => `<button type="button" class="chip${a[0] === u ? ' on' : ''}" onclick="selectFormUnit('${a[0]}')">${escapeHtml(a[1])}</button>`).join('')
     : '';
 
@@ -876,8 +939,8 @@ function renderTransactionFields() {
       f += duo(renderTextFieldHtml('fq2', (isCoinUnit(tu) ? 'تعداد ' : tgtD === 3 ? 'وزن ' : 'مقدار ') + getUnitMeta(tu)[1], 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq2\')"'), renderMoneyFieldHtml('rt', 'نرخ توافقی هر ' + (isCoinUnit(tu) ? 'عدد' : tgtD === 3 ? 'گرم' : 'واحد'))) +
         '<div class="eq" id="cv_hint"></div>' + renderMoneyFieldHtml('tot', 'مبلغ پولی تبدیل‌شونده — محاسبه خودکار', 'readonly tabindex="-1"');
     } else if (u !== 'irr' && tu === 'g') {
-      const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد سکه برای طلایی کردن' : 'وزن پارسیان (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq\')"');
-      const ckDef = getUnitGroup(u) === 'cp' ? '750' : '900';
+      const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد سکه برای طلایی کردن' : 'وزن ' + getUnitMeta(u)[1] + ' (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq\')"');
+      const ckDef = (getUnitGroup(u) === 'cp' || u === 'gm') ? '750' : '900';
       const cwFld = isCoinUnit(u) ? renderTextFieldHtml('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (LEDGER_STATE.cw[u] || 0) + '" inputmode="decimal" oninput="updateConvertPreview()"') : '';
       const ckFld = renderTextFieldHtml('cv_ck', 'عیار (هزارم)', 'value="' + ckDef + '" inputmode="decimal" oninput="updateConvertPreview()"');
       f += q + remHelper + (cwFld ? duo(cwFld, ckFld) : ckFld) + renderTextFieldHtml('fw', 'وزن معادل ۷۵۰ ثبت‌شده در حساب طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
@@ -920,12 +983,13 @@ function renderTransactionFields() {
   } else if (u === 'g' && isGoldWeightOnlyMode()) {
     f = renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
   } else if (u === 'g') {
+    const labOpts = LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('');
     f = '<div class="duo">' +
       renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
       renderTextFieldHtml('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
       renderTextFieldHtml('fk', 'عیار *', 'value="750" inputmode="decimal" oninput="updateMeltedEquiv750()"') +
-      renderTextFieldHtml('fl2', 'آزمایشگاه (اختیاری)', '', '') +
-      '</div><div class="eq" id="eq"></div>' +
+      renderTextFieldHtml('fl2', 'آزمایشگاه (اختیاری)', labOpts ? 'list="dl_labs"' : '', '') +
+      '</div>' + (labOpts ? `<datalist id="dl_labs">${labOpts}</datalist>` : '') + '<div class="eq" id="eq"></div>' +
       buildExternalPartyFieldHtml();
   } else if (u === 'irr') {
     f = renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
@@ -950,7 +1014,11 @@ async function submitTransactionImpl() {
   const m = FORM_STATE.mode, u = FORM_STATE.u, d = {}, pm = isPricedTransactionMode();
   const isDuo = (m === 'buy' || m === 'sell') && !!FORM_STATE.duo && !FORM_STATE.edit;
   if (!FORM_STATE.pid) return showAlert('شخص را انتخاب کنید.');
-  if (m === 'tr' && (!FORM_STATE.pid2 || FORM_STATE.pid2 === FORM_STATE.pid)) return showAlert('شخص مقصد حواله را انتخاب کنید (باید با شخص اول فرق کند).');
+  if (m === 'tr' && (!FORM_STATE.pid2 || FORM_STATE.pid2 === FORM_STATE.pid)) {
+    return showAlert(isPayTransferMode()
+      ? 'شخص پرداخت‌کننده (مبدأ حواله) را انتخاب کنید (باید با شخص اول فرق کند).'
+      : 'شخص مقصد حواله را انتخاب کنید (باید با شخص اول فرق کند).');
+  }
   if (isDuo && (!FORM_STATE.pid2 || FORM_STATE.pid2 === FORM_STATE.pid)) {
     return showAlert(m === 'buy' ? 'خریدار (شخص دوم) را برای معامله دوطرفه انتخاب کنید (باید با شخص اول فرق کند).' : 'فروشنده (شخص دوم) را برای معامله دوطرفه انتخاب کنید (باید با شخص اول فرق کند).');
   }
@@ -1007,7 +1075,7 @@ async function submitTransactionImpl() {
     }
     if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
 
-    const grpId = LEDGER_STATE.n++, base = { t: ts, k: 'cv', n: byId('nt').value.trim(), void: 0, mt: Date.now() }, legs = [];
+    const grpId = LEDGER_STATE.n++, cvDoc = allocateDocNumber(ts), base = { t: ts, k: 'cv', doc: cvDoc, n: byId('nt').value.trim(), void: 0, mt: Date.now() }, legs = [];
     const addLeg = (p, uu, v, dd) => legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p, u: uu, v, d: dd }, base));
     const srcSign = c.bSrc > 0 ? -1 : 1;
     const dstSign = -srcSign;
@@ -1103,9 +1171,11 @@ async function submitTransactionImpl() {
     }
     const sellerPid = m === 'buy' ? FORM_STATE.pid : FORM_STATE.pid2;
     const buyerPid = m === 'buy' ? FORM_STATE.pid2 : FORM_STATE.pid;
-    const gBuy = LEDGER_STATE.n++, gSell = LEDGER_STATE.n++, mtNow = Date.now();
+    const gBuy = LEDGER_STATE.n++, gSell = LEDGER_STATE.n++, gRecv = FORM_STATE.duoRcv ? LEDGER_STATE.n++ : 0, mtNow = Date.now();
+    const docBuy = allocateDocNumber(ts), docRecv = gRecv ? allocateDocNumber(ts) : '', docSell = allocateDocNumber(ts);
     const pfMeta = { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : (dc.pfMode === 'amt' ? dc.pfAmtR : dc.tot2R) };
     const dBuy = Object.assign({ it: u, q: q.v, r: dc.buyRate, linkP: buyerPid, linkG: gSell }, pfMeta);
+    if (gRecv) dBuy.rcvG = gRecv;
     const dSell = Object.assign({ it: u, q: q.v, r: dc.sellRate, linkP: sellerPid, linkG: gBuy }, pfMeta);
     if (u === 'g') {
       if (dc.buyMz) dBuy.m = dc.buyMz;
@@ -1120,17 +1190,22 @@ async function submitTransactionImpl() {
       else dSell.am = 1;
     }
     // ردیف خرید همیشه با شناسه کوچک‌تر پیش از فروش ثبت می‌شود تا محاسبه سود میانگین موزون کاملاً دقیق باشد
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, p: sellerPid, u: 'irr', v: -dc.buyTot, d: dBuy, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, p: sellerPid, u, v: q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, p: buyerPid, u: 'irr', v: dc.sellTot, d: dSell, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, p: buyerPid, u, v: -q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
-    appendAuditLog(`معامله دوطرفه · خرید از ${getPersonName(sellerPid)} (${formatUnitAmount(dc.buyTot, 'irr')}) · فروش به ${getPersonName(buyerPid)} (${formatUnitAmount(dc.sellTot, 'irr')}) · سود ${formatUnitAmount(dc.profit, 'irr')}`);
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u: 'irr', v: -dc.buyTot, d: dBuy, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u, v: q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    if (gRecv) {
+      const dRcv = { duo: 1, autoRcv: 1, linkBuyG: gBuy, linkSellG: gSell, linkP: buyerPid, rf: getPersonName(sellerPid) };
+      if (q.wt != null) dRcv.wt = q.wt;
+      LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gRecv, doc: docRecv, p: sellerPid, u, v: -q.v, d: dRcv, t: ts, k: 'recv', n: noteVal, void: 0, mt: mtNow });
+    }
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u: 'irr', v: dc.sellTot, d: dSell, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u, v: -q.v, d: { lg: 1, wt: q.wt, duo: 1 }, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    appendAuditLog(`معامله دوطرفه · خرید از ${getPersonName(sellerPid)} (${formatUnitAmount(dc.buyTot, 'irr')})${gRecv ? ' با تحویل کالا' : ''} · فروش به ${getPersonName(buyerPid)} (${formatUnitAmount(dc.sellTot, 'irr')}) · سود ${formatUnitAmount(dc.profit, 'irr')}`);
     saveLedger();
     navigateTo('person', FORM_STATE.pid, { commit: true });
     return;
   }
 
-  const grpId = LEDGER_STATE.n++, base = { t: ts, k: m, n: noteVal, void: 0, mt: Date.now() }, legs = [];
+  const grpId = LEDGER_STATE.n++, txDoc = allocateDocNumber(ts), base = { t: ts, k: m, doc: txDoc, n: noteVal, void: 0, mt: Date.now() }, legs = [];
   const addLeg = (p, uu, v, dd) => legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p, u: uu, v, d: dd }, base));
 
   if (pm) {
@@ -1154,14 +1229,17 @@ async function submitTransactionImpl() {
     addLeg(FORM_STATE.pid, 'irr', s1 * tot, d);
     addLeg(FORM_STATE.pid, u, ig * q.v, { lg: 1, wt: d.wt });
   } else if (m === 'tr') {
-    addLeg(FORM_STATE.pid, effU, -q.v, Object.assign({ to: FORM_STATE.pid2 }, d));
-    addLeg(FORM_STATE.pid2, effU, q.v, Object.assign({ from: FORM_STATE.pid }, d));
+    const payTr = isPayTransferMode();
+    const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
+    const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;
+    addLeg(payerPid, effU, -q.v, Object.assign({ to: payeePid }, d));
+    addLeg(payeePid, effU, q.v, Object.assign({ from: payerPid }, d));
   } else {
     if (effU === 'irr') {
       const b = byId('fb').value.trim();
       if (b) d.b = b;
       if (m === 'recv' || m === 'pay') {
-        d.pm = FORM_STATE.pm || 'نقد';
+        d.pm = normalizePaymentMethod(FORM_STATE.pm || 'نقد');
         if (d.pm === 'چک') {
           d.ck = byId('fck').value.trim();
           d.cd = parseJalaliDate(byId('fcd').value, origTx && origTx.d && origTx.d.cd ? origTx.d.cd : 0);
@@ -1200,7 +1278,10 @@ async function submitTransactionImpl() {
     legs.forEach(x => { x.d = Object.assign({}, x.d, { edOf: FORM_STATE.edit.main }); });
   }
   legs.forEach(x => LEDGER_STATE.tx.push(x));
-  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)}${m === 'tr' ? ' به ' + getPersonName(FORM_STATE.pid2) : ''} · ${formatUnitAmount(legs[0].v, legs[0].u)}`);
+  const trLogTxt = m === 'tr'
+    ? `${TX_LABELS.tr} · از ${getPersonName(isPayTransferMode() ? FORM_STATE.pid2 : FORM_STATE.pid)} به ${getPersonName(isPayTransferMode() ? FORM_STATE.pid : FORM_STATE.pid2)}`
+    : `${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)}`;
+  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${trLogTxt} · ${formatUnitAmount(Math.abs(legs[0].v), legs[0].u)}`);
   saveLedger();
   navigateTo('person', FORM_STATE.pid, { commit: true });
 }

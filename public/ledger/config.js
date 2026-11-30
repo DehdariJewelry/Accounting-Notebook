@@ -6,6 +6,7 @@ const SCHEMA_VERSION = 5;
 // واحدها: [کلید، نام، پسوند، رقم اعشار]. پول همیشه به ریال ذخیره می‌شود.
 const BASE_UNITS = [
   ['g', 'آبشده', 'گرم', 3],
+  ['gm', 'طلای متفرقه', 'گرم', 3],
   ['cb1', 'تمام بانکی', 'عدد', 0],
   ['cb2', 'نیم بانکی', 'عدد', 0],
   ['cb3', 'ربع بانکی', 'عدد', 0],
@@ -21,6 +22,24 @@ const BASE_UNITS = [
 ];
 const DEFAULT_COIN_WEIGHTS = { cb1: 8.133, cb2: 4.066, cb3: 2.033, cn1: 8.133, cn2: 4.066, cn3: 2.033, c4: 1.01 };
 const DEFAULT_MIZAN_DIVISOR = 4.3318;
+
+// نقش اشخاص
+const PERSON_ROLES = [
+  ['wholesaler', 'بنکدار'],
+  ['customer', 'مشتری'],
+  ['colleague', 'همکار'],
+  ['staff', 'پرسنل'],
+  ['lab', 'آزمایشگاه']
+];
+const PERSON_ROLE_MAP = {
+  wholesaler: 'بنکدار',
+  customer: 'مشتری',
+  colleague: 'همکار',
+  staff: 'پرسنل',
+  lab: 'آزمایشگاه'
+};
+const isValidPersonRole = r => Object.prototype.hasOwnProperty.call(PERSON_ROLE_MAP, r);
+const getPersonRoleLabel = r => PERSON_ROLE_MAP[r] || '';
 
 const TX_LABELS = {
   buy: 'خرید',
@@ -41,10 +60,16 @@ const TX_BTN_CLASSES = {
   tr: 'pri',
   cv: 'pri'
 };
+const PAYMENT_METHODS = ['حواله بانکی', 'نقد', 'کارت به کارت', 'پوز', 'چک'];
+const normalizePaymentMethod = pm => {
+  const s = String(pm || '').trim();
+  if (s === 'کارت‌به‌کارت') return 'کارت به کارت';
+  return PAYMENT_METHODS.includes(s) ? s : (s || 'نقد');
+};
 const MODE_HINTS = {
   buy: 'با ثبت خرید، شما مبلغ کل را به او بدهکار می‌شوید و کالا را از او طلبکار.',
   sell: 'با ثبت فروش، او مبلغ کل را به شما بدهکار می‌شود و شما کالا را به او بدهکار.',
-  tr: 'مقدار از حساب شخص اول کم و به حساب شخص دوم اضافه می‌شود (بدهی یا طلب منتقل می‌شود).',
+  tr: 'مقدار از حساب شخص اول (پرداخت‌کننده) کم و به حساب شخص دوم (دریافت‌کننده) اضافه می‌شود.',
   cv: 'کل یا بخشی از مانده شخص در یک واحد (پولی، طلا یا سکه) را با نرخ مورد توافق به واحد دیگر تبدیل کنید تا مانده قبلی صفر یا به عدد دلخواه برسد.',
   open: 'برای شروع کار: مانده قبلی شخص را بدون ساختن تراکنش ساختگی وارد کنید.'
 };
@@ -77,6 +102,7 @@ const createEmptyLedger = () => ({
   user: '',
   rev: 0,
   n: 1,
+  docSeq: 1,
   ver: SCHEMA_VERSION,
   cur: 'irt',
   dp: 3

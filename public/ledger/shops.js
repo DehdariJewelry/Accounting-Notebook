@@ -111,20 +111,28 @@ function renderShopFormView() {
   return `<div class="mob-pane">
     <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${isEd ? 'ویرایش مشخصات مغازه' : 'ساخت مغازه جدید'}</h2></div>
     <div class="mob-scroll">
-      <div class="card">
-        <div class="lbl">اطلاعات مغازه</div>
-        ${renderTextFieldHtml('sh_name', 'نام مغازه یا شعبه *', `value="${escapeHtml(SHOP_FORM.name)}" placeholder="مثلاً گالری طلای زرین / شعبه بازار" oninput="SHOP_FORM.name=this.value;updateShopDuplicateHint()"`, '')}
-        <div id="sh_hint" style="margin:2px 0 6px"></div>
-        ${renderTextFieldHtml('sh_addr', 'آدرس مغازه (اختیاری)', `value="${escapeHtml(SHOP_FORM.addr)}" placeholder="مثلاً بازار بزرگ، پاساژ …، پلاک ۱۲" oninput="SHOP_FORM.addr=this.value"`, '')}
-        ${renderTextFieldHtml('sh_phone', 'شماره تماس (اختیاری)', `value="${escapeHtml(SHOP_FORM.phone)}" placeholder="مثلاً ۰۲۱۵۵۵۵ یا ۰۹۱۲…" oninput="SHOP_FORM.phone=this.value"`, '')}
-        ${renderTextFieldHtml('sh_note', 'توضیح یا مشخصات (اختیاری)', `value="${escapeHtml(SHOP_FORM.note)}" placeholder="مثلاً حساب اصلی آبشده یا صندوق شعبه" oninput="SHOP_FORM.note=this.value"`, '')}
-      </div>
-      <div class="card">
-        <small class="hint">حساب، اشخاص، معاملات، چک‌ها و گزارش‌های هر مغازه کاملاً مستقل و بدون تداخل با سایر مغازه‌ها نگهداری می‌شود.</small>
+      <div class="form-grid">
+        <div class="card">
+          <div class="lbl">اطلاعات مغازه</div>
+          ${renderTextFieldHtml('sh_name', 'نام مغازه یا شعبه *', `value="${escapeHtml(SHOP_FORM.name)}" placeholder="مثلاً گالری طلای زرین / شعبه بازار" oninput="SHOP_FORM.name=this.value;updateShopDuplicateHint()"`, '')}
+          <div id="sh_hint" style="margin:2px 0 6px"></div>
+          ${renderTextFieldHtml('sh_addr', 'آدرس مغازه (اختیاری)', `value="${escapeHtml(SHOP_FORM.addr)}" placeholder="مثلاً بازار بزرگ، پاساژ …، پلاک ۱۲" oninput="SHOP_FORM.addr=this.value"`, '')}
+          ${renderTextFieldHtml('sh_phone', 'شماره تماس (اختیاری)', `value="${escapeHtml(SHOP_FORM.phone)}" placeholder="مثلاً ۰۲۱۵۵۵۵ یا ۰۹۱۲…" oninput="SHOP_FORM.phone=this.value"`, '')}
+          ${renderTextFieldHtml('sh_note', 'توضیح یا مشخصات (اختیاری)', `value="${escapeHtml(SHOP_FORM.note)}" placeholder="مثلاً حساب اصلی آبشده یا صندوق شعبه" oninput="SHOP_FORM.note=this.value"`, '')}
+        </div>
+        <div class="form-col-side">
+          <div class="card">
+            <div class="lbl">جداسازی کامل مغازه‌ها</div>
+            <small class="hint">حساب، اشخاص، معاملات، چک‌ها و گزارش‌های هر مغازه کاملاً مستقل و بدون تداخل با سایر مغازه‌ها نگهداری می‌شود.</small>
+          </div>
+        </div>
       </div>
     </div>
     <div class="subbar">
-      <button type="button" class="pri wide" onclick="submitShopForm()">${isEd ? 'ذخیره تغییرات مغازه' : 'ثبت و ورود به مغازه جدید'}</button>
+      <div class="subbar-actions">
+        <button type="button" class="pri wide" onclick="submitShopForm()">${isEd ? 'ذخیره تغییرات مغازه' : 'ثبت و ورود به مغازه جدید'}</button>
+        <button type="button" class="bad wide" onclick="cancelShopForm(false)">انصراف</button>
+      </div>
     </div>
   </div>`;
 }
@@ -146,7 +154,7 @@ async function switchActiveShop(id, targetView) {
   STATE_REV_GEN++;
   BALANCE_CACHE = { g: -1, m: {} };
   NAV_STACK = [];
-  ACTIVE_VIEW = tv; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40; CHECK_STATUS_TAB = 'open'; REPORT_TAB = 'per'; ACTIVE_REPORT_DOC = null;
+  ACTIVE_VIEW = tv; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_VIEW_MODE = 'list'; PEOPLE_QUERY = ''; PEOPLE_SEARCH_FIELD = 'all'; PEOPLE_ROLE_FILTER = 'all'; PEOPLE_RECENT_FILTER = 'all'; TX_PAGE_LIMIT = 40; CHECK_STATUS_TAB = 'open'; REPORT_TAB = 'per'; ACTIVE_REPORT_DOC = null;
   SETTINGS_EDIT_LOCK = { dv: false, cw: false };
   REPORT_PERIODS.rep = { k: 'day', a: null };
   REPORT_PERIODS.pst = { k: 'all', a: null };

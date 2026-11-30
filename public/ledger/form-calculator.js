@@ -7,9 +7,9 @@ const isGoldBackedCoinMode = () => !isPricedTransactionMode() && FORM_STATE.gold
 
 function getConvertTargetUnits(u) {
   const hasUnit = k => LEDGER_STATE.units.some(x => x[0] === k);
-  if (u === 'irr') return ['g', 'cn1', 'cn2', 'cn3', 'cb1', 'cb2', 'cb3', 'c4', 'cp', 'usd', 'eur', 'aed'].filter(hasUnit);
+  if (u === 'irr') return ['g', 'gm', 'cn1', 'cn2', 'cn3', 'cb1', 'cb2', 'cb3', 'c4', 'cp', 'usd', 'eur', 'aed'].filter(hasUnit);
   if (u === 'g') return ['irr', 'cn1', 'cn2', 'cn3', 'cb1', 'cb2', 'cb3', 'c4'].filter(hasUnit);
-  if (['cn', 'cb', 'cp'].includes(getUnitGroup(u))) return ['irr', 'g'];
+  if (['cn', 'cb', 'cp'].includes(getUnitGroup(u)) || u === 'gm') return ['irr', 'g'];
   return ['irr'];
 }
 
@@ -76,7 +76,9 @@ function updateGoldCoinSummary() {
     : FORM_STATE.mode === 'pay'
       ? 'به حساب طلای ۷۵۰ شخص اضافه می‌شود (پرداخت به جای طلا)'
       : FORM_STATE.mode === 'tr'
-        ? 'از حساب طلای شخص اول کم و به شخص دوم اضافه می‌شود'
+        ? (FORM_STATE.baseMode === 'pay'
+          ? 'به حساب طلای شخص اول اضافه و از حساب شخص دوم کسر می‌شود'
+          : 'از حساب طلای شخص اول کم و به شخص دوم اضافه می‌شود')
         : (FORM_STATE.dir === 'c' ? 'بدهی طلایی ما به شخص' : 'طلب طلایی ما از شخص');
   box.innerHTML = `<div>وزن ترازوی کل سکه‌ها: <b class="num">${formatNum(gc.w)} گرم</b></div>` +
     `<div style="margin-top:3px">وزن معادل ۷۵۰ (ثبت در حساب طلا): <b class="num" style="color:var(--ac)">${gc.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>` +
@@ -220,7 +222,7 @@ function computeConvertPreviewData() {
     const qv = isCoinUnit(u) ? Math.round(q) : q;
     srcQ = Math.round(qv * 10 ** decS);
     cw = isCoinUnit(u) ? parseNumber(byId('cv_cw') ? byId('cv_cw').value : String(LEDGER_STATE.cw[u] || 0)) : 1;
-    ck = parseNumber(byId('cv_ck') ? byId('cv_ck').value : (getUnitGroup(u) === 'cp' ? '750' : '900'));
+    ck = parseNumber(byId('cv_ck') ? byId('cv_ck').value : ((getUnitGroup(u) === 'cp' || u === 'gm') ? '750' : '900'));
     const rawW = qv * cw;
     eq = ck > 0 ? Math.round(rawW * ck / 750 * 1000) / 1000 : 0;
     dstQ = Math.round(eq * 1000);

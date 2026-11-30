@@ -1,9 +1,12 @@
 // ================= توابع کمکی و قالب‌بندی =================
-let ACTIVE_VIEW = 'home', ACTIVE_PERSON_ID = 0, FORM_STATE = {}, PEOPLE_QUERY = '', TX_PAGE_LIMIT = 40, CHECK_STATUS_TAB = 'open';
+let ACTIVE_VIEW = 'home', ACTIVE_PERSON_ID = 0, FORM_STATE = {}, PEOPLE_VIEW_MODE = 'list', PEOPLE_QUERY = '', PEOPLE_SEARCH_FIELD = 'all', PEOPLE_ROLE_FILTER = 'all', PEOPLE_RECENT_FILTER = 'all', PEOPLE_SORT_MODE = 'recent', TX_PAGE_LIMIT = 40, CHECK_STATUS_TAB = 'open';
 
 const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toLatinDigits = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
 const normalizeSearchText = s => toLatinDigits(s).replace(/[يكى]/g, c => c === 'ك' ? 'ک' : 'ی').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const cleanPersonField = (v, maxLen) => String(v == null ? '' : v).replace(/[<>&"`']/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen || 80);
+const normalizeNationalCode = v => toLatinDigits(v).replace(/\D/g, '').slice(0, 10);
+const normalizePhoneNumber = v => toLatinDigits(v).replace(/[^0-9+]/g, '').slice(0, 20);
 const parseNumber = s => {
   const t = toLatinDigits(s).replace(/\u2212/g, '-').replace(/[٫\/]/g, '.').replace(/[,،٬\s\u200c]/g, '');
   return parseFloat(t) || 0;
@@ -14,7 +17,7 @@ const getCurrencyFactor = () => LEDGER_STATE.cur === 'irt' ? 10 : 1;
 const getCurrencyName = () => LEDGER_STATE.cur === 'irt' ? 'تومان' : 'ریال';
 const getMizanDivisor = () => LEDGER_STATE.dv || DEFAULT_MIZAN_DIVISOR; // مظنه (قیمت مثقال ۷۰۵) ÷ ضریب = قیمت هر گرم ۷۵۰
 const getDisplayDecimals = () => (LEDGER_STATE && LEDGER_STATE.dp === 2) ? 2 : 3; // تعداد ارقام اعشار نمایشی (۲ یا ۳؛ بدون اثر بر ذخیره و محاسبات)
-const getUnitGroup = k => k === 'g' ? 'g' : (/^cb/.test(k) || k === 'c4') ? 'cb' : /^cn/.test(k) ? 'cn' : k === 'cp' ? 'cp' : k === 'irr' ? 'cash' : 'm';
+const getUnitGroup = k => (k === 'g' || k === 'gm') ? 'g' : (/^cb/.test(k) || k === 'c4') ? 'cb' : /^cn/.test(k) ? 'cn' : k === 'cp' ? 'cp' : k === 'irr' ? 'cash' : 'm';
 const formatNum = n => n.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() });
 
 const formatUnitAmount = (v, k) => {
@@ -28,6 +31,152 @@ const formatUnitAmount = (v, k) => {
 };
 
 const roundMoneyByCurrency = x => { const q = getCurrencyFactor(); return Math.round(x / q) * q; };
+
+function formatPersonDisplayName(p) {
+  if (!p || typeof p !== 'object') return 'بدون نام';
+  const role = p.role || '';
+  const fn = cleanPersonField(p.fn, 50);
+  const ln = cleanPersonField(p.ln, 50);
+  const biz = cleanPersonField(p.biz, 60);
+  const fallback = cleanPersonField(p.name, 90);
+  if (role === 'lab') {
+    const cleanBiz = (biz || fn || fallback).replace(/^آزمایشگاه\s*\((.*)\)$/, '$1').trim();
+    return cleanBiz ? (cleanBiz === 'آزمایشگاه' ? 'آزمایشگاه' : 'آزمایشگاه (' + cleanBiz + ')') : 'آزمایشگاه';
+  }
+  const fullName = [fn, ln].filter(Boolean).join(' ') || fallback;
+  if (biz) return fullName ? `${fullName} (${biz})` : biz;
+  return fullName || 'بدون نام';
+}
+
+function matchesPersonQuery(p, rawQuery, fieldMode, roleFilter) {
+  return matchesSmartPersonQuery(p, rawQuery, fieldMode, roleFilter, 'all');
+}
+
+let PEOPLE_TX_INDEX_CACHE = { g: -1, map: {} };
+function getPeopleTxHistoryIndex() {
+  if (PEOPLE_TX_INDEX_CACHE.g === STATE_REV_GEN) return PEOPLE_TX_INDEX_CACHE.map;
+  const map = {};
+  const ensure = id => (map[id] || (map[id] = { txCount: 0, lastTs: 0, lastTx: null, parts: [] }));
+
+  const primaryByG = {};
+  LEDGER_STATE.tx.forEach(t => {
+    if (!t.void && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+      primaryByG[t.g] = 1;
+    }
+  });
+
+  LEDGER_STATE.tx.forEach(t => {
+    if (t.void) return;
+    if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return;
+    const lbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+    const unitName = getUnitMeta((t.d && (t.d.it || t.d.tu)) || t.u)[1];
+    const docNum = formatTxDocNumber(t);
+    const d = t.d || {};
+    const pmTxt = d.pm ? normalizePaymentMethod(d.pm) : '';
+    const snippet = [
+      lbl,
+      unitName,
+      t.doc || String(t.g || t.id),
+      docNum,
+      pmTxt,
+      d.ck || '',
+      d.rf || '',
+      d.pt || '',
+      d.g && d.g.lab ? d.g.lab : '',
+      d.g && d.g.st ? d.g.st : '',
+      d.b || '',
+      t.n || '',
+      formatJalaliIso(t.t)
+    ].filter(Boolean).join(' ');
+
+    const pids = new Set([t.p]);
+    if (d.to) pids.add(d.to);
+    if (d.from) pids.add(d.from);
+    if (d.linkP) pids.add(d.linkP);
+
+    pids.forEach(pid => {
+      if (!pid) return;
+      const entry = ensure(pid);
+      if (pid === t.p) {
+        entry.txCount += 1;
+        if (t.t > entry.lastTs || (t.t === entry.lastTs && entry.lastTx && t.id > entry.lastTx.id)) {
+          entry.lastTs = t.t;
+          entry.lastTx = t;
+        }
+      } else if (!entry.lastTs || t.t > entry.lastTs) {
+        entry.lastTs = t.t;
+        if (!entry.lastTx) entry.lastTx = t;
+      }
+      entry.parts.push(snippet);
+    });
+  });
+
+  Object.keys(map).forEach(pid => {
+    const e = map[pid];
+    e.corpus = normalizeSearchText(e.parts.join(' '));
+    delete e.parts;
+    if (e.lastTx) {
+      const lt = e.lastTx;
+      const lbl = TX_LABELS[lt.k] || (lt.v > 0 ? 'پرداخت' : 'دریافت');
+      const unitAmt = (lt.d && lt.d.it)
+        ? `${formatUnitAmount(lt.v, lt.u)} (${getUnitMeta(lt.d.it)[1]})`
+        : formatUnitAmount(lt.v, lt.u);
+      const pmTag = lt.d && lt.d.pm ? ' · ' + normalizePaymentMethod(lt.d.pm) : '';
+      e.lastSummary = `${lbl} ${unitAmt}${pmTag} · سند ${formatTxDocNumber(lt)}`;
+    } else {
+      e.lastSummary = '';
+    }
+  });
+
+  PEOPLE_TX_INDEX_CACHE = { g: STATE_REV_GEN, map };
+  return map;
+}
+
+function matchesSmartPersonQuery(p, rawQuery, fieldMode, roleFilter, recentFilter) {
+  if (!p) return false;
+  if (roleFilter && roleFilter !== 'all') {
+    if (roleFilter === 'none') {
+      if (p.role) return false;
+    } else if (p.role !== roleFilter) {
+      return false;
+    }
+  }
+  const txIndex = getPeopleTxHistoryIndex();
+  const stat = txIndex[p.id] || { txCount: 0, lastTs: 0, corpus: '', lastSummary: '' };
+  if (recentFilter && recentFilter !== 'all') {
+    const today0 = startOfDayTs(Date.now());
+    if (recentFilter === 'has_tx' && !stat.txCount) return false;
+    if (recentFilter === 'no_tx' && stat.txCount > 0) return false;
+    if (recentFilter === 'today' && stat.lastTs < today0) return false;
+    if (recentFilter === '7d' && stat.lastTs < (today0 - 6 * 864e5)) return false;
+    if (recentFilter === '30d' && stat.lastTs < (today0 - 29 * 864e5)) return false;
+  }
+
+  const nq = normalizeSearchText(rawQuery || '');
+  if (!nq) return true;
+  const fm = fieldMode || 'all';
+  if (fm === 'ph') {
+    const qPh = normalizePhoneNumber(rawQuery);
+    const pPh = normalizePhoneNumber(p.ph || '');
+    return qPh ? pPh.includes(qPh) : normalizeSearchText(p.ph || '').includes(nq);
+  }
+  if (fm === 'nc') {
+    const qNc = normalizeNationalCode(rawQuery);
+    const pNc = normalizeNationalCode(p.nc || '');
+    return qNc ? pNc.includes(qNc) : normalizeSearchText(p.nc || '').includes(nq);
+  }
+  if (fm === 'tx') {
+    return !!stat.corpus && stat.corpus.includes(nq);
+  }
+  const nameParts = [p.name, p.fn, p.ln, p.biz].filter(Boolean).map(normalizeSearchText);
+  if (fm === 'name') return nameParts.some(s => s.includes(nq));
+  const allParts = nameParts.concat(
+    [p.ph, p.nc, getPersonRoleLabel(p.role), p.note, stat.corpus].filter(Boolean).map(normalizeSearchText)
+  );
+  return allParts.some(s => s.includes(nq));
+}
+
+const formatTxDocNumber = t => toPersianDigits((t && t.doc) ? t.doc : String((t && (t.g || t.id)) || ''));
 const getPersonName = id => (LEDGER_STATE.people.find(x => x.id === id) || { name: '؟' }).name;
 
 // ================= تقویم شمسی و تعطیلات رسمی =================
@@ -282,11 +431,14 @@ function renderOpenObligationsCard(oblig) {
 }
 
 function computeGoldWeightSummary(balMap) {
-  const res = { a: 0, c: 0, p: 0, e: 0 };
+  const res = { a: 0, m: 0, c: 0, p: 0, e: 0 };
   for (const k in balMap) {
     const v = balMap[k], grp = getUnitGroup(k);
-    if (grp === 'g') {
+    if (k === 'g') {
       res.a += v / 1000;
+      res.e += v / 1000;
+    } else if (k === 'gm') {
+      res.m += v / 1000;
       res.e += v / 1000;
     } else if (grp === 'cp') {
       res.p += v / 1000;
@@ -297,14 +449,14 @@ function computeGoldWeightSummary(balMap) {
       res.e += w * 1.2;
     }
   }
-  res.g = res.a + res.c + res.p;
+  res.g = res.a + res.m + res.c + res.p;
   return res;
 }
 
 const renderWeightSummaryHtml = balMap => {
   if (!Object.keys(balMap).some(k => balMap[k] && ['g', 'cb', 'cn', 'cp'].includes(getUnitGroup(k)))) return '';
   const w = computeGoldWeightSummary(balMap);
-  const parts = [['آبشده', w.a], ['سکه', w.c], ['پارسیان', w.p]]
+  const parts = [['آبشده', w.a], ['طلای متفرقه', w.m], ['سکه', w.c], ['پارسیان', w.p]]
     .filter(x => Math.abs(x[1]) > 1e-9)
     .map(x => `<div class="b"><span>${x[0]}</span><span class="num">${formatNum(Math.abs(x[1]))} گرم <small>${formatBalanceDirection(x[1])}</small></span></div>`)
     .join('');

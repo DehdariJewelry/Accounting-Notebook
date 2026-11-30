@@ -26,14 +26,16 @@ const formatTxDescription = t => {
   if (d.edOf) parts.push('ویرایش‌شده');
   if (d.to) parts.push('حواله به ' + getPersonName(d.to));
   if (d.from) parts.push('حواله از ' + getPersonName(d.from));
-  if (d.duo && d.linkP && !d.lg) {
+  if (d.duo && d.linkP && !d.lg && !d.autoRcv) {
     parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
   }
+  if (d.autoRcv) parts.push('تحویل فیزیکی کالا در معامله دوطرفه');
   if (d.rf) parts.push('از: ' + d.rf);
   if (d.pt) parts.push('به: ' + d.pt);
   if (d.wt && !d.it && !d.tu) parts.push('وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم');
-  if (d.pm && d.pm !== 'نقد') {
-    parts.push(d.pm + (d.ck ? ' شماره ' + d.ck : '') + (d.cd ? ' · سررسید ' + formatJalaliText(d.cd) : '') +
+  if (d.pm) {
+    const pmLbl = normalizePaymentMethod(d.pm);
+    parts.push(pmLbl + (d.ck ? ' شماره ' + d.ck : '') + (d.cd ? ' · سررسید ' + formatJalaliText(d.cd) : '') +
       (d.bn ? ' · برگشت خورد' : d.cl ? ' · وصول شد' : d.pend ? ' · در انتظار وصول (هنوز در حساب نیامده)' : ''));
   }
   if (d.b) parts.push('بابت ' + d.b);
@@ -57,9 +59,11 @@ function editTransaction(id) {
   const pmd = ['buy', 'sell', 'cv'].includes(m);
   const main = pmd
     ? (legs.find(t => (t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu)) || x)
-    : m === 'tr' ? (legs.find(t => t.d && t.d.to != null) || x) : x;
+    : m === 'tr' ? x : x;
   const other = m === 'tr' ? legs.find(t => t.id !== main.id) : null;
   const md = main.d || {};
+  const isPayTrEdit = m === 'tr' && (md.from != null || main.v > 0);
+  const trPid2 = m === 'tr' ? (other ? other.p : (isPayTrEdit ? (md.from || 0) : (md.to || 0))) : 0;
 
   let u0 = pmd && md.it ? md.it : main.u;
   let tu0 = 'irr';
@@ -75,14 +79,15 @@ function editTransaction(id) {
   ACTIVE_VIEW = 'form';
   FORM_STATE = {
     mode: m,
+    baseMode: m === 'tr' ? (isPayTrEdit ? 'pay' : 'recv') : m,
     pid: main.p,
-    pid2: other ? other.p : 0,
+    pid2: m === 'tr' ? trPid2 : (other ? other.p : 0),
     step: 2,
     originStep1: false,
     u: u0,
     tu: tu0,
     dir: main.v < 0 ? 'c' : 'd',
-    pm: md.pm || 'نقد',
+    pm: normalizePaymentMethod(md.pm || 'نقد'),
     cm: md.pend ? 'clear' : 'now',
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
@@ -260,15 +265,17 @@ async function toggleVoidTransaction(id) {
   const alsoLinked = linkedGroup
     ? await showConfirm(`این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`)
     : false;
+  const linkedRcvG = (!own && x.d && x.d.rcvG) ? x.d.rcvG : 0;
 
   const now = Date.now();
   LEDGER_STATE.tx.forEach(t => {
     const isTarget = t.id === id;
     const isSibling = !own && x.g && t.g === x.g;
     const isLinkedDuo = alsoLinked && t.g === linkedGroup && !t.void;
+    const isLinkedAutoRcv = linkedRcvG && t.g === linkedRcvG && (newVoid ? !t.void : t.void);
     const isAdjChild = isSibling && !!(t.d && t.d.adj);
 
-    if (isTarget || isSibling || isLinkedDuo) {
+    if (isTarget || isSibling || isLinkedDuo || isLinkedAutoRcv) {
       if (isAdjChild) {
         if (newVoid && !t.void) {
           t.void = 1;
@@ -380,8 +387,9 @@ async function adjustGoldLabPurity(id) {
   const delta = Math.sign(x.v) * Math.round(ne * 1000) - cur;
   if (!delta) return showAlert('وزن معادل ۷۵۰ تغییری نکرد.');
   x.g = x.g || x.id;
+  const adjNow = Date.now();
   LEDGER_STATE.tx.push({
-    id: LEDGER_STATE.n++, uid: generateUid(), mt: Date.now(), g: x.g, t: Date.now(), p: x.p, k: x.k,
+    id: LEDGER_STATE.n++, uid: generateUid(), mt: adjNow, g: x.g, doc: allocateDocNumber(adjNow), t: adjNow, p: x.p, k: x.k,
     n: 'اصلاح پس از آزمایش', void: 0, u: 'g', v: delta,
     d: { adj: x.id, g: { w: x.d.g.w, k: nk, st: x.d.g.st, lab: lab.trim(), eq: ne } }
   });

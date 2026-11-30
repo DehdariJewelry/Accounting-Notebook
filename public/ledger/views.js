@@ -1,6 +1,32 @@
 // ================= صفحات و رابط کاربری =================
 function renderHomeView() {
   const now = Date.now(), checks = getOpenChecks(), t0 = startOfDayTs(now), holTxt = getTimestampHoliday(now);
+  const fin = computeFinancialAnalysis('irr');
+  const irrSum = fin.totalReceivable + fin.totalPayable;
+  const rPct = irrSum > 0 ? Math.round((fin.totalReceivable / irrSum) * 100) : 50;
+  const pPct = irrSum > 0 ? Math.max(0, 100 - rPct) : 50;
+  const finQuickCard = `<div class="card home-fin-card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">نمای سریع مالی (بدهکاران و بستانکاران)</div>
+      <button type="button" class="pri sm" onclick="openFinancialAnalysisReport()">گزارش گرافیکی</button>
+    </div>
+    <div class="kpi2" style="margin-bottom:8px">
+      <div class="kpi2-box"><small>طلب ما (${formatNum(fin.debtors.length)} نفر)</small><b class="num d">${formatUnitAmount(fin.totalReceivable, 'irr')}</b></div>
+      <div class="kpi2-box"><small>بدهی ما (${formatNum(fin.creditors.length)} نفر)</small><b class="num c">${formatUnitAmount(fin.totalPayable, 'irr')}</b></div>
+    </div>
+    <div class="fin-split-bar" aria-hidden="true">
+      <div class="fin-split-d" style="width:${irrSum > 0 ? rPct : 50}%"></div>
+      <div class="fin-split-c" style="width:${irrSum > 0 ? pPct : 50}%"></div>
+    </div>
+    <div class="b" style="padding:4px 0 0"><small>تراز پولی خالص</small><b class="num ${fin.netBalance > 0 ? 'd' : fin.netBalance < 0 ? 'c' : ''}">${formatUnitAmount(fin.netBalance, 'irr')} <small>${Math.abs(fin.netBalance) >= 1 ? (fin.netBalance > 0 ? 'به نفع ما' : 'به نفع دیگران') : 'سر به سر'}</small></b></div>
+  </div>`;
+
+  const checksCard = checks.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${formatNum(checks.length)})</div>${checks.map(t => {
+    const n = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
+    const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', ''];
+    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span> · ${formatJalaliText(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
+  }).join('')}</div>` : '';
+
   return `<div class="mob-pane">
     <div class="home-hero">
       <div class="home-shop-row">
@@ -12,14 +38,12 @@ function renderHomeView() {
         <span class="home-time" id="home_time">${toPersianDigits(formatTimeHm(now))}</span>
       </div>
     </div>
-    <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
-    <div class="mob-scroll">` +
-      (checks.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${formatNum(checks.length)})</div>${checks.map(t => {
-        const n = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
-        const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', ''];
-        return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span> · ${formatJalaliText(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
-      }).join('')}</div>` : '') +
-    `</div>
+    <div class="mob-scroll">
+      <div class="home-board">
+        <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+        <div class="home-side">${finQuickCard}${checksCard}</div>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -35,72 +59,294 @@ function renderTransactionFormView() {
     return `<div class="mob-pane mode-${themeKey}">
       <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${TX_LABELS[m]}</h2></div>
       <div class="card step1-card">
-        <div class="step1-prompt">${PERSON_ROLE_LABELS[m] || 'شخص'}: <small style="font-weight:600;color:var(--mut)">(شخص را انتخاب کنید)</small></div>
+        <div class="step1-prompt">${getPrimaryPersonRoleLabel()}: <small style="font-weight:600;color:var(--mut)">(شخص را انتخاب کنید)</small></div>
         <div id="pp" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
       </div>
     </div>`;
   }
+  const trHint = isPayTransferMode()
+    ? 'در حواله از بخش پرداخت، شخص اول دریافت‌کننده است (به حساب او اضافه می‌شود) و شخص دوم پرداخت‌کننده است (از حساب او کسر می‌شود).'
+    : MODE_HINTS.tr;
   return `<div class="mob-pane mode-${themeKey}">
     <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]}</h2></div>
     <div class="mob-scroll">
-      <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
-      ${m === 'tr' ? '<div class="card" id="pp2_card"><div class="lbl">به شخص (افزودن به حساب)</div><div id="pp2"></div></div>' : ''}
-      ${FORM_STATE.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
-      <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
-      ${(m === 'buy' || m === 'sell') && !FORM_STATE.edit ? `<div class="card duo-card${FORM_STATE.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
-      <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${formatJalaliFull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}</div></details>
-      ${MODE_HINTS[m] ? `<p class="hint">${MODE_HINTS[m]}</p>` : ''}
+      <div class="form-grid">
+        <div class="form-col-main">
+          <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
+          ${FORM_STATE.edit ? '<div class="card" style="border-color:var(--ac)"><small>ردیف قبلی ابطال و ردیف جدید ثبت می‌شود؛ دلیل ویرایش در پایان پرسیده می‌شود.</small></div>' : ''}
+          <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
+        </div>
+        <div class="form-col-side">
+          ${m === 'tr' ? `<div class="card" id="pp2_card"><div class="lbl">${isPayTransferMode() ? 'از شخص (پرداخت‌کننده — کسر از حساب)' : 'به شخص (دریافت‌کننده — افزودن به حساب)'}</div><div id="pp2"></div></div>` : ''}
+          ${(m === 'buy' || m === 'sell') && !FORM_STATE.edit ? `<div class="card duo-card${FORM_STATE.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
+          <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${formatJalaliFull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}</div></details>
+          ${m === 'tr' ? `<p class="hint">${trHint}</p>` : (MODE_HINTS[m] ? `<p class="hint">${MODE_HINTS[m]}</p>` : '')}
+        </div>
+      </div>
     </div>
-    <div class="subbar"><button class="wide ${TX_BTN_CLASSES[m]}" onclick="submitTransaction()">${FORM_STATE.edit ? 'ثبت ویرایش' : 'ثبت ' + TX_LABELS[m]}</button></div>
+    <div class="subbar"><div class="subbar-actions"><button type="button" class="wide ${TX_BTN_CLASSES[m]}" onclick="submitTransaction()">${FORM_STATE.edit ? 'ثبت ویرایش' : 'ثبت ' + TX_LABELS[m]}</button><button type="button" class="wide bad" onclick="cancelTransactionForm()">انصراف</button></div></div>
   </div>`;
 }
 
+function buildPersonCardHtml(p, opCount, txStat, opts) {
+  opts = opts || {};
+  const pend = p.ob && p.ob.st === 'pending';
+  const roleLbl = getPersonRoleLabel(p.role);
+  const metaParts = [];
+  if (p.ph) metaParts.push('تماس: ' + toPersianDigits(p.ph));
+  if (p.nc) metaParts.push('کدملی: ' + toPersianDigits(p.nc));
+  if (opCount > 0) metaParts.push(toPersianDigits(opCount) + ' معامله');
+  const badgeHtml = roleLbl
+    ? `<span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(roleLbl)}</span>`
+    : '<span class="role-tag" data-role="none">بدون نقش</span>';
+  const lastTxHtml = (opts.showHistory && txStat && txStat.lastSummary)
+    ? `<div class="pcard-lasttx"><span class="pcard-lasttx-lbl">آخرین سابقه (${formatJalaliText(txStat.lastTs)}):</span> <span class="num">${escapeHtml(txStat.lastSummary)}</span></div>`
+    : '';
+  return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}>
+    <span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span>
+    <div class="r" style="border:0;padding:0 0 6px;align-items:flex-start">
+      <div style="min-width:0;flex:1">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <b class="pcard-name">${escapeHtml(p.name)}</b>
+          ${badgeHtml}
+          ${pend ? '<small class="w">● در انتظار مانده</small>' : ''}
+        </div>
+        ${metaParts.length ? `<div class="pcard-meta">${metaParts.map(m => `<span class="num">${escapeHtml(m)}</span>`).join('')}</div>` : ''}
+      </div>
+      <button class="pri sm" onclick="navigateTo('person',${p.id})">حساب</button>
+    </div>
+    ${renderBalanceRowsHtml(getPersonBalance(p.id))}
+    ${lastTxHtml}
+  </div>`;
+}
+
+function setPeopleViewMode(mode) {
+  PEOPLE_VIEW_MODE = mode === 'search' ? 'search' : 'list';
+  renderApp();
+  if (PEOPLE_VIEW_MODE === 'search') {
+    const inp = byId('pq');
+    if (inp) { try { inp.focus(); } catch (e) {} }
+  }
+}
+
+function setPeopleSearchField(field) {
+  PEOPLE_SEARCH_FIELD = ['all', 'name', 'ph', 'nc', 'tx'].includes(field) ? field : 'all';
+  renderApp();
+  const inp = byId('pq');
+  if (inp) { try { inp.focus(); } catch (e) {} }
+}
+
+function setPeopleRecentFilter(recent) {
+  PEOPLE_RECENT_FILTER = ['all', 'today', '7d', '30d', 'has_tx', 'no_tx'].includes(recent) ? recent : 'all';
+  renderApp();
+}
+
+function setPeopleRoleFilter(roleKey) {
+  PEOPLE_ROLE_FILTER = (roleKey === 'all' || roleKey === 'none' || isValidPersonRole(roleKey)) ? roleKey : 'all';
+  renderApp();
+}
+
+function setPeopleSortMode(sortKey) {
+  PEOPLE_SORT_MODE = ['recent', 'count', 'name'].includes(sortKey) ? sortKey : 'recent';
+  renderApp();
+}
+
+function resetPeopleFilters() {
+  PEOPLE_QUERY = '';
+  PEOPLE_SEARCH_FIELD = 'all';
+  PEOPLE_ROLE_FILTER = 'all';
+  PEOPLE_RECENT_FILTER = 'all';
+  PEOPLE_SORT_MODE = 'recent';
+  renderApp();
+}
+
 function filterPeopleViewList() {
-  const q = normalizeSearchText(PEOPLE_QUERY);
-  const list = LEDGER_STATE.people.filter(p => !p.arch && (!q || normalizeSearchText(p.name).includes(q)));
-  byId('plist').innerHTML = list.map(p => {
-    const pend = p.ob && p.ob.st === 'pending';
-    return `<div class="card pcard swipe-card" data-pid="${p.id}"${pend ? ' style="border-color:var(--w)"' : ''}><span class="swipe-pill l">باز کردن حساب</span><span class="swipe-pill r">صورتحساب</span><div class="r" style="border:0;padding:0 0 6px"><b class="pcard-name">${escapeHtml(p.name)}${pend ? ' <small class="w">● در انتظار مانده</small>' : ''}</b><button class="pri sm" onclick="navigateTo('person',${p.id})">حساب</button></div>${renderBalanceRowsHtml(getPersonBalance(p.id))}</div>`;
-  }).join('') || `<div class="card"><small>شخصی پیدا نشد.</small>${PEOPLE_QUERY.trim() ? `<div style="margin-top:8px"><button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_QUERY)">+ ساخت طرف حساب «${escapeHtml(PEOPLE_QUERY.trim())}»</button></div>` : ''}</div>`;
+  const el = byId('plist');
+  if (!el) return;
+  const active = LEDGER_STATE.people.filter(p => !p.arch);
+  const metrics = getPeoplePickerMetrics();
+  const txIndex = getPeopleTxHistoryIndex();
+
+  if (PEOPLE_VIEW_MODE === 'search') {
+    const rawQ = String(PEOPLE_QUERY || '').trim();
+    const list = active
+      .filter(p => matchesSmartPersonQuery(p, rawQ, PEOPLE_SEARCH_FIELD, PEOPLE_ROLE_FILTER, PEOPLE_RECENT_FILTER))
+      .sort((a, b) => {
+        if (PEOPLE_SORT_MODE === 'count') {
+          return ((metrics.counts[b.id] || 0) - (metrics.counts[a.id] || 0)) || ((txIndex[b.id] ? txIndex[b.id].lastTs : 0) - (txIndex[a.id] ? txIndex[a.id].lastTs : 0)) || a.name.localeCompare(b.name, 'fa');
+        }
+        if (PEOPLE_SORT_MODE === 'name') {
+          return a.name.localeCompare(b.name, 'fa');
+        }
+        return ((txIndex[b.id] ? txIndex[b.id].lastTs : 0) - (txIndex[a.id] ? txIndex[a.id].lastTs : 0)) || ((metrics.counts[b.id] || 0) - (metrics.counts[a.id] || 0)) || a.name.localeCompare(b.name, 'fa');
+      });
+    const hasFilter = !!rawQ || PEOPLE_ROLE_FILTER !== 'all' || PEOPLE_RECENT_FILTER !== 'all';
+    const hdr = `<div class="ppl-res-hdr"><small>نتایج هوشمند: <b>${toPersianDigits(list.length)}</b> از ${toPersianDigits(active.length)} نفر</small>${hasFilter ? '<button type="button" class="sm" onclick="resetPeopleFilters()">پاک کردن فیلترها</button>' : ''}</div>`;
+    const body = list.length
+      ? `<div class="ppl-grid">${list.map(p => buildPersonCardHtml(p, metrics.counts[p.id] || 0, txIndex[p.id], { showHistory: true })).join('')}</div>`
+      : `<div class="card"><small>شخصی با این مشخصات یا سوابق پیدا نشد.</small>${rawQ ? `<div style="margin-top:8px"><button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_QUERY)">+ ساخت طرف حساب «${escapeHtml(rawQ)}»</button></div>` : ''}</div>`;
+    el.innerHTML = hdr + body;
+    return;
+  }
+
+  if (!active.length) {
+    el.innerHTML = '<div class="card"><small>هنوز شخصی ثبت نشده است. با دکمه «+ افزودن شخص جدید» شروع کنید.</small></div>';
+    return;
+  }
+
+  const top10 = active
+    .filter(p => (metrics.counts[p.id] || 0) > 0)
+    .sort((a, b) => ((metrics.counts[b.id] || 0) - (metrics.counts[a.id] || 0)) || ((metrics.lastTsByPid[b.id] || 0) - (metrics.lastTsByPid[a.id] || 0)) || (b.id - a.id))
+    .slice(0, 10);
+
+  let html = '';
+  html += `<details open class="card ppl-cat top10">
+    <summary><span>۱۰ نفر برتر (بیشترین معامله)</span><small>${top10.length ? toPersianDigits(top10.length) + ' شخص پرکاربرد' : '۰ مورد'}</small></summary>
+    <div class="ppl-cat-body"><div class="ppl-grid">${top10.length
+      ? top10.map(p => buildPersonCardHtml(p, metrics.counts[p.id], txIndex[p.id])).join('')
+      : '<small style="display:block;padding:6px 2px">هنوز معامله‌ای برای رتبه‌بندی ثبت نشده است.</small>'
+    }</div></div>
+  </details>`;
+
+  PERSON_ROLES.forEach(([rKey, rLabel]) => {
+    const groupList = active.filter(p => p.role === rKey).sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+    html += `<details${groupList.length ? ' open' : ''} class="card ppl-cat" data-role="${rKey}">
+      <summary><span><span class="role-tag" data-role="${rKey}">${escapeHtml(rLabel)}</span></span><small>${toPersianDigits(groupList.length)} نفر</small></summary>
+      <div class="ppl-cat-body">${groupList.length
+        ? `<div class="ppl-grid">${groupList.map(p => buildPersonCardHtml(p, metrics.counts[p.id] || 0, txIndex[p.id])).join('')}</div>`
+        : `<small style="display:block;padding:6px 2px">هنوز موردی در دسته «${escapeHtml(rLabel)}» ثبت نشده است.</small>`
+      }</div>
+    </details>`;
+  });
+
+  const noRoleList = active.filter(p => !isValidPersonRole(p.role)).sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+  if (noRoleList.length) {
+    html += `<details open class="card ppl-cat" data-role="none">
+      <summary><span><span class="role-tag" data-role="none">سایر (بدون نقش)</span></span><small>${toPersianDigits(noRoleList.length)} نفر</small></summary>
+      <div class="ppl-cat-body"><div class="ppl-grid">${noRoleList.map(p => buildPersonCardHtml(p, metrics.counts[p.id] || 0, txIndex[p.id])).join('')}</div></div>
+    </details>`;
+  }
+
+  el.innerHTML = html;
 }
 
 function renderNewPersonView() {
+  const isEdit = !!NEW_PERSON_FORM.editId;
+  const role = isValidPersonRole(NEW_PERSON_FORM.role) ? NEW_PERSON_FORM.role : 'customer';
+  const isLab = role === 'lab';
+  const dispPreview = (isLab ? cleanPersonField(NEW_PERSON_FORM.biz, 60) : (cleanPersonField(NEW_PERSON_FORM.fn, 50) || cleanPersonField(NEW_PERSON_FORM.ln, 50)))
+    ? getNewPersonPreviewName()
+    : '';
+  const fieldFn = renderTextFieldHtml('np_fn', isLab ? 'نام مسئول / رابط (اختیاری)' : 'نام *', `value="${escapeHtml(NEW_PERSON_FORM.fn)}" placeholder="${isLab ? 'اختیاری' : 'مثلاً علی'}" oninput="updateNewPersonDuplicateHint()"`, '');
+  const fieldLn = renderTextFieldHtml('np_ln', isLab ? 'نام خانوادگی (اختیاری)' : 'نام خانوادگی', `value="${escapeHtml(NEW_PERSON_FORM.ln)}" placeholder="${isLab ? 'اختیاری' : 'مثلاً محمدی'}" oninput="updateNewPersonDuplicateHint()"`, '');
+  const fieldBiz = renderTextFieldHtml('np_biz', isLab ? 'نام واحد صنفی آزمایشگاه *' : 'نام واحد صنفی (اختیاری)', `value="${escapeHtml(NEW_PERSON_FORM.biz)}" placeholder="${isLab ? 'مثلاً پارس / زرگر' : 'در صورت داشتن مغازه/گالری وارد کنید'}" oninput="updateNewPersonDuplicateHint()"`, '');
+  const fieldPh = renderTextFieldHtml('np_ph', 'شماره تماس (اختیاری)', `inputmode="tel" value="${escapeHtml(NEW_PERSON_FORM.ph)}" placeholder="مثلاً ۰۹۱۲۳۴۵۶۷۸۹" oninput="updateNewPersonDuplicateHint()"`, 'n');
+  const fieldNc = renderTextFieldHtml('np_nc', 'کدملی (۱۰ رقم — اختیاری)', `inputmode="numeric" maxlength="10" value="${escapeHtml(NEW_PERSON_FORM.nc)}" placeholder="مثلاً ۰۰۱۲۳۴۵۶۷۸" oninput="sanitizeDigitsOnlyInput(this);updateNewPersonDuplicateHint()"`, 'n');
+  const fieldNote = renderTextFieldHtml('np_note', 'توضیح تکمیلی (اختیاری)', `value="${escapeHtml(NEW_PERSON_FORM.note)}" placeholder="آدرس یا یادداشت کوتاه" oninput="updateNewPersonDuplicateHint()"`, '');
+
   return `<div class="mob-pane">
-    <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>ساخت طرف حساب جدید</h2></div>
+    <div class="top"><button class="sm" onclick="cancelNewPerson(false)">بازگشت</button><h2>${isEdit ? 'ویرایش مشخصات و نقش شخص' : 'ساخت طرف حساب جدید'}</h2></div>
     <div class="mob-scroll">
-      <div class="card">
-        <div class="lbl">مشخصات طرف حساب</div>
-        ${renderTextFieldHtml('np_name', 'نام طرف حساب (شخص یا همکار) *', `value="${escapeHtml(NEW_PERSON_FORM.name)}" placeholder="مثلاً آقای محمدی / گالری طلا" oninput="NEW_PERSON_FORM.name=this.value;updateNewPersonDuplicateHint()"`, '')}
-        <div id="np_hint" style="margin:2px 0 6px"></div>
-        ${renderTextFieldHtml('np_note', 'شماره تماس یا توضیح (اختیاری)', `value="${escapeHtml(NEW_PERSON_FORM.note)}" placeholder="مثلاً ۰۹۱۲... یا همکار بازار" oninput="NEW_PERSON_FORM.note=this.value"`, '')}
-      </div>
-      <div class="card">
-        <div class="lbl">وضعیت شروع حساب</div>
-        <div class="cards two">
-          <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'ob' ? ' on' : ''}" onclick="setNewPersonObMode('ob')">ثبت مانده اول دوره</button>
-          <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'zero' ? ' on' : ''}" onclick="setNewPersonObMode('zero')">شروع با حساب صفر</button>
+      <div class="form-grid">
+        <div class="form-col-main">
+          <div class="card">
+            <div class="lbl">نقش شخص در دفتر حساب *</div>
+            <div class="cards">${PERSON_ROLES.map(([k, n]) => `<button type="button" class="chip${role === k ? ' on' : ''}" onclick="setNewPersonRole('${k}')">${n}</button>`).join('')}</div>
+            ${isLab ? '<p class="hint" style="margin:6px 0 0;color:var(--ac);font-weight:700">برای ثبت آزمایشگاه، وارد کردن «نام واحد صنفی» کافی است و به شکل «آزمایشگاه (نام واحد صنفی)» نمایش داده می‌شود.</p>' : ''}
+          </div>
+          <div class="card">
+            <div class="lbl">مشخصات طرف حساب</div>
+            ${isLab
+              ? `${fieldBiz}<div class="duo">${fieldPh}${fieldNc}</div><div class="duo">${fieldFn}${fieldLn}</div>${fieldNote}`
+              : `<div class="duo">${fieldFn}${fieldLn}</div>${fieldBiz}<div class="duo">${fieldPh}${fieldNc}</div>${fieldNote}`}
+            <div id="np_preview" class="np-preview">${dispPreview
+              ? `<small>نام نمایشی: <b style="color:var(--fg)">${escapeHtml(dispPreview)}</b> · <span class="role-tag" data-role="${escapeHtml(role)}">${escapeHtml(getPersonRoleLabel(role))}</span></small>`
+              : `<small>${isLab ? 'برای ثبت آزمایشگاه، وارد کردن نام واحد صنفی کافی است.' : 'با پر کردن مشخصات، نحوه نمایش نام در اینجا نشان داده می‌شود.'}</small>`}</div>
+            <div id="np_hint" style="margin:2px 0 6px"></div>
+          </div>
         </div>
-        <p class="hint">${NEW_PERSON_FORM.obMode === 'ob'
-          ? 'پس از ساخت طرف حساب، وارد صفحه ثبت مانده اول دوره می‌شوید تا بدهی یا طلب قبلی را ثبت کنید.'
-          : 'حساب این طرف حساب بدون بدهی و طلب اولیه (با موجودی صفر) فوراً آماده ثبت تراکنش می‌شود.'}</p>
+        <div class="form-col-side">
+          ${isEdit ? `<div class="card"><div class="lbl">راهنمای ویرایش</div><p class="hint">تغییر نام یا نقش بلافاصله در تمام فهرست‌ها، کارت‌ها و صورتحساب‌ها اعمال می‌شود و معاملات قبلی دست‌نخورده باقی می‌مانند.</p></div>` : `<div class="card">
+            <div class="lbl">وضعیت شروع حساب</div>
+            <div class="cards two">
+              <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'ob' ? ' on' : ''}" onclick="setNewPersonObMode('ob')">ثبت مانده اول دوره</button>
+              <button type="button" class="opt${NEW_PERSON_FORM.obMode === 'zero' ? ' on' : ''}" onclick="setNewPersonObMode('zero')">شروع با حساب صفر</button>
+            </div>
+            <p class="hint">${NEW_PERSON_FORM.obMode === 'ob'
+              ? 'پس از ساخت طرف حساب، وارد صفحه ثبت مانده اول دوره می‌شوید تا بدهی یا طلب قبلی را ثبت کنید.'
+              : 'حساب این طرف حساب بدون بدهی و طلب اولیه (با موجودی صفر) فوراً آماده ثبت تراکنش می‌شود.'}</p>
+          </div>`}
+        </div>
       </div>
     </div>
     <div class="subbar">
-      <button type="button" class="pri wide" onclick="submitNewPerson()">${NEW_PERSON_FORM.obMode === 'ob' ? 'ثبت طرف حساب و ورود مانده اول دوره' : 'ثبت طرف حساب جدید (حساب صفر)'}</button>
+      <div class="subbar-actions">
+        <button type="button" class="pri wide" onclick="submitNewPerson()">${isEdit ? 'ذخیره تغییرات مشخصات' : (NEW_PERSON_FORM.obMode === 'ob' ? 'ثبت طرف حساب و ورود مانده اول دوره' : 'ثبت طرف حساب جدید (حساب صفر)')}</button>
+        <button type="button" class="bad wide" onclick="cancelNewPerson(false)">انصراف</button>
+      </div>
     </div>
   </div>`;
 }
 
 function renderPeopleView() {
-  const cnt = LEDGER_STATE.people.filter(p => !p.arch).length;
+  const active = LEDGER_STATE.people.filter(p => !p.arch);
+  const cnt = active.length;
+  const hasNoRole = active.some(p => !isValidPersonRole(p.role));
+  const phMap = {
+    all: 'جستجو در نام، واحد صنفی، شماره تماس، کدملی یا سوابق معاملات…',
+    name: 'نام، نام خانوادگی یا نام واحد صنفی…',
+    ph: 'شماره تماس را وارد کنید…',
+    nc: 'کدملی را وارد کنید…',
+    tx: 'شماره سند، نام کالا، روش پرداخت، آزمایشگاه یا شرح معامله…'
+  };
+  const inpMode = PEOPLE_SEARCH_FIELD === 'ph' ? 'tel' : PEOPLE_SEARCH_FIELD === 'nc' ? 'numeric' : 'text';
+  const searchFields = [['all', 'همه'], ['name', 'نام / واحد صنفی'], ['ph', 'شماره تماس'], ['nc', 'کدملی'], ['tx', 'سوابق معاملات']];
+  const recentFilters = [['all', 'همه'], ['today', 'امروز'], ['7d', '۷ روز اخیر'], ['30d', '۳۰ روز اخیر'], ['has_tx', 'دارای معامله'], ['no_tx', 'بدون معامله']];
+  const sortModes = [['recent', 'جدیدترین معامله'], ['count', 'بیشترین معامله'], ['name', 'حروف الفبا']];
+
+  const subtabs = `<div class="subtabs">
+    <button type="button" class="${PEOPLE_VIEW_MODE === 'list' ? 'on' : ''}" onclick="setPeopleViewMode('list')">فهرست و دسته‌بندی</button>
+    <button type="button" class="${PEOPLE_VIEW_MODE === 'search' ? 'on' : ''}" onclick="setPeopleViewMode('search')">جستجوی هوشمند</button>
+  </div>`;
+
+  const searchCard = PEOPLE_VIEW_MODE === 'search'
+    ? `<div class="card ppl-search-card smart-search-panel">
+        <div class="row" style="margin:0;flex-wrap:nowrap">
+          <input id="pq" class="${PEOPLE_SEARCH_FIELD === 'ph' || PEOPLE_SEARCH_FIELD === 'nc' ? 'n' : ''}" inputmode="${inpMode}" placeholder="${phMap[PEOPLE_SEARCH_FIELD] || phMap.all}" value="${escapeHtml(PEOPLE_QUERY)}" oninput="PEOPLE_QUERY=this.value;filterPeopleViewList()">
+          ${PEOPLE_QUERY ? '<button type="button" class="sm" onclick="PEOPLE_QUERY=\'\';renderApp()">پاک</button>' : ''}
+        </div>
+        <div class="ppl-adv">
+          <span class="ppl-adv-lbl">جستجو در:</span>
+          ${searchFields.map(([k, n]) => `<button type="button" class="chip${PEOPLE_SEARCH_FIELD === k ? ' on' : ''}" onclick="setPeopleSearchField('${k}')">${n}</button>`).join('')}
+        </div>
+        <div class="ppl-adv">
+          <span class="ppl-adv-lbl">سوابق اخیر:</span>
+          ${recentFilters.map(([k, n]) => `<button type="button" class="chip${PEOPLE_RECENT_FILTER === k ? ' on' : ''}" onclick="setPeopleRecentFilter('${k}')">${n}</button>`).join('')}
+        </div>
+        <div class="ppl-adv">
+          <span class="ppl-adv-lbl">نقش:</span>
+          <button type="button" class="chip${PEOPLE_ROLE_FILTER === 'all' ? ' on' : ''}" onclick="setPeopleRoleFilter('all')">همه</button>
+          ${PERSON_ROLES.map(([k, n]) => `<button type="button" class="chip${PEOPLE_ROLE_FILTER === k ? ' on' : ''}" onclick="setPeopleRoleFilter('${k}')">${n}</button>`).join('')}
+          ${hasNoRole ? `<button type="button" class="chip${PEOPLE_ROLE_FILTER === 'none' ? ' on' : ''}" onclick="setPeopleRoleFilter('none')">بدون نقش</button>` : ''}
+        </div>
+        <div class="ppl-adv">
+          <span class="ppl-adv-lbl">مرتب‌سازی:</span>
+          ${sortModes.map(([k, n]) => `<button type="button" class="chip${PEOPLE_SORT_MODE === k ? ' on' : ''}" onclick="setPeopleSortMode('${k}')">${n}</button>`).join('')}
+        </div>
+      </div>`
+    : '';
+
   return `<div class="mob-pane">
-    <div class="top"><h2>اشخاص</h2><small>${formatNum(cnt)} نفر</small></div>
-    <div class="card">
-      <button type="button" class="pri wide" style="margin:0 0 8px" onclick="openNewPerson(PEOPLE_QUERY)">+ افزودن شخص جدید</button>
-      <input id="pq" placeholder="جستجو در اشخاص…" value="${escapeHtml(PEOPLE_QUERY)}" oninput="PEOPLE_QUERY=this.value;filterPeopleViewList()">
+    <div class="top">
+      <h2>اشخاص <small style="font-weight:700">(${formatNum(cnt)} نفر)</small></h2>
+      <button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_QUERY)">+ افزودن شخص جدید</button>
     </div>
-    <div class="swipe-hint">لمس و کشیدن کارت به چپ: ورود به حساب · به راست: صورتحساب</div>
-    <div id="plist" class="mob-scroll"></div>
+    ${subtabs}
+    <div class="mob-scroll">
+      ${searchCard}
+      <div class="swipe-hint">لمس و کشیدن کارت به چپ: ورود به حساب · به راست: صورتحساب</div>
+      <div id="plist"></div>
+    </div>
   </div>`;
 }
 
@@ -130,7 +376,7 @@ const renderTransactionCard = (t, R, AF) => {
     ? `<div class="aft"><div class="lbl">مانده حساب پس از این ردیف${af.ef ? '' : noEffLabel}</div>${renderBalanceBadgeList(af.after)}</div>`
     : (t.void ? '<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.</small></div>' : '');
 
-  return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><span class="swipe-pill l">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span><span class="swipe-pill r">${t.void ? 'بازگردانی' : 'ابطال'}</span><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><small>${formatJalaliDateTime(t.t)}</small></div>${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="adjustGoldLabPurity(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>`;
+  return `<div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><span class="swipe-pill l">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</span><span class="swipe-pill r">${t.void ? 'بازگردانی' : 'ابطال'}</span><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span><small>${formatJalaliDateTime(t.t)}</small></div>${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="adjustGoldLabPurity(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>`;
 };
 
 function renderPersonView() {
@@ -141,6 +387,11 @@ function renderPersonView() {
   const obZero = p.ob && p.ob.st === 'zero';
   const obRows = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void && t.k === 'open');
   const obActiveCnt = obRows.length;
+  const roleLbl = getPersonRoleLabel(p.role);
+  const infoBits = [];
+  if (p.biz) infoBits.push('واحد صنفی: ' + p.biz);
+  if (p.ph) infoBits.push('تماس: ' + toPersianDigits(p.ph));
+  if (p.nc) infoBits.push('کدملی: ' + toPersianDigits(p.nc));
 
   const tabs = `<div class="subtabs">
     <button type="button" class="${PERSON_TAB === 'ops' ? 'on' : ''}" onclick="PERSON_TAB='ops';renderApp()">حساب و عملیات</button>
@@ -152,8 +403,20 @@ function renderPersonView() {
   let body = '';
   if (PERSON_TAB === 'ops') {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${formatNum(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button></div>
-      <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+      <div class="person-ops-grid">
+        <div class="card">
+          <div class="top" style="margin-bottom:4px">
+            <div class="lbl" style="margin:0">وضعیت حساب${obZero && !obActiveCnt ? ' <small>(حساب صفر)</small>' : obActiveCnt ? ` <small>(${formatNum(obActiveCnt)} نماد اول دوره)</small>` : ''}</div>
+            <button type="button" class="sm" onclick="openEditPersonView(${p.id})">ویرایش مشخصات</button>
+          </div>
+          <div class="pcard-meta" style="margin-bottom:6px">
+            ${roleLbl ? `<span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(roleLbl)}</span>` : '<span class="role-tag" data-role="none">بدون نقش</span>'}
+            ${infoBits.map(bit => `<span class="num">${escapeHtml(bit)}</span>`).join('')}
+          </div>
+          ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button>
+        </div>
+        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+      </div>
     </div>`;
   } else if (PERSON_TAB === 'ob') {
     const obListHTML = obRows.length
@@ -177,7 +440,7 @@ function renderPersonView() {
       ${renderOpenObligationsCard(OB)}
       <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(L.length)} ردیف</small></div>
       ${L.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال / بازگردانی</div>' : ''}
-      ${L.slice(0, TX_PAGE_LIMIT).map(t => renderTransactionCard(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}
+      <div class="tx-grid">${L.slice(0, TX_PAGE_LIMIT).map(t => renderTransactionCard(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}</div>
       ${L.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ ردیف دیگر (${formatNum(L.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
     </div>`;
   } else {
@@ -186,7 +449,7 @@ function renderPersonView() {
         <div class="duo">
           <button onclick="printCurrentPage()">چاپ کارنامه</button>
           <button onclick="showTextModal(buildPersonShareSummary())">متن برای ارسال</button>
-          <button onclick="renameActivePerson()">تغییر نام شخص</button>
+          <button onclick="openEditPersonView(${p.id})">ویرایش مشخصات و نقش</button>
           ${p.arch ? `<button onclick="unarchivePerson(${p.id});navigateTo('person')">بازگردانی از بایگانی</button>` : '<button onclick="archiveActivePerson()">بایگانی شخص</button>'}
         </div>
         <button class="bad wide" style="margin-top:8px" onclick="deleteActivePerson()">حذف کامل شخص</button>
@@ -262,7 +525,7 @@ function renderStatementView() {
         ${togBtn}
         <div class="card" style="display:flex;flex-direction:column;flex:1;min-height:0">
           <div class="lbl">انتخاب شخص برای دریافت مانده حساب لحظه‌ای</div>
-          <input id="stmt_ps" value="${escapeHtml(STMT_PERSON_QUERY)}" placeholder="جستجوی نام شخص…" oninput="STMT_PERSON_QUERY=this.value;filterStatementPeopleList()" style="margin-bottom:8px">
+          <input id="stmt_ps" value="${escapeHtml(STMT_PERSON_QUERY)}" placeholder="جستجوی نام، واحد صنفی، تماس یا کدملی…" oninput="STMT_PERSON_QUERY=this.value;filterStatementPeopleList()" style="margin-bottom:8px">
           <div class="pp-list step1-list" id="stmt_pl">${listHtml}</div>
         </div>
       </div>`;
@@ -370,7 +633,7 @@ function renderPeriodSelectorBar(w, all) {
 }
 
 let REPORT_TAB = 'per';
-let TX_SEARCH_FILTER = { name: '', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+let TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
 
 function openTransactionSearch() {
   REPORT_TAB = 'search';
@@ -396,11 +659,17 @@ function matchJalaliDate(ts, queryStr) {
 
 function filterTransactions(q) {
   q = q || TX_SEARCH_FILTER;
-  const nq = normalizeSearchText(q.name || '');
+  const rawQ = String(q.name || '').trim();
+  const nq = normalizeSearchText(rawQ);
+  const ndoc = normalizeSearchText(q.doc || '');
+  const roleF = q.role || 'all';
   const tsA = q.from ? parseJalaliDateTime(q.from, '00:00', 0) : 0;
   const tsB = q.to ? parseJalaliDateTime(q.to, '23:59', 1) : Infinity;
   const tp = q.type || 'all';
   const showV = !!q.showVoid;
+
+  const peopleById = {};
+  LEDGER_STATE.people.forEach(p => { peopleById[p.id] = p; });
 
   const primaryByG = {};
   LEDGER_STATE.tx.forEach(t => {
@@ -414,12 +683,28 @@ function filterTransactions(q) {
       if (!showV && t.void) return false;
       if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return false;
       if (tp !== 'all' && t.k !== tp) return false;
+      if (ndoc) {
+        const docStr = normalizeSearchText(t.doc || String(t.g || t.id));
+        if (!docStr.includes(ndoc)) return false;
+      }
+      if (roleF && roleF !== 'all') {
+        const p1 = peopleById[t.p];
+        const p2 = t.d && t.d.to ? peopleById[t.d.to] : null;
+        const p3 = t.d && t.d.from ? peopleById[t.d.from] : null;
+        const p4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
+        const hitRole = [p1, p2, p3, p4].some(px => px && (roleF === 'none' ? !isValidPersonRole(px.role) : px.role === roleF));
+        if (!hitRole) return false;
+      }
       if (nq) {
-        const p1 = normalizeSearchText(getPersonName(t.p)).includes(nq);
-        const p2 = t.d && t.d.to && normalizeSearchText(getPersonName(t.d.to)).includes(nq);
-        const p3n = t.d && t.d.from && normalizeSearchText(getPersonName(t.d.from)).includes(nq);
-        const p4 = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)));
-        if (!p1 && !p2 && !p3n && !p4) return false;
+        const pObj1 = peopleById[t.p];
+        const pObj2 = t.d && t.d.to ? peopleById[t.d.to] : null;
+        const pObj3 = t.d && t.d.from ? peopleById[t.d.from] : null;
+        const pObj4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
+        const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
+        const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
+        const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
+        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t)).includes(nq);
+        if (!hitPerson && !hitParty && !hitDoc && !hitNote) return false;
       }
       if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
       if (tsA && t.t < tsA) return false;
@@ -461,6 +746,7 @@ function renderSearchResults() {
       <div class="r1">
         <b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>
         <span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
+        <span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span>
         <button type="button" class="sm" onclick="navigateTo('person',${t.p})">${escapeHtml(getPersonName(t.p))}</button>
         <small>${formatJalaliDateTime(t.t)}</small>
       </div>
@@ -482,7 +768,7 @@ function pickSearchFilterDate(fieldKey, inputId) {
 }
 
 function resetSearchFilters() {
-  TX_SEARCH_FILTER = { name: '', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+  TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
   renderApp();
 }
 
@@ -497,18 +783,24 @@ function renderSearchPanel() {
     ['tr', 'حواله'],
     ['open', 'مانده اول دوره']
   ];
-  const hasFilter = TX_SEARCH_FILTER.name || TX_SEARCH_FILTER.dateText || TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.type !== 'all' || TX_SEARCH_FILTER.showVoid;
-  const hasAdvFilter = !!(TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.showVoid);
+  const hasFilter = TX_SEARCH_FILTER.name || TX_SEARCH_FILTER.doc || (TX_SEARCH_FILTER.role && TX_SEARCH_FILTER.role !== 'all') || TX_SEARCH_FILTER.dateText || TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.type !== 'all' || TX_SEARCH_FILTER.showVoid;
+  const hasAdvFilter = !!(TX_SEARCH_FILTER.from || TX_SEARCH_FILTER.to || TX_SEARCH_FILTER.showVoid || (TX_SEARCH_FILTER.role && TX_SEARCH_FILTER.role !== 'all'));
   return `<div class="card">
     <div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">فیلتر هوشمند (${escapeHtml(getActiveShop().name)})</div>${hasFilter ? '<button type="button" class="sm" onclick="resetSearchFilters()">پاک کردن</button>' : ''}</div>
     <div class="duo srch-duo">
-      <div class="f"><label for="sq_name">نام شخص</label><input id="sq_name" value="${escapeHtml(TX_SEARCH_FILTER.name)}" placeholder="نام مشتری / بنکدار…" oninput="TX_SEARCH_FILTER.name=this.value;renderSearchResults()"></div>
-      <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${escapeHtml(TX_SEARCH_FILTER.dateText)}" placeholder="1405/08/30" oninput="TX_SEARCH_FILTER.dateText=this.value;renderSearchResults()"><button type="button" class="pri sm" onclick="pickSearchFilterDate('dateText','sq_date')">تقویم</button></div></div>
+      <div class="f"><label for="sq_name">نام، تماس، کدملی، واحد صنفی یا شرح</label><input id="sq_name" value="${escapeHtml(TX_SEARCH_FILTER.name)}" placeholder="شخص، موبایل، کدملی، شرح…" oninput="TX_SEARCH_FILTER.name=this.value;renderSearchResults()"></div>
+      <div class="f"><label for="sq_doc">شماره سند</label><input class="n" id="sq_doc" value="${escapeHtml(TX_SEARCH_FILTER.doc)}" placeholder="مثلاً 1405-0001" oninput="TX_SEARCH_FILTER.doc=this.value;renderSearchResults()"></div>
     </div>
+    <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${escapeHtml(TX_SEARCH_FILTER.dateText)}" placeholder="1405/08/30" oninput="TX_SEARCH_FILTER.dateText=this.value;renderSearchResults()"><button type="button" class="pri sm" onclick="pickSearchFilterDate('dateText','sq_date')">تقویم</button></div></div>
     <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TX_SEARCH_FILTER.type === k ? ' on' : ''}" onclick="TX_SEARCH_FILTER.type='${k}';renderApp()">${n}</button>`).join('')}</div>
     <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
-      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">بازه تاریخ و باطل‌شده‌ها</summary>
-      <div class="duo srch-duo" style="margin-top:4px">
+      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">نقش شخص، بازه تاریخ و باطل‌شده‌ها</summary>
+      <div class="ppl-adv" style="margin-top:6px">
+        <span class="ppl-adv-lbl">نقش:</span>
+        <button type="button" class="chip${(TX_SEARCH_FILTER.role || 'all') === 'all' ? ' on' : ''}" onclick="TX_SEARCH_FILTER.role='all';renderApp()">همه</button>
+        ${PERSON_ROLES.map(([k, n]) => `<button type="button" class="chip${TX_SEARCH_FILTER.role === k ? ' on' : ''}" onclick="TX_SEARCH_FILTER.role='${k}';renderApp()">${n}</button>`).join('')}
+      </div>
+      <div class="duo srch-duo" style="margin-top:6px">
         <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${escapeHtml(TX_SEARCH_FILTER.from)}" placeholder="1405/01/01" oninput="TX_SEARCH_FILTER.from=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('from','sq_from')">تقویم</button></div></div>
         <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${escapeHtml(TX_SEARCH_FILTER.to)}" placeholder="1405/12/29" oninput="TX_SEARCH_FILTER.to=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('to','sq_to')">تقویم</button></div></div>
       </div>
@@ -575,7 +867,7 @@ function renderPositionReportBody() {
       const r = pnlMap[k], dgt = getUnitMeta(k)[3];
       const ac = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
       tp += r.p;
-      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا' : escapeHtml(getUnitMeta(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${formatUnitAmount(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${formatUnitAmount(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${formatUnitAmount(roundMoneyByCurrency(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
+      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا (آبشده)' : escapeHtml(getUnitMeta(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${formatUnitAmount(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${formatUnitAmount(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${formatUnitAmount(roundMoneyByCurrency(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
     }).join('') || '<tr><td colspan="4"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
 
   return h + `</tbody></table></div><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${formatUnitAmount(roundMoneyByCurrency(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
@@ -598,14 +890,174 @@ function renderAuditLogBody() {
     '</div>';
 }
 
+function openFinancialAnalysisReport() {
+  REPORT_TAB = 'fin';
+  navigateTo('rep');
+}
+
+function setFinancialReportScope(sc) {
+  FIN_REPORT_SCOPE = ['all', 'irr', 'gold', 'coins', 'fx'].includes(sc) ? sc : 'all';
+  renderApp();
+}
+
+function renderFinancialDonutSvg(rec, pay, unitCode, netBal) {
+  const total = rec + pay;
+  const r = 44;
+  const c = 2 * Math.PI * r;
+  const recDash = total > 0 ? (rec / total) * c : 0;
+  const payDash = total > 0 ? (pay / total) * c : 0;
+  const recPct = total > 0 ? Math.round((rec / total) * 1000) / 10 : 0;
+  const payPct = total > 0 ? Math.round((100 - recPct) * 10) / 10 : 0;
+  const netFmt = unitCode === 'irr'
+    ? formatUnitAmount(roundMoneyByCurrency(netBal), 'irr')
+    : (Math.abs(netBal) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
+  const netSignLbl = Math.abs(netBal) < 1 ? 'سر به سر' : (netBal > 0 ? 'تراز طلب ما' : 'تراز بدهی ما');
+
+  return `<div class="fin-donut-wrap">
+    <svg class="fin-donut-svg" viewBox="0 0 120 120" role="img" aria-label="نمودار نسبت بدهکاران و بستانکاران">
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--hd)" stroke-width="14"/>
+      ${total > 0 ? `<circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--c)" stroke-width="14" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="0" transform="rotate(-90 60 60)"/>
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--d)" stroke-width="14" stroke-dasharray="${recDash.toFixed(2)} ${Math.max(0, c - recDash).toFixed(2)}" stroke-dashoffset="0" transform="rotate(-90 60 60)"/>` : ''}
+      <text x="60" y="55" text-anchor="middle" class="fin-donut-sub">${netSignLbl}</text>
+      <text x="60" y="72" text-anchor="middle" class="fin-donut-val">${total > 0 ? toPersianDigits(recPct) + '٪' : '۰'}</text>
+    </svg>
+    <div class="fin-donut-leg">
+      <div class="fin-leg-item">
+        <span class="fin-dot d"></span>
+        <div class="fin-leg-txt"><small>طلب ما (بدهکاران)</small><b class="num d">${unitCode === 'irr' ? formatUnitAmount(roundMoneyByCurrency(rec), 'irr') : (rec / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم'}</b></div>
+        <span class="fin-pct num">${toPersianDigits(recPct)}٪</span>
+      </div>
+      <div class="fin-leg-item">
+        <span class="fin-dot c"></span>
+        <div class="fin-leg-txt"><small>بدهی ما (بستانکاران)</small><b class="num c">${unitCode === 'irr' ? formatUnitAmount(roundMoneyByCurrency(pay), 'irr') : (pay / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم'}</b></div>
+        <span class="fin-pct num">${toPersianDigits(payPct)}٪</span>
+      </div>
+      <div class="fin-leg-net">
+        <small>خالص:</small>
+        <b class="num ${netBal > 0 ? 'd' : netBal < 0 ? 'c' : ''}">${netFmt}</b>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderFinancialAnalysisBody() {
+  const fin = computeFinancialAnalysis(FIN_REPORT_SCOPE);
+  const fmtAmt = v => fin.unit === 'irr'
+    ? formatUnitAmount(roundMoneyByCurrency(v), 'irr')
+    : (Math.abs(v) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
+  const scopes = [['all', 'ارزش کل'], ['irr', 'پول'], ['gold', 'طلا (گرم)'], ['coins', 'سکه و پارسیان'], ['fx', 'ارزها']];
+  const maxDeb = fin.debtors.length ? fin.debtors[0].val : 1;
+  const maxCred = fin.creditors.length ? fin.creditors[0].val : 1;
+  const maxRole = fin.byRole.reduce((mx, r) => Math.max(mx, r.receivable, r.payable), 1);
+  const maxPm = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.totalIrr, x.count), 1);
+  const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
+  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل', 'var(--w)']];
+
+  const renderPersonBarList = (list, maxVal, sideCls, emptyTxt) => {
+    if (!list.length) return `<small>${emptyTxt}</small>`;
+    return `<div class="fin-bars">${list.slice(0, 12).map(it => {
+      const pct = maxVal > 0 ? Math.max(4, Math.round((it.val / maxVal) * 100)) : 0;
+      return `<button type="button" class="fin-bar-btn" onclick="navigateTo('person',${it.id})">
+        <div class="fin-bar-head">
+          <span class="fin-bar-name">${escapeHtml(it.name)} <span class="role-tag" data-role="${escapeHtml(it.role)}">${escapeHtml(it.roleLabel)}</span></span>
+          <span class="num fin-bar-num ${sideCls}"><b>${fmtAmt(it.val)}</b> <small>(${toPersianDigits(it.sharePct)}٪)</small></span>
+        </div>
+        <div class="fin-bar-track"><div class="fin-bar-fill ${sideCls}" style="width:${pct}%"></div></div>
+      </button>`;
+    }).join('')}</div>${list.length > 12 ? `<small class="hint" style="display:block;margin-top:6px">نمایش ۱۲ نفر اول از ${toPersianDigits(list.length)} نفر</small>` : ''}`;
+  };
+
+  return `<div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">دامنه تحلیل گرافیکی بدهی و بستانکاری</div>
+      <small>${toPersianDigits(fin.activePeopleCount)} شخص فعال · ${toPersianDigits(fin.activeTxCount)} تراکنش</small>
+    </div>
+    <div class="cards seg">${scopes.map(([k, n]) => `<button type="button" class="chip${fin.scope === k ? ' on' : ''}" onclick="setFinancialReportScope('${k}')">${n}</button>`).join('')}</div>
+    ${fin.unpriced.length ? `<div class="fin-warn"><span>برای ارزش‌گذاری ریالی <b>${escapeHtml(fin.unpriced.join('، '))}</b> نرخ روز ثبت نشده است؛ از تب «طلا» یا «سکه» یا با ثبت نرخ در تنظیمات ببینید.</span><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت نرخ روز</button></div>` : ''}
+  </div>
+
+  <div class="fin-kpi-grid">
+    <div class="kpi2-box fin-kpi d"><small>جمع طلب ما (بدهکاران)</small><b class="num d">${fmtAmt(fin.totalReceivable)}</b><small>${toPersianDigits(fin.debtors.length)} شخص</small></div>
+    <div class="kpi2-box fin-kpi c"><small>جمع بدهی ما (بستانکاران)</small><b class="num c">${fmtAmt(fin.totalPayable)}</b><small>${toPersianDigits(fin.creditors.length)} شخص</small></div>
+    <div class="kpi2-box fin-kpi"><small>تراز خالص حساب‌ها</small><b class="num ${fin.netBalance > 0 ? 'd' : fin.netBalance < 0 ? 'c' : ''}">${fmtAmt(fin.netBalance)}</b><small>${Math.abs(fin.netBalance) < 1 ? 'سر به سر' : (fin.netBalance > 0 ? 'به نفع مغازه' : 'بدهی خالص مغازه')}</small></div>
+    <div class="kpi2-box fin-kpi"><small>وضعیت تسویه اشخاص</small><b class="num">${toPersianDigits(fin.settledCount)} نفر تسویه</b><small>${toPersianDigits(fin.debtors.length + fin.creditors.length)} حساب باز در این دامنه</small></div>
+  </div>
+
+  <div class="fin-charts-grid">
+    <div class="card">
+      <div class="lbl">نسبت کلی طلب و بدهی</div>
+      ${renderFinancialDonutSvg(fin.totalReceivable, fin.totalPayable, fin.unit, fin.netBalance)}
+    </div>
+    <div class="card">
+      <div class="lbl">تحلیل گرافیکی بر اساس نقش اشخاص</div>
+      ${fin.byRole.length ? `<div class="fin-role-list">${fin.byRole.map(r => {
+        const wD = maxRole > 0 ? Math.round((r.receivable / maxRole) * 100) : 0;
+        const wC = maxRole > 0 ? Math.round((r.payable / maxRole) * 100) : 0;
+        return `<div class="fin-role-row">
+          <div class="fin-bar-head">
+            <span><span class="role-tag" data-role="${escapeHtml(r.role)}">${escapeHtml(r.label)}</span></span>
+            <small class="num">${toPersianDigits(r.debtorsCount)} بدهکار · ${toPersianDigits(r.creditorsCount)} بستانکار</small>
+          </div>
+          <div class="fin-dual-bars">
+            <div class="fin-dual-line"><span class="d num">${fmtAmt(r.receivable)}</span><div class="fin-bar-track"><div class="fin-bar-fill d" style="width:${r.receivable ? Math.max(4, wD) : 0}%"></div></div></div>
+            <div class="fin-dual-line"><span class="c num">${fmtAmt(r.payable)}</span><div class="fin-bar-track"><div class="fin-bar-fill c" style="width:${r.payable ? Math.max(4, wC) : 0}%"></div></div></div>
+          </div>
+        </div>`;
+      }).join('')}</div>` : '<small>حساب بازی برای تحلیل نقش‌ها وجود ندارد.</small>'}
+    </div>
+  </div>
+
+  <div class="fin-charts-grid">
+    <div class="card">
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">بدهکاران (طلب ما از اشخاص)</div><small class="d">${toPersianDigits(fin.debtors.length)} نفر</small></div>
+      ${renderPersonBarList(fin.debtors, maxDeb, 'd', 'در این دامنه هیچ شخصی به ما بدهکار نیست.')}
+    </div>
+    <div class="card">
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">بستانکاران (بدهی ما به اشخاص)</div><small class="c">${toPersianDigits(fin.creditors.length)} نفر</small></div>
+      ${renderPersonBarList(fin.creditors, maxCred, 'c', 'در این دامنه هیچ بدهی به اشخاص نداریم.')}
+    </div>
+  </div>
+
+  <div class="fin-charts-grid">
+    <div class="card">
+      <div class="lbl">تحلیل روش‌های دریافت و پرداخت پول</div>
+      <div class="fin-bars">
+        ${fin.byPaymentMethod.map(pm => {
+          const wPct = maxPm > 0 && pm.totalIrr > 0 ? Math.max(4, Math.round((pm.totalIrr / maxPm) * 100)) : 0;
+          return `<div class="fin-bar-item">
+            <div class="fin-bar-head">
+              <b>${escapeHtml(pm.pm)}</b>
+              <span class="num"><small>${toPersianDigits(pm.count)} مورد · </small><b>${formatUnitAmount(roundMoneyByCurrency(pm.totalIrr), 'irr')}</b></span>
+            </div>
+            <div class="fin-bar-track"><div class="fin-bar-fill ac" style="width:${wPct}%"></div></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <div class="lbl">ترکیب معاملات و عملیات ثبت‌شده</div>
+      <div class="fin-bars">
+        ${mixList.map(([k, lbl, clr]) => {
+          const cnt = fin.txMix[k] || 0;
+          const pct = Math.round((cnt / totalMix) * 100);
+          return `<div class="fin-bar-item">
+            <div class="fin-bar-head"><span>${lbl}</span><span class="num"><b>${toPersianDigits(cnt)}</b> <small>(${toPersianDigits(pct)}٪)</small></span></div>
+            <div class="fin-bar-track"><div class="fin-bar-fill" style="width:${cnt ? Math.max(4, pct) : 0}%;background:${clr}"></div></div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
 function renderReportsView() {
-  const tabs = [['per', 'دوره‌ای'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  const tabs = [['per', 'دوره‌ای'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
   if (!tabs.some(x => x[0] === REPORT_TAB)) REPORT_TAB = 'per';
   ACTIVE_REPORT_DOC = null;
   return `<div class="mob-pane">
     <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
     <div class="cards seg">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
-    <div class="mob-scroll">${({ per: renderPeriodReportBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
+    <div class="mob-scroll">${({ per: renderPeriodReportBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
   </div>`;
 }
 
@@ -623,27 +1075,33 @@ function renderBackupView() {
   let body = '';
   if (BACKUP_TAB === 'save') {
     body = `<div class="mob-scroll">
-      <div class="kpi2">
+      <div class="kpi2 kpi4">
         <div class="kpi2-box"><small>اشخاص مغازه</small><b class="num">${formatNum(LEDGER_STATE.people.length)} نفر</b></div>
         <div class="kpi2-box"><small>تراکنش‌ها</small><b class="num">${formatNum(LEDGER_STATE.tx.length)} ردیف</b></div>
         <div class="kpi2-box"><small>آخرین تراکنش</small><b class="num">${last ? toPersianDigits(formatJalaliTimestamp(last)) : '—'}</b></div>
         <div class="kpi2-box"><small>آخرین پشتیبان</small><b class="num">${lb ? toPersianDigits(lb.j) : 'دانلود نشده'}</b></div>
       </div>
-      <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="downloadShopBackup()">دانلود فایل پشتیبان (JSON)</button></div>
-      <div class="card"><div class="lbl">خروجی اکسل و جدول مالی (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌ها و مانده حساب‌های مغازه فعلی با فرمت CSV.</p><div class="duo"><button onclick="exportAllTransactionsCsv()">خروجی تراکنش‌ها (CSV)</button><button onclick="exportAllBalancesCsv()">خروجی مانده اشخاص (CSV)</button></div></div>
-      <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${formatNum(SHOPS_REGISTRY.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="downloadAllShopsBackup()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
+      <div class="cards-grid">
+        <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="downloadShopBackup()">دانلود فایل پشتیبان (JSON)</button></div>
+        <div class="card"><div class="lbl">خروجی اکسل و جدول مالی (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌ها و مانده حساب‌های مغازه فعلی با فرمت CSV.</p><div class="duo"><button onclick="exportAllTransactionsCsv()">خروجی تراکنش‌ها (CSV)</button><button onclick="exportAllBalancesCsv()">خروجی مانده اشخاص (CSV)</button></div></div>
+        <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${formatNum(SHOPS_REGISTRY.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="downloadAllShopsBackup()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
+      </div>
     </div>`;
   } else if (BACKUP_TAB === 'restore') {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی (JSON)<input type="file" accept=".json" onchange="verifyBackupFile(event)" hidden></label></div>
-      <div class="card"><div class="lbl">بازیابی و مهاجرت کامل (JSON)</div><p class="hint">پشتیبان تک‌مغازه فقط «${escapeHtml(getActiveShop().name)}» و بسته مهاجرت همه مغازه‌ها را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importRestoreBackup(event)" hidden></label></div>
-      <div class="card"><div class="lbl">ادغام با دستگاه دیگر (JSON)</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importMergeBackup(event)" hidden></label></div>
-      <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${escapeHtml(getActiveShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCsvBackupFile(event)" hidden></label></div>
+      <div class="cards-grid">
+        <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی (JSON)<input type="file" accept=".json" onchange="verifyBackupFile(event)" hidden></label></div>
+        <div class="card"><div class="lbl">بازیابی و مهاجرت کامل (JSON)</div><p class="hint">پشتیبان تک‌مغازه فقط «${escapeHtml(getActiveShop().name)}» و بسته مهاجرت همه مغازه‌ها را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importRestoreBackup(event)" hidden></label></div>
+        <div class="card"><div class="lbl">ادغام با دستگاه دیگر (JSON)</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importMergeBackup(event)" hidden></label></div>
+        <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${escapeHtml(getActiveShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCsvBackupFile(event)" hidden></label></div>
+      </div>
     </div>`;
   } else {
     body = `<div class="mob-scroll">
-      <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${ACTIVE_IDB ? 'IndexedDB: ' + escapeHtml(getShopDbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${formatNum(kb)} کیلوبایت${ACTIVE_IDB ? '' : ' (' + formatNum(Math.round(kb / 50)) + '٪)'}</b></div></div>
-      ${getLegacySafetyKeys().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${formatNum(getLegacySafetyKeys().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="clearLegacySafetyKeys()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
+      <div class="cards-grid">
+        <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${ACTIVE_IDB ? 'IndexedDB: ' + escapeHtml(getShopDbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${formatNum(kb)} کیلوبایت${ACTIVE_IDB ? '' : ' (' + formatNum(Math.round(kb / 50)) + '٪)'}</b></div></div>
+        ${getLegacySafetyKeys().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${formatNum(getLegacySafetyKeys().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="clearLegacySafetyKeys()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
+      </div>
     </div>`;
   }
 
@@ -785,22 +1243,24 @@ function renderSettingsView() {
   let body = '';
   if (SETTINGS_TAB === 'general') {
     body = `<div class="mob-scroll">
-      <div class="card">
-        <div class="lbl">ظاهر برنامه</div>
-        <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${curTheme === k ? ' on' : ''}" onclick="setThemePreference('${k}')">${n}</button>`).join('')}</div>
-      </div>
-      <div class="card">
-        <div class="lbl">واحد پول</div>
-        <div class="cards two">${[['irt', 'تومان'], ['irr', 'ریال']].map(([k, n]) => `<button type="button" class="opt${LEDGER_STATE.cur === k ? ' on' : ''}" onclick="setCurrencyUnit('${k}')">${n}</button>`).join('')}</div>
-        <p class="hint">همه مبلغ‌ها به ریال ذخیره می‌شوند و تغییر واحد پول محاسبات را تغییر نمی‌دهد.</p>
-      </div>
-      <div class="card">
-        <div class="lbl">رند کردن و تعداد ارقام اعشار</div>
-        <div class="cards two">
-          <button type="button" class="opt${curDp === 2 ? ' on' : ''}" onclick="setDisplayDecimals(2)">۲ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵)</small></button>
-          <button type="button" class="opt${curDp === 3 ? ' on' : ''}" onclick="setDisplayDecimals(3)">۳ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵۴)</small></button>
+      <div class="cards-grid">
+        <div class="card">
+          <div class="lbl">ظاهر برنامه</div>
+          <div class="cards two">${[['light', 'روشن'], ['dark', 'تاریک'], ['auto', 'خودکار']].map(([k, n]) => `<button type="button" class="opt${curTheme === k ? ' on' : ''}" onclick="setThemePreference('${k}')">${n}</button>`).join('')}</div>
         </div>
-        <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
+        <div class="card">
+          <div class="lbl">واحد پول</div>
+          <div class="cards two">${[['irt', 'تومان'], ['irr', 'ریال']].map(([k, n]) => `<button type="button" class="opt${LEDGER_STATE.cur === k ? ' on' : ''}" onclick="setCurrencyUnit('${k}')">${n}</button>`).join('')}</div>
+          <p class="hint">همه مبلغ‌ها به ریال ذخیره می‌شوند و تغییر واحد پول محاسبات را تغییر نمی‌دهد.</p>
+        </div>
+        <div class="card">
+          <div class="lbl">رند کردن و تعداد ارقام اعشار</div>
+          <div class="cards two">
+            <button type="button" class="opt${curDp === 2 ? ' on' : ''}" onclick="setDisplayDecimals(2)">۲ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵)</small></button>
+            <button type="button" class="opt${curDp === 3 ? ' on' : ''}" onclick="setDisplayDecimals(3)">۳ رقم اعشار <small style="color:inherit;opacity:.85">(۱٫۲۵۴)</small></button>
+          </div>
+          <p class="hint">فقط نمایش و گزارش‌ها را تغییر می‌دهد؛ دقت هزارم در حافظه ثابت می‌ماند و جابه‌جایی مکرر اشتباهی در محاسبات ایجاد نمی‌کند.</p>
+        </div>
       </div>
     </div>`;
   } else if (SETTINGS_TAB === 'shops') {
@@ -813,7 +1273,7 @@ function renderSettingsView() {
         <p class="hint">حساب، اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل ذخیره می‌شود.</p>
         <button type="button" class="pri wide" style="margin:8px 0 4px" onclick="openShopForm(null,'set')">+ افزودن مغازه جدید</button>
       </div>
-      ${SHOPS_REGISTRY.shops.map(s => buildShopCardHtml(s, false)).join('')}
+      <div class="cards-grid">${SHOPS_REGISTRY.shops.map(s => buildShopCardHtml(s, false)).join('')}</div>
     </div>`;
   } else if (SETTINGS_TAB === 'rates') {
     const rtCnt = LEDGER_STATE.units.filter(u => u[0] !== 'irr' && LEDGER_STATE.rt[u[0]] > 0).length;

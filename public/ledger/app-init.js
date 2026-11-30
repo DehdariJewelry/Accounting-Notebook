@@ -44,7 +44,8 @@ function renderApp() {
   }
   if (ACTIVE_VIEW === 'newperson') {
     updateNewPersonDuplicateHint();
-    if (byId('np_name') && !NEW_PERSON_FORM.name) byId('np_name').focus();
+    const focusEl = NEW_PERSON_FORM.role === 'lab' ? byId('np_biz') : byId('np_fn');
+    if (focusEl && !NEW_PERSON_FORM.editId && !focusEl.value) focusEl.focus();
   }
   if (ACTIVE_VIEW === 'newshop') {
     updateShopDuplicateHint();
@@ -68,6 +69,42 @@ function renderApp() {
   }
   syncWithHost();
   syncHostNavDepth();
+  syncHostDirtyState();
+}
+
+function hasUnsavedFormChanges() {
+  if (typeof HOST_UPDATE_APPLYING !== 'undefined' && HOST_UPDATE_APPLYING) return false;
+  const hasVal = id => {
+    const el = byId(id);
+    if (!el) return false;
+    if (el.dataset && +el.dataset.r > 0) return true;
+    return String(el.value || '').trim().length > 0;
+  };
+  if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
+    if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
+    return ['fq', 'fw', 'tot', 'mz', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'fq2', 'pf_val'].some(hasVal);
+  }
+  if (ACTIVE_VIEW === 'newperson') {
+    return ['np_fn', 'np_ln', 'np_biz', 'np_ph', 'np_nc', 'np_note'].some(hasVal);
+  }
+  if (ACTIVE_VIEW === 'openbal') {
+    if (OPENING_BAL_FORM && Array.isArray(OPENING_BAL_FORM.items) && OPENING_BAL_FORM.items.length > 0) return true;
+    return ['ob_fw', 'ob_fq', 'ob_nt'].some(hasVal);
+  }
+  if (ACTIVE_VIEW === 'newshop') {
+    return ['sh_name', 'sh_addr', 'sh_phone', 'sh_note'].some(hasVal);
+  }
+  return false;
+}
+
+function syncHostDirtyState() {
+  const dirty = hasUnsavedFormChanges();
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'gl:dirty-sync', dirty }, window.location.origin);
+    }
+  } catch (e) {}
+  return dirty;
 }
 
 function renderStorageWarningBanner() {
@@ -91,11 +128,12 @@ function initTouchGestures() {
   const THRESHOLD = 72;
 
   const getTabTrack = () => {
+    if (ACTIVE_VIEW === 'people') return { list: ['list', 'search'], get: () => PEOPLE_VIEW_MODE, set: v => { PEOPLE_VIEW_MODE = v; } };
     if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
     if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
-    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
+    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'fin', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
     return null;
   };
 
@@ -222,6 +260,15 @@ setInterval(() => {
     if (hd) hd.textContent = formatJalaliFull(now);
   }
 }, 15000);
+
+document.addEventListener('input', () => syncHostDirtyState(), true);
+document.addEventListener('change', () => syncHostDirtyState(), true);
+window.addEventListener('beforeunload', e => {
+  if (hasUnsavedFormChanges()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 
 registerStandaloneNavListener();
 initTouchGestures();
