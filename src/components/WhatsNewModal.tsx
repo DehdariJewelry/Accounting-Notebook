@@ -45,11 +45,11 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="whats-new-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-amber-500/35 bg-[#20252d] text-slate-100 shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-amber-500/35 bg-[#20252d] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#262b33] px-5 py-4">

@@ -16,7 +16,7 @@ function buildShopCardHtml(s, inModal) {
   return `<div class="shop-card${act ? ' act' : ''}">
     <div class="shop-card-top">
       <div class="shop-card-title">${escapeHtml(s.name)}</div>
-      ${act ? '<span class="shop-act-mark"><span class="shop-act-dot" aria-hidden="true"></span>مغازه فعال</span>' : '<small>غیرفعال</small>'}
+      ${act ? '<span class="shop-act-mark">مغازه فعال</span>' : '<small>غیرفعال</small>'}
     </div>
     <div class="shop-card-info">${infoParts.join('')}</div>
     <div class="shop-card-acts">

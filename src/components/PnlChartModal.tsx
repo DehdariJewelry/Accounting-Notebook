@@ -280,19 +280,10 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
               <h2 id="pnl-chart-title" className="text-base sm:text-lg font-extrabold leading-tight truncate">
                 نمودار مالی سود و زیان
               </h2>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
-                <span
-                  className={`inline-flex items-center rounded-md border px-2 py-0.5 font-semibold ${
-                    isDark
-                      ? 'border-[#253247] bg-[#0f1520] text-[#93c5fd]'
-                      : 'border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af]'
-                  }`}
-                >
-                  مغازه: {data.shopName}
-                </span>
-                <span className={isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}>
-                  واحد نمایش: {unitLabel}
-                </span>
+              <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                <span className="font-semibold">مغازه: {data.shopName}</span>
+                <span aria-hidden="true">·</span>
+                <span>واحد نمایش: {unitLabel}</span>
               </div>
             </div>
           </div>
@@ -312,9 +303,9 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5 space-y-4">
+        <div className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5 sm:py-4 space-y-3 sm:space-y-4">
           {/* Controls Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div
               className={`inline-flex ${rCtrl} border p-1 ${
                 isDark ? 'border-[#253247] bg-[#0f1520]' : 'border-[#dde3ec] bg-white'
@@ -373,7 +364,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           </div>
 
           {/* KPI Summary Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             <div
               className={`${rCard} border p-3 ${boxCls}`}
             >
@@ -495,7 +486,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
               </div>
             ) : (
               <>
-                <div dir="ltr" className="h-[290px] sm:h-[350px] w-full">
+                <div dir="ltr" className="h-[210px] sm:h-[300px] lg:h-[350px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={series} margin={{ top: 12, right: 14, left: 6, bottom: 12 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />

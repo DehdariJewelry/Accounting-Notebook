@@ -410,7 +410,7 @@ function renderOpeningBalanceView() {
 
   return `<div class="mob-pane"><div class="top"><button class="sm" onclick="${canDelNew ? 'cancelPendingNewPerson()' : 'goBackOneStep(false)'}">بازگشت</button><h2>مانده اول دوره · ${escapeHtml(person.name)}</h2></div>
     <div class="mob-scroll">
-      <div class="card" style="border-color:${isPend ? 'var(--w)' : 'var(--ac)'}">
+      <div class="callout${isPend ? ' warn' : ''}">
         <small>${isPend
           ? 'ورود مانده اول دوره الزامی است: هر نماد را با بدهکار یا بستانکار اضافه و تأیید نهایی کنید یا «حساب صفر» بزنید.'
           : (OPENING_BAL_FORM.hasExisting ? 'ویرایش مانده اول دوره با تأیید دومرحله‌ای انجام می‌شود (نمادهای دارای معامله قفل هستند).' : 'ثبت مانده اول دوره برای هر نماد با وضعیت بدهکار یا بستانکار.')}</small>
@@ -434,11 +434,11 @@ function renderOpeningBalanceView() {
       </div>
     </div>
     <div class="subbar">
-      <div class="subbar-actions">
-        <button type="button" class="pri wide" onclick="submitOpeningBalance()" style="font-size:14px">تأیید نهایی مانده</button>
-        <button type="button" class="wide" onclick="confirmZeroOpeningBalance()" style="font-size:13.5px">تأیید مانده اول دوره صفر (حساب صفر)</button>
+      <div class="subbar-actions tri">
+        <button type="button" class="pri wide" onclick="submitOpeningBalance()">تأیید نهایی مانده</button>
+        <button type="button" class="wide" onclick="confirmZeroOpeningBalance()">حساب صفر (مانده صفر)</button>
         ${canDelNew
-          ? `<button type="button" class="bad wide" style="font-size:13px" onclick="cancelPendingNewPerson()">انصراف و حذف شخص تازه ثبت‌شده</button>`
+          ? `<button type="button" class="bad wide" onclick="cancelPendingNewPerson()">انصراف و حذف شخص</button>`
           : `<button type="button" class="bad wide" onclick="navigateBackFromOpeningBalance(false)">انصراف</button>`}
       </div>
     </div></div>`;

@@ -27,13 +27,14 @@ function renderApp() {
   byId('m').innerHTML = viewMap[ACTIVE_VIEW]();
 
   if (ACTIVE_VIEW === 'form') {
-    if (FORM_STATE.step === 1 && !FORM_STATE.edit) {
+    if (FORM_STATE.step === 1) {
       renderPersonSelector('pid');
     } else {
       renderPersonSelector('pid');
       if (FORM_STATE.mode === 'tr') renderPersonSelector('pid2');
       renderTransactionFields();
       if (FORM_STATE._draft) restoreFormDraft();
+      if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
       renderTwoSidedCard();
       updateTopPersonCard();
       if (FORM_STATE._draft) {
@@ -137,10 +138,14 @@ function initTouchGestures() {
     return null;
   };
 
-  const resetCard = el => {
-    if (!el) return;
-    el.classList.remove('swiping', 'sw-act-l', 'sw-act-r', 'sw-danger');
-    el.style.transform = '';
+  const resetCard = (el, slot) => {
+    if (el) {
+      el.classList.remove('swiping', 'sw-dir-l', 'sw-dir-r', 'sw-act-l', 'sw-act-r', 'sw-danger');
+      el.style.transform = '';
+    }
+    if (slot) {
+      slot.classList.remove('swiping', 'sw-dir-l', 'sw-dir-r', 'sw-act-l', 'sw-act-r', 'sw-danger');
+    }
   };
 
   root.addEventListener('touchstart', e => {
@@ -148,12 +153,14 @@ function initTouchGestures() {
     if (e.target.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
     const t = e.touches[0];
     const card = e.target.closest('.swipe-card');
+    const slot = card ? card.closest('.swipe-slot') : null;
     sw = {
       sx: t.clientX,
       sy: t.clientY,
       dx: 0,
       dy: 0,
       card,
+      slot,
       mode: card ? 'pending-card' : 'pending-tab',
       buzzed: false
     };
@@ -173,21 +180,34 @@ function initTouchGestures() {
       const ratio = sw.mode === 'pending-card' ? 1.35 : 1.7;
       if (Math.abs(sw.dx) > 14 && Math.abs(sw.dx) > Math.abs(sw.dy) * ratio) {
         sw.mode = sw.mode === 'pending-card' ? 'card' : 'tab';
-        if (sw.mode === 'card' && sw.card) sw.card.classList.add('swiping');
+        if (sw.mode === 'card' && sw.card) {
+          sw.card.classList.add('swiping');
+          if (sw.slot) sw.slot.classList.add('swiping');
+        }
       } else {
         return;
       }
     }
 
     if (sw.mode === 'card' && sw.card) {
-      const clamped = Math.max(-96, Math.min(96, sw.dx));
+      const clamped = Math.max(-108, Math.min(108, sw.dx));
       sw.card.style.transform = `translateX(${clamped}px)`;
+      const hasDirL = clamped < -10;
+      const hasDirR = clamped > 10;
       const isLeft = clamped <= -THRESHOLD;
       const isRight = clamped >= THRESHOLD;
       const isDanger = sw.card.hasAttribute('data-txid') && sw.card.getAttribute('data-srch') !== '1';
-      sw.card.classList.toggle('sw-act-l', isLeft);
-      sw.card.classList.toggle('sw-act-r', isRight);
-      sw.card.classList.toggle('sw-danger', isRight && isDanger);
+      const targetEl = sw.slot || sw.card;
+      targetEl.classList.toggle('sw-dir-l', hasDirL);
+      targetEl.classList.toggle('sw-dir-r', hasDirR);
+      targetEl.classList.toggle('sw-act-l', isLeft);
+      targetEl.classList.toggle('sw-act-r', isRight);
+      targetEl.classList.toggle('sw-danger', hasDirR && isDanger);
+      if (sw.slot && sw.card !== sw.slot) {
+        sw.card.classList.toggle('sw-act-l', isLeft);
+        sw.card.classList.toggle('sw-act-r', isRight);
+        sw.card.classList.toggle('sw-danger', hasDirR && isDanger);
+      }
       if ((isLeft || isRight) && !sw.buzzed) {
         sw.buzzed = true;
         try { if (navigator.vibrate) navigator.vibrate(10); } catch (x) {}
@@ -204,7 +224,7 @@ function initTouchGestures() {
     if (cur.mode === 'card' && cur.card) {
       const card = cur.card;
       const dx = cur.dx;
-      resetCard(card);
+      resetCard(card, cur.slot);
       if (Math.abs(dx) < THRESHOLD) return;
       if (card.hasAttribute('data-txid')) {
         const id = +card.getAttribute('data-txid');
@@ -247,7 +267,7 @@ function initTouchGestures() {
 
   root.addEventListener('touchend', endSwipe, { passive: true });
   root.addEventListener('touchcancel', () => {
-    if (sw && sw.card) resetCard(sw.card);
+    if (sw) resetCard(sw.card, sw.slot);
     sw = null;
   }, { passive: true });
 }

@@ -34,9 +34,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-prompt-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-amber-500/45 bg-[#20252d] text-slate-100 shadow-2xl">
+      <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-amber-500/45 bg-[#20252d] text-slate-100 shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#262b33] px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">

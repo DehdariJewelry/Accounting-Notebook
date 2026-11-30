@@ -29,7 +29,7 @@ const formatTxDescription = t => {
   if (d.duo && d.linkP && !d.lg && !d.autoRcv) {
     parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
   }
-  if (d.autoRcv) parts.push('تحویل فیزیکی کالا در معامله دوطرفه');
+  if (d.autoRcv) parts.push(d.duo ? 'تحویل فیزیکی کالا در معامله دوطرفه' : 'تحویل فیزیکی کالا (تأیید دریافت در خرید)');
   if (d.rf) parts.push('از: ' + d.rf);
   if (d.pt) parts.push('به: ' + d.pt);
   if (d.wt && !d.it && !d.tu) parts.push('وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم');
@@ -53,14 +53,53 @@ function editTransaction(id) {
   if (x.k === 'bounce' || (x.d && x.d.adj)) return showAlert('این ردیف مستقیم قابل ویرایش نیست.');
   if (x.d && x.d.bn) return showAlert('چک برگشتی قابل ویرایش نیست.');
 
-  const all = LEDGER_STATE.tx.filter(t => t.id === x.id || (x.g != null && t.g === x.g));
+  const groupSet = new Set();
+  if (x.g != null) groupSet.add(x.g);
+  const addGrp = gId => {
+    if (gId != null && LEDGER_STATE.tx.some(t => t.g === gId && !t.void)) groupSet.add(gId);
+  };
+  const seedRows = LEDGER_STATE.tx.filter(t => t.id === x.id || (x.g != null && t.g === x.g && !t.void));
+  seedRows.forEach(r => {
+    const rd = r.d || {};
+    addGrp(rd.linkG);
+    addGrp(rd.rcvG);
+    addGrp(rd.linkBuyG);
+    addGrp(rd.linkSellG);
+  });
+  // Expand once more from connected groups (e.g. sell -> buy -> rcvG)
+  LEDGER_STATE.tx.forEach(r => {
+    if (!r.void && r.g != null && groupSet.has(r.g)) {
+      const rd = r.d || {};
+      addGrp(rd.linkG);
+      addGrp(rd.rcvG);
+      addGrp(rd.linkBuyG);
+      addGrp(rd.linkSellG);
+    }
+  });
+
+  const all = LEDGER_STATE.tx.filter(t => !t.void && (t.id === x.id || (t.g != null && groupSet.has(t.g))));
   const legs = all.filter(t => !(t.d && t.d.adj));
-  const m = x.k || (x.v > 0 ? 'pay' : 'recv');
+  const buyMain = legs.find(t => t.k === 'buy' && t.u === 'irr' && t.d && t.d.it);
+  const sellMain = legs.find(t => t.k === 'sell' && t.u === 'irr' && t.d && t.d.it);
+  const rcvLeg = legs.find(t => t.k === 'recv' && t.d && t.d.autoRcv);
+  const isFullDuo = !!(buyMain && sellMain);
+
+  let main = x, otherMain = null;
+  if (isFullDuo) {
+    if (x.g === sellMain.g) { main = sellMain; otherMain = buyMain; }
+    else { main = buyMain; otherMain = sellMain; }
+  } else if (x.d && x.d.autoRcv && buyMain) {
+    main = buyMain;
+  } else {
+    const m0 = x.k || (x.v > 0 ? 'pay' : 'recv');
+    if (['buy', 'sell', 'cv'].includes(m0)) {
+      main = legs.find(t => (t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu)) || x;
+    }
+  }
+
+  const m = main.k || (main.v > 0 ? 'pay' : 'recv');
   const pmd = ['buy', 'sell', 'cv'].includes(m);
-  const main = pmd
-    ? (legs.find(t => (t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu)) || x)
-    : m === 'tr' ? x : x;
-  const other = m === 'tr' ? legs.find(t => t.id !== main.id) : null;
+  const other = !isFullDuo && m === 'tr' ? legs.find(t => t.g === main.g && t.id !== main.id) : null;
   const md = main.d || {};
   const isPayTrEdit = m === 'tr' && (md.from != null || main.v > 0);
   const trPid2 = m === 'tr' ? (other ? other.p : (isPayTrEdit ? (md.from || 0) : (md.to || 0))) : 0;
@@ -75,13 +114,34 @@ function editTransaction(id) {
     u0 = md.cg.items[0].u;
   }
 
+  let pfMode0 = 'pct', pfVal0 = '', pfAmtR0 = 0, duoTotR0 = 0;
+  if (isFullDuo && otherMain) {
+    const savedMode = ['pct', 'amt', 'tot'].includes(md.pft) ? md.pft : '';
+    const buyTot = Math.abs(buyMain.v);
+    const sellTot = Math.abs(sellMain.v);
+    const prof = md.pf != null ? Math.round(md.pf) : Math.max(0, sellTot - buyTot);
+    if (savedMode === 'pct' && md.pfv != null) {
+      pfMode0 = 'pct';
+      pfVal0 = String(md.pfv);
+    } else if (savedMode === 'tot') {
+      pfMode0 = 'tot';
+      duoTotR0 = Math.round(md.pfv || Math.abs(otherMain.v));
+    } else if (savedMode === 'amt') {
+      pfMode0 = 'amt';
+      pfAmtR0 = Math.round(md.pfv != null ? md.pfv : prof);
+    } else {
+      pfMode0 = 'amt';
+      pfAmtR0 = prof;
+    }
+  }
+
   NAV_STACK.push(snapshotNavEntry(['form', 'newperson', 'newshop', 'openbal'].includes(ACTIVE_VIEW)));
   ACTIVE_VIEW = 'form';
   FORM_STATE = {
     mode: m,
     baseMode: m === 'tr' ? (isPayTrEdit ? 'pay' : 'recv') : m,
     pid: main.p,
-    pid2: m === 'tr' ? trPid2 : (other ? other.p : 0),
+    pid2: isFullDuo ? otherMain.p : (m === 'tr' ? trPid2 : (other ? other.p : 0)),
     step: 2,
     originStep1: false,
     u: u0,
@@ -92,7 +152,14 @@ function editTransaction(id) {
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
     party: md.rf || md.pt || '',
-    edit: { ids: all.map(t => t.id), main: main.id }
+    duo: isFullDuo,
+    duoRcv: !!rcvLeg,
+    pfMode: pfMode0,
+    pfVal: pfVal0,
+    pfAmtR: pfAmtR0,
+    duoTotR: duoTotR0,
+    ret: 'person',
+    edit: { ids: all.map(t => t.id), main: main.id, returnPid: x.p }
   };
   ACTIVE_PERSON_ID = main.p;
   renderApp();
@@ -213,6 +280,8 @@ function populateEditForm(x, all) {
   setVal('fd', formatJalaliIso(x.t));
   updateDateInputPreview('fd');
   setVal('nt', x.n || '');
+  if (FORM_STATE.duo && typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
+  if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
 }
 
 async function toggleVoidTransaction(id) {
