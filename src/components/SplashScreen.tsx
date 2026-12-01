@@ -202,7 +202,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
         </div>
 
         {/* Brand title & subtitle */}
-        <h1 className="gl-splash-title mt-7 text-2xl font-bold tracking-tight text-[#f4f6fa] sm:text-[28px] text-balance">
+        <h1 className="gl-splash-title mt-7 text-2xl font-bold text-[#f4f6fa] sm:text-[28px] text-balance">
           دفتر حساب طلافروشی
         </h1>
         <p className="gl-splash-sub mt-2.5 text-xs font-medium text-slate-300/80 sm:text-sm">

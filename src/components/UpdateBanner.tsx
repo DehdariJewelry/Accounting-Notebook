@@ -33,17 +33,6 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     }
   }, [visible, hasUnsavedChanges]);
 
-  useEffect(() => {
-    if (!visible || updating) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [visible, updating, onDismiss]);
-
   if (!visible) return null;
 
   const addedList = remoteReleaseNotes?.added ?? [];
@@ -108,9 +97,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             onClick={onDismiss}
             disabled={updating}
             aria-label="بستن پیام نسخه جدید"
-            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-40"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -183,9 +172,14 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={handleConfirmClick}
             disabled={updating}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-amber-300 active:scale-[0.99] disabled:opacity-70"
+            aria-busy={updating}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-amber-500 disabled:active:scale-100"
           >
-            <Download className="h-4 w-4 shrink-0" />
+            {updating ? (
+              <RefreshCw className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
             <span>
               {updating
                 ? 'در حال بررسی و نصب…'
@@ -198,7 +192,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={onDismiss}
             disabled={updating}
-            className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50"
+            className="shrink-0 cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white/5 disabled:active:scale-100"
           >
             بعداً
           </button>

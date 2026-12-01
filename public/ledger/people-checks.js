@@ -1,5 +1,5 @@
 // ================= چک‌ها و مدیریت اشخاص =================
-const getOpenChecks = () => LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.pm === 'چک' && !t.d.cl && !t.d.bn).sort((a, b) => a.d.cd - b.d.cd);
+const getOpenChecks = () => LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.pm === 'چک' && !t.d.cl && !t.d.bn).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
 
 let CHECK_ACTION_LOCK = 0;
 async function markCheckBounced(id) {
@@ -41,15 +41,24 @@ async function markCheckBounced(id) {
   }
 }
 
-function markCheckCleared(id) {
-  const t = LEDGER_STATE.tx.find(x => x.id === id);
-  if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
-  const now = Date.now();
-  t.d.cl = now;
-  t.mt = now;
-  appendAuditLog('وصول چک ' + getPersonName(t.p) + ' ' + (t.d.ck || ''));
-  saveLedger();
-  renderApp();
+async function markCheckCleared(id) {
+  if (CHECK_ACTION_LOCK) return;
+  CHECK_ACTION_LOCK = 1;
+  try {
+    const t = LEDGER_STATE.tx.find(x => x.id === id);
+    if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
+    if (!await showConfirm(`وصول چک ${t.d.ck || ''} به مبلغ ${formatUnitAmount(t.v, t.u)} ثبت شود؟` + (t.d.pend ? '\nبا وصول این چک معلق، مبلغ آن در مانده حساب اعمال می‌شود.' : ''))) return;
+    const freshTx = LEDGER_STATE.tx.find(x => x.id === id);
+    if (!freshTx || freshTx.void || !freshTx.d || freshTx.d.bn || freshTx.d.cl) return;
+    const now = Date.now();
+    freshTx.d.cl = now;
+    freshTx.mt = now;
+    appendAuditLog('وصول چک ' + getPersonName(freshTx.p) + ' ' + (freshTx.d.ck || ''));
+    saveLedger();
+    renderApp();
+  } finally {
+    CHECK_ACTION_LOCK = 0;
+  }
 }
 
 const findDuplicatePerson = (name, excludedId) => {
@@ -290,13 +299,17 @@ async function submitNewPersonImpl() {
   const dup = findDuplicatePerson(name, editId);
   if (dup) {
     if (!editId && dup.arch) {
+      if (nc) {
+        const dupNc = findDuplicateNationalCode(nc, dup.id);
+        if (dupNc) return showAlert(`کدملی واردشده قبلاً برای «${dupNc.name}» ثبت شده است.`);
+      }
       if (!await showConfirm(`شخصی با نام «${dup.name}» در بایگانی وجود دارد. از بایگانی خارج و انتخاب شود؟`)) return;
       dup.arch = 0;
       dup.mt = Date.now();
       dup.role = role;
-      if (fn) dup.fn = fn;
-      if (ln) dup.ln = ln;
-      if (biz) dup.biz = biz;
+      if (fn) dup.fn = fn; else delete dup.fn;
+      if (ln) dup.ln = ln; else delete dup.ln;
+      if (biz) dup.biz = biz; else delete dup.biz;
       if (nc) dup.nc = nc;
       if (ph) dup.ph = ph;
       if (note && !dup.note) dup.note = note;
@@ -377,17 +390,28 @@ function openAddPersonFromSearch() { openNewPerson(PEOPLE_QUERY); }
 function renameActivePerson() { openEditPersonView(ACTIVE_PERSON_ID); }
 
 async function archiveActivePerson() {
-  const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
-  if (!await showConfirm(`«${p.name}» بایگانی شود؟ از لیست‌ها و فرم‌ها کنار می‌رود، ولی تاریخچه و مانده‌اش در صورتحساب می‌ماند.`)) return;
-  p.arch = 1;
-  p.mt = Date.now();
-  appendAuditLog('بایگانی ' + p.name);
-  saveLedger();
-  navigateTo('people', 0, { commit: true });
+  if (PERSON_DELETE_LOCK) return;
+  PERSON_DELETE_LOCK = 1;
+  try {
+    const pid = ACTIVE_PERSON_ID;
+    const p = LEDGER_STATE.people.find(x => x.id === pid);
+    if (!p) return;
+    if (!await showConfirm(`«${p.name}» بایگانی شود؟ از لیست‌ها و فرم‌ها کنار می‌رود، ولی تاریخچه و مانده‌اش در صورتحساب می‌ماند.`)) return;
+    const freshP = LEDGER_STATE.people.find(x => x.id === pid);
+    if (!freshP) return;
+    freshP.arch = 1;
+    freshP.mt = Date.now();
+    appendAuditLog('بایگانی ' + freshP.name);
+    saveLedger();
+    navigateTo('people', 0, { commit: true });
+  } finally {
+    PERSON_DELETE_LOCK = 0;
+  }
 }
 
 function unarchivePerson(id) {
   const p = LEDGER_STATE.people.find(x => x.id === id);
+  if (!p) return;
   p.arch = 0;
   p.mt = Date.now();
   appendAuditLog('بازگردانی از بایگانی ' + p.name);
@@ -400,19 +424,29 @@ async function deleteActivePerson() {
   if (PERSON_DELETE_LOCK) return;
   PERSON_DELETE_LOCK = 1;
   try {
-    const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID), b = getPersonBalance(ACTIVE_PERSON_ID);
+    const pid = ACTIVE_PERSON_ID;
+    const p = LEDGER_STATE.people.find(x => x.id === pid), b = getPersonBalance(pid);
     if (!p) return;
-    const k = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID).length;
+    const k = LEDGER_STATE.tx.filter(t => t.p === pid).length;
     if (Object.keys(b).some(x => b[x])) return showAlert('این شخص هنوز مانده دارد. ابتدا تسویه کنید، یا او را بایگانی کنید.');
-    if (LEDGER_STATE.tx.some(t => t.p !== ACTIVE_PERSON_ID && t.d && (t.d.to === ACTIVE_PERSON_ID || t.d.from === ACTIVE_PERSON_ID || t.d.linkP === ACTIVE_PERSON_ID))) {
+    if (LEDGER_STATE.tx.some(t => t.p === pid && !t.void && t.d && t.d.pm === 'چک' && !t.d.cl && !t.d.bn)) {
+      return showAlert('این شخص چک باز (در انتظار وصول) دارد. ابتدا وضعیت چک‌ها را مشخص کنید، یا او را بایگانی کنید.');
+    }
+    if (LEDGER_STATE.tx.some(t => t.p !== pid && t.d && (t.d.to === pid || t.d.from === pid || t.d.linkP === pid))) {
       return showAlert('در حواله‌ها یا معاملات دوطرفه اشخاص دیگر به این شخص اشاره شده است؛ به‌جای حذف، او را بایگانی کنید.');
     }
     if (!await showConfirm(`حذف «${p.name}»؟\n` + (k ? `${k} تراکنش تسویه‌شده او هم برای همیشه حذف می‌شود.` : 'این شخص تراکنشی ندارد.'))) return;
     if (((await showPrompt(`تأیید نهایی: نام شخص را دقیقاً بنویسید\n(${p.name})`, '')) || '').trim() !== p.name) return showAlert('نام مطابقت نداشت؛ حذف انجام نشد.');
-    appendAuditLog('حذف ' + p.name);
-    LEDGER_STATE.dead[p.uid] = Date.now();
-    LEDGER_STATE.people = LEDGER_STATE.people.filter(x => x.id !== ACTIVE_PERSON_ID);
-    LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => t.p !== ACTIVE_PERSON_ID);
+    const freshP = LEDGER_STATE.people.find(x => x.id === pid);
+    if (!freshP) return;
+    const freshB = getPersonBalance(pid);
+    if (Object.keys(freshB).some(x => freshB[x]) || LEDGER_STATE.tx.some(t => t.p === pid && !t.void && t.d && t.d.pm === 'چک' && !t.d.cl && !t.d.bn)) {
+      return showAlert('وضعیت حساب یا چک‌های این شخص تغییر کرده است؛ حذف انجام نشد.');
+    }
+    appendAuditLog('حذف ' + freshP.name);
+    LEDGER_STATE.dead[freshP.uid] = Date.now();
+    LEDGER_STATE.people = LEDGER_STATE.people.filter(x => x.id !== pid);
+    LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => t.p !== pid);
     saveLedger();
     navigateTo('people', 0, { commit: true });
   } finally {
@@ -422,6 +456,7 @@ async function deleteActivePerson() {
 
 function buildPersonShareSummary() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID), b = getPersonBalance(ACTIVE_PERSON_ID);
+  if (!p) return '';
   const roleLbl = getPersonRoleLabel(p.role);
   const lines = [`صورتحساب ${p.name}${roleLbl ? ' [' + roleLbl + ']' : ''} — ${getActiveShop().name}`, 'تاریخ: ' + toPersianDigits(getTodayJalali()) + ' (' + formatJalaliFull(Date.now()) + ')', ''];
   LEDGER_STATE.units.map(u => u[0]).filter(k => b[k]).forEach(k => lines.push(`${formatUnitAmount(b[k], k)} — ${formatBalanceDirection(b[k])}`));
@@ -437,7 +472,7 @@ function buildPersonShareSummary() {
         const det = buildUnifiedDocDetailLines(t, leg2).slice(0, 2).join(' · ');
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(leg2.v, leg2.u)} ⇄ ${formatUnitAmount(t.v, t.u)}${det ? ' — ' + det : ''}`);
       } else {
-        const tag = t.d && t.d.bn ? ' [برگشت خورد — بدون اثر]' : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
+        const tag = t.d && t.d.bn ? (t.d.pend ? ' [برگشت خورد — بدون اثر]' : ' [برگشت خورد]') : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
       }
     });

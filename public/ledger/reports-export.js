@@ -18,11 +18,13 @@ function getMonthRange(ts) {
   return [new Date(g[0], g[1] - 1, g[2], 0, 0, 0, 0).getTime(), new Date(h[0], h[1] - 1, h[2], 23, 59, 59, 999).getTime()];
 }
 
-function parseJalaliDateTime(str, time, end) {
+function parseJalaliDateTime(str, time, end, strictTime) {
   const a = toLatinDigits(str).trim().split(/[\/\-.]/).map(Number);
   if (a.length !== 3 || a.some(isNaN) || !isValidJalaliDate(a[0], a[1], a[2])) return 0;
-  const q = /^(\d{1,2}):(\d{2})$/.exec(toLatinDigits(time || '').trim());
-  const ok = q && +q[1] < 24 && +q[2] < 60;
+  const tTrim = toLatinDigits(time || '').trim();
+  const q = /^(\d{1,2}):(\d{2})$/.exec(tTrim);
+  const ok = !!(q && +q[1] < 24 && +q[2] < 60);
+  if (strictTime && tTrim && !ok) return 0;
   const h = ok ? +q[1] : (end ? 23 : 0), m = ok ? +q[2] : (end ? 59 : 0);
   const g = jalaliToGregorian(a[0], a[1], a[2]), x = new Date(g[0], g[1] - 1, g[2], h, m, end ? 59 : 0, end ? 999 : 0);
   return isNaN(x) ? 0 : x.getTime();
@@ -77,8 +79,8 @@ function stepReportPeriod(w, d) {
 
 function applyCustomPeriod(w) {
   const o = REPORT_PERIODS[w];
-  const a = parseJalaliDateTime(byId('pa_' + w).value, byId('pt_' + w).value, 0);
-  const b = parseJalaliDateTime(byId('pb_' + w).value, byId('pe_' + w).value, 1);
+  const a = parseJalaliDateTime(byId('pa_' + w).value, byId('pt_' + w).value, 0, true);
+  const b = parseJalaliDateTime(byId('pb_' + w).value, byId('pe_' + w).value, 1, true);
   if (!a || !b) return showAlert('تاریخ یا ساعت نامعتبر است. تاریخ را با دکمه «تقویم» انتخاب کنید و ساعت را مثل 14:30 بنویسید.');
   if (a > b) return showAlert('شروع بازه باید قبل از پایان آن باشد.');
   o.ca = a;
@@ -517,7 +519,7 @@ function buildPersonStatementReport(pid, a, b) {
     : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
   B.push({ t: 'kv', rows: closeRows });
 
-  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه در بخش «اسناد باطل شده» (ابزار حساب) نگهداری می‌شود و در این صورتحساب محاسبه نشد.', c: 'm' });
+  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه در بخش «اسناد باطل‌شده» نگهداری می‌شود و در این صورتحساب محاسبه نشد.', c: 'm' });
   if (!isFinite(b) || b >= Date.now()) {
     const ob = computeOpenObligations(pid);
     if (ob.open.length) {
@@ -674,7 +676,7 @@ function buildPersonInstantBalanceReport(pid) {
   const nonZeroCount = LEDGER_STATE.units.filter(u => b[u[0]]).length;
   const closeWt = formatWeightSummaryLine(b);
   const closeNv = formatNetValuationLine(b);
-  const pendCount = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.d && t.d.pend && !t.d.cl).length;
+  const pendCount = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.d && t.d.pend && !t.d.cl && !t.d.bn).length;
   const sumRows = [
     ['اقلام دارای مانده', nonZeroCount ? toPersianDigits(nonZeroCount) + ' مورد' : { x: 'همه حساب‌ها تسویه (۰)', c: 'd' }]
   ];
@@ -905,8 +907,12 @@ function showBlockingProgressModal(msg) {
 }
 
 async function renderDocumentToCanvases(m, PH, SC, crop) {
-  await document.fonts.load('400 20px VazirEmb');
-  await document.fonts.load('700 20px VazirEmb');
+  try {
+    if (document.fonts && document.fonts.load) {
+      await document.fonts.load('400 20px VazirEmb');
+      await document.fonts.load('700 20px VazirEmb');
+    }
+  } catch (e) {}
   const W = 1000, P = 40, TW = W - 2 * P, pages = [], ends = [];
   const COL = { d: '#15803d', c: '#c62828', w: '#b45309', m: '#475569', k: '#0f172a' };
   let cv, cx, y;
@@ -1133,6 +1139,7 @@ async function exportReportDocument(m, fmt, base) {
       const pg = await renderDocumentToCanvases(m, 3600, 1.5, true);
       for (let i = 0; i < pg.length; i++) {
         const b = await new Promise(r => pg[i].toBlob(r, 'image/png'));
+        if (!b) throw new Error('حافظه دستگاه برای ساخت تصویر کافی نیست.');
         saveBlob(b, name + (pg.length > 1 ? '_بخش-' + (i + 1) : '') + '.png');
         if (pg.length > 1) await sleepMs(400);
       }
@@ -1243,12 +1250,24 @@ function buildBackupFileName(ts) {
   return 'دفتر-حساب_' + sanitizeFileName(getActiveShop().name) + '_پشتیبان_' + formatJalaliIso(ts).replace(/\//g, '-') + '_' + [x.getHours(), x.getMinutes(), x.getSeconds()].map(v => String(v).padStart(2, '0')).join('-') + '.json';
 }
 
+function getMinMaxTimestamps(txList) {
+  let minT = Infinity, maxT = -Infinity;
+  for (let i = 0; i < txList.length; i++) {
+    const t = txList[i] && txList[i].t;
+    if (Number.isFinite(t)) {
+      if (t < minT) minT = t;
+      if (t > maxT) maxT = t;
+    }
+  }
+  return { first: minT === Infinity ? 0 : minT, last: maxT === -Infinity ? 0 : maxT };
+}
+
 function createShopBackup() {
-  const data = deepClone(LEDGER_STATE), tt = data.tx.map(t => t.t), now = Date.now(), cs = canonicalJson(data);
+  const data = deepClone(LEDGER_STATE), range = getMinMaxTimestamps(data.tx), now = Date.now(), cs = canonicalJson(data);
   const body = {
     format: 'gold-ledger-backup', version: 2, app: 'دفتر حساب طلافروشی', shopId: ACTIVE_SHOP_ID, shopName: getActiveShop().name, created: now, createdJalali: formatJalaliTimestamp(now),
     counts: { people: data.people.length, tx: data.tx.length, units: data.units.length, log: data.log.length },
-    firstTx: tt.length ? Math.min.apply(null, tt) : 0, lastTx: tt.length ? Math.max.apply(null, tt) : 0,
+    firstTx: range.first, lastTx: range.last,
     checksum: sha256Hex(cs), data
   };
   const text = JSON.stringify(body), back = JSON.parse(text);
@@ -1297,10 +1316,10 @@ function parseBackupFile(text) {
     return { err: 'این فایل، پشتیبان «دفتر حساب» نیست.' };
   }
   if (!Array.isArray(data.people) || !Array.isArray(data.tx)) return { err: 'ساختار فایل ناقص است (اشخاص یا تراکنش‌ها پیدا نشد).' };
-  const n = normalizeLedgerSnapshot(deepClone(data)), dropped = (data.tx.length - n.tx.length) + (data.people.length - n.people.length), tt = n.tx.map(t => t.t);
+  const n = normalizeLedgerSnapshot(deepClone(data)), dropped = (data.tx.length - n.tx.length) + (data.people.length - n.people.length), range = getMinMaxTimestamps(n.tx);
   return {
     data, n, meta, legacy, dropped, sum,
-    info: { people: n.people.length, tx: n.tx.length, first: tt.length ? Math.min.apply(null, tt) : 0, last: tt.length ? Math.max.apply(null, tt) : 0, created: meta ? meta.created : 0 }
+    info: { people: n.people.length, tx: n.tx.length, first: range.first, last: range.last, created: meta ? meta.created : 0 }
   };
 }
 
@@ -1357,6 +1376,7 @@ function parseCsvRows(text) {
 function resolveCsvUnit(rawUnit, rawMeasure) {
   const uNorm = normalizeSearchText(rawUnit);
   const mNorm = normalizeSearchText(rawMeasure);
+  if (!uNorm && !mNorm) return 'irr';
   if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰' || uNorm.includes('آبشده') || (uNorm.includes('طلا') && !uNorm.includes('متفرقه'))) return 'g';
   if (uNorm === 'تومان' || uNorm === 'ریال' || uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول' || uNorm.startsWith('پول (')) return 'irr';
   const hit = LEDGER_STATE.units.find(u => normalizeSearchText(u[1]) === uNorm || normalizeSearchText(u[0]) === uNorm);
@@ -1364,7 +1384,7 @@ function resolveCsvUnit(rawUnit, rawMeasure) {
   if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';
   if (mNorm === 'گرم' && uNorm.includes('پارسیان')) return 'cp';
   if (mNorm === 'گرم' && uNorm.includes('متفرقه')) return 'gm';
-  return 'irr';
+  return null;
 }
 
 function resolveCsvTxKind(rawKind, val) {
@@ -1388,7 +1408,19 @@ function buildCsvImportPlan(text) {
   let hdrRowIdx = -1;
   let hdr = [];
   const findCols = hArr => {
-    const col = (...alts) => hArr.findIndex(h => alts.some(a => h === normalizeSearchText(a) || h.includes(normalizeSearchText(a))));
+    const col = (...alts) => {
+      for (const a of alts) {
+        const na = normalizeSearchText(a);
+        const exact = hArr.findIndex(h => h === na);
+        if (exact >= 0) return exact;
+      }
+      for (const a of alts) {
+        const na = normalizeSearchText(a);
+        const partial = hArr.findIndex(h => h.includes(na));
+        if (partial >= 0) return partial;
+      }
+      return -1;
+    };
     const cPerson = col('طرف حساب', 'نام شخص', 'شخص', 'نام', 'person', 'customer', 'name');
     const cDebt = col('بدهکار (طلب ما)', 'بدهکار', 'طلب', 'debit');
     const cCred = col('بستانکار (بدهی ما)', 'بستانکار', 'بدهی', 'credit');
@@ -1449,9 +1481,12 @@ function buildCsvImportPlan(text) {
       continue;
     }
 
-    const uKey = resolveCsvUnit(cUnit >= 0 ? r[cUnit] : '', cMeas >= 0 ? r[cMeas] : '');
-    const mStr = cMeas >= 0 ? normalizeSearchText(r[cMeas]) : '';
-    const uStr = cUnit >= 0 ? normalizeSearchText(r[cUnit]) : '';
+    const rawUnitVal = cUnit >= 0 ? stripQuote(r[cUnit]) : '';
+    const rawMeasVal = cMeas >= 0 ? stripQuote(r[cMeas]) : '';
+    const uKey = resolveCsvUnit(rawUnitVal, rawMeasVal);
+    if (!uKey) { skipped++; continue; }
+    const mStr = normalizeSearchText(rawMeasVal);
+    const uStr = normalizeSearchText(rawUnitVal);
 
     let rawNum = 0;
     const netStr = cNet >= 0 ? stripQuote(r[cNet]) : '';
@@ -1461,7 +1496,7 @@ function buildCsvImportPlan(text) {
     if (!rawNum) {
       const dv2 = cDebt >= 0 ? Math.abs(parseNumber(stripQuote(r[cDebt]))) : 0;
       const cv2 = cCred >= 0 ? Math.abs(parseNumber(stripQuote(r[cCred]))) : 0;
-      rawNum = dv2 > 0 ? dv2 : (cv2 > 0 ? -cv2 : 0);
+      rawNum = dv2 - cv2;
     }
     if (!rawNum || !isFinite(rawNum)) { skipped++; continue; }
 
@@ -1473,9 +1508,9 @@ function buildCsvImportPlan(text) {
       const dec = getUnitMeta(uKey)[3];
       intVal = Math.round(rawNum * 10 ** dec);
     }
-    if (!intVal) { skipped++; continue; }
+    if (!Number.isSafeInteger(intVal) || !intVal) { skipped++; continue; }
 
-    const ts = cDate >= 0 ? parseJalaliDateTime(r[cDate], cTime >= 0 ? r[cTime] : '', false) : 0;
+    const ts = cDate >= 0 ? parseJalaliDateTime(stripQuote(r[cDate]), cTime >= 0 ? stripQuote(r[cTime]) : '', false) : 0;
     const tVal = ts > 0 ? ts : Date.now() + i;
     const isBalanceSnapshot = cKind < 0;
     const kind = (isBalanceSnapshot || kNorm.includes('ابتدای بازه') || kNorm.includes('اول دوره')) ? 'open' : resolveCsvTxKind(kRaw, intVal);
@@ -1518,7 +1553,7 @@ async function clearLegacySafetyKeys() {
 }
 
 async function addCustomCurrency() {
-  const n = ((await showPrompt('نام ارز جدید:', '')) || '').replace(/[<>&"]/g, '').trim();
+  const n = ((await showPrompt('نام ارز جدید:', '')) || '').replace(/[<>&"'`]/g, '').trim();
   if (!n) return;
   if (LEDGER_STATE.units.some(u => normalizeSearchText(u[1]) === normalizeSearchText(n))) {
     return showAlert(`واحد «${n}» از قبل وجود دارد.`);
@@ -1656,7 +1691,9 @@ async function verifyBackupFile(e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  const r = parseBackupFile(await readFileAsText(f));
+  let txt;
+  try { txt = await readFileAsText(f); } catch (err) { return showAlert('✘ خطا در خواندن فایل.'); }
+  const r = parseBackupFile(txt);
   if (r.err) return showAlert('✘ ' + r.err);
   showAlert('✔ فایل سالم است.\nنام فایل: ' + f.name + '\n' + formatBackupSummary(r));
 }
@@ -1665,7 +1702,9 @@ async function importMergeBackup(e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  const r = parseBackupFile(await readFileAsText(f));
+  let txt;
+  try { txt = await readFileAsText(f); } catch (err) { return showAlert('✘ خطا در خواندن فایل.'); }
+  const r = parseBackupFile(txt);
   if (r.err) return showAlert('✘ ' + r.err);
   if (r.isMigration) {
     if (!await showConfirm(`ادغام بسته مهاجرت «${f.name}»\n${formatBackupSummary(r)}\n\nتراکنش‌ها و اشخاص جدید هر مغازه با اطلاعات فعلی همان مغازه (یا مغازه جدید) ادغام می‌شود. ادامه می‌دهید؟`)) return;
@@ -1706,7 +1745,9 @@ async function importRestoreBackup(e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  const r = parseBackupFile(await readFileAsText(f));
+  let txt;
+  try { txt = await readFileAsText(f); } catch (err) { return showAlert('✘ خطا در خواندن فایل.'); }
+  const r = parseBackupFile(txt);
   if (r.err) return showAlert('✘ ' + r.err);
   if (r.isMigration) {
     if (!await showConfirm(`بازیابی کامل بسته مهاجرت «${f.name}»\n${formatBackupSummary(r)}\n\nهمه مغازه‌های فعلی با مغازه‌های موجود در فایل جایگزین می‌شوند. ادامه می‌دهید؟`)) return;
@@ -1744,7 +1785,9 @@ async function importCsvBackupFile(e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  const plan = buildCsvImportPlan(await readFileAsText(f));
+  let txt;
+  try { txt = await readFileAsText(f); } catch (err) { return showAlert('✘ خطا در خواندن فایل.'); }
+  const plan = buildCsvImportPlan(txt);
   if (plan.err) return showAlert('✘ ' + plan.err);
   if (!await showConfirm(`درون‌ریزی فایل CSV «${f.name}» به مغازه «${getActiveShop().name}»\n\n• ${formatNum(plan.txs.length)} تراکنش آماده ثبت\n• ${formatNum(plan.newPeople.length)} شخص جدید ایجاد می‌شود${plan.skipped ? `\n• ${formatNum(plan.skipped)} سطر خالی یا نامعتبر نادیده گرفته می‌شود` : ''}\n\nاطلاعات فعلی حفظ شده و ردیف‌های CSV به آن‌ها افزوده می‌شوند. ادامه می‌دهید؟`)) return;
 

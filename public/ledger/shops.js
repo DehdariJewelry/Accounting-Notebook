@@ -66,44 +66,51 @@ function cancelShopForm(fromHardwareBack) {
   navigateTo('home', 0, { commit: true });
 }
 
+let SHOP_SUBMIT_LOCK = 0;
 async function submitShopForm() {
-  const name = sanitizeShopText(byId('sh_name') ? byId('sh_name').value : SHOP_FORM.name, 50);
-  const addr = sanitizeShopText(byId('sh_addr') ? byId('sh_addr').value : SHOP_FORM.addr, 140);
-  const phone = sanitizeShopText(byId('sh_phone') ? byId('sh_phone').value : SHOP_FORM.phone, 40);
-  const note = sanitizeShopText(byId('sh_note') ? byId('sh_note').value : SHOP_FORM.note, 140);
-  if (!name) {
-    if (byId('sh_name')) byId('sh_name').focus();
-    return showAlert('نام مغازه را وارد کنید.');
-  }
-  if (SHOPS_REGISTRY.shops.some(x => x.id !== SHOP_FORM.editId && normalizeSearchText(x.name) === normalizeSearchText(name))) {
-    return showAlert('مغازه‌ای با این نام از قبل وجود دارد.');
-  }
+  if (SHOP_SUBMIT_LOCK) return;
+  SHOP_SUBMIT_LOCK = 1;
+  try {
+    const name = sanitizeShopText(byId('sh_name') ? byId('sh_name').value : SHOP_FORM.name, 50);
+    const addr = sanitizeShopText(byId('sh_addr') ? byId('sh_addr').value : SHOP_FORM.addr, 140);
+    const phone = sanitizeShopText(byId('sh_phone') ? byId('sh_phone').value : SHOP_FORM.phone, 40);
+    const note = sanitizeShopText(byId('sh_note') ? byId('sh_note').value : SHOP_FORM.note, 140);
+    if (!name) {
+      if (byId('sh_name')) byId('sh_name').focus();
+      return showAlert('نام مغازه را وارد کنید.');
+    }
+    if (SHOPS_REGISTRY.shops.some(x => x.id !== SHOP_FORM.editId && normalizeSearchText(x.name) === normalizeSearchText(name))) {
+      return showAlert('مغازه‌ای با این نام از قبل وجود دارد.');
+    }
 
-  if (SHOP_FORM.editId) {
-    const sh = SHOPS_REGISTRY.shops.find(x => x.id === SHOP_FORM.editId);
-    if (!sh) return cancelShopForm();
-    sh.name = name;
-    if (addr) sh.addr = addr; else delete sh.addr;
-    if (phone) sh.phone = phone; else delete sh.phone;
-    if (note) sh.note = note; else delete sh.note;
+    if (SHOP_FORM.editId) {
+      const sh = SHOPS_REGISTRY.shops.find(x => x.id === SHOP_FORM.editId);
+      if (!sh) return cancelShopForm();
+      sh.name = name;
+      if (addr) sh.addr = addr; else delete sh.addr;
+      if (phone) sh.phone = phone; else delete sh.phone;
+      if (note) sh.note = note; else delete sh.note;
+      saveShopsRegistry();
+      updateHeaderShopLabel();
+      SETTINGS_TAB = 'shops';
+      navigateTo(SHOP_FORM.ret === 'home' ? 'home' : 'set', 0, { commit: true });
+      return;
+    }
+
+    const id = 's_' + generateUid();
+    const obj = { id, name, created: Date.now() };
+    if (addr) obj.addr = addr;
+    if (phone) obj.phone = phone;
+    if (note) obj.note = note;
+    SHOPS_REGISTRY.shops.push(obj);
     saveShopsRegistry();
-    updateHeaderShopLabel();
-    SETTINGS_TAB = 'shops';
-    navigateTo(SHOP_FORM.ret === 'home' ? 'home' : 'set', 0, { commit: true });
-    return;
+    const retView = SHOP_FORM.ret === 'set' ? 'set' : 'home';
+    if (retView === 'set') SETTINGS_TAB = 'shops';
+    await switchActiveShop(id, retView);
+    await showAlert(`✔ مغازه «${name}» ساخته و به‌عنوان مغازه فعال انتخاب شد.`);
+  } finally {
+    SHOP_SUBMIT_LOCK = 0;
   }
-
-  const id = 's_' + generateUid();
-  const obj = { id, name, created: Date.now() };
-  if (addr) obj.addr = addr;
-  if (phone) obj.phone = phone;
-  if (note) obj.note = note;
-  SHOPS_REGISTRY.shops.push(obj);
-  saveShopsRegistry();
-  const retView = SHOP_FORM.ret === 'set' ? 'set' : 'home';
-  if (retView === 'set') SETTINGS_TAB = 'shops';
-  await switchActiveShop(id, retView);
-  await showAlert(`✔ مغازه «${name}» ساخته و به‌عنوان مغازه فعال انتخاب شد.`);
 }
 
 function renderShopFormView() {
@@ -137,6 +144,41 @@ function renderShopFormView() {
   </div>`;
 }
 
+function resetShopSessionState(targetView) {
+  LEDGER_STATE = null; RAW_STORAGE_DATA = null; STORAGE_FULL = false; CORRUPT_DATA_FLAG = 0; KNOWN_SAVED_REV = 0; MERGE_NOTICE_PENDING = 0; SAVE_PENDING = 0; ACTIVE_SAVE_LOOP = null;
+  STATE_REV_GEN++;
+  BALANCE_CACHE = { g: -1, m: {} };
+  if (typeof PEOPLE_TX_INDEX_CACHE !== 'undefined') PEOPLE_TX_INDEX_CACHE = { g: -1, map: {} };
+  NAV_STACK = [];
+  ACTIVE_VIEW = targetView || 'home';
+  ACTIVE_PERSON_ID = 0;
+  FORM_STATE = {};
+  if (typeof OPENING_BAL_FORM !== 'undefined') OPENING_BAL_FORM = { pid: 0, u: 'g', dir: 'd', items: [], ret: 'people', retForm: null, retKey: '', hasExisting: false };
+  if (typeof NEW_PERSON_FORM !== 'undefined') NEW_PERSON_FORM = { editId: 0, role: 'customer', fn: '', ln: '', nc: '', ph: '', biz: '', note: '', obMode: 'zero', ret: 'people', retForm: null, retKey: '' };
+  PEOPLE_VIEW_MODE = 'list';
+  PEOPLE_QUERY = '';
+  PEOPLE_SEARCH_FIELD = 'all';
+  PEOPLE_ROLE_FILTER = 'all';
+  PEOPLE_RECENT_FILTER = 'all';
+  PEOPLE_SORT_MODE = 'recent';
+  TX_PAGE_LIMIT = 40;
+  TX_VOID_LIMIT = 40;
+  CHECK_STATUS_TAB = 'open';
+  REPORT_TAB = 'per';
+  if (typeof PERSON_TAB !== 'undefined') PERSON_TAB = 'ops';
+  if (typeof STATEMENT_TAB !== 'undefined') STATEMENT_TAB = 'debtors';
+  if (typeof STMT_SELECTED_PID !== 'undefined') STMT_SELECTED_PID = 0;
+  if (typeof STMT_PERSON_QUERY !== 'undefined') STMT_PERSON_QUERY = '';
+  if (typeof BACKUP_TAB !== 'undefined') BACKUP_TAB = 'save';
+  if (typeof FIN_REPORT_SCOPE !== 'undefined') FIN_REPORT_SCOPE = 'all';
+  ACTIVE_REPORT_DOC = null;
+  SETTINGS_EDIT_LOCK = { dv: false, cw: false };
+  REPORT_PERIODS.rep = { k: 'day', a: null };
+  REPORT_PERIODS.pst = { k: 'all', a: null };
+  TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+}
+
+let SHOP_SWITCH_LOCK = 0;
 async function switchActiveShop(id, targetView) {
   if (!SHOPS_REGISTRY.shops.some(s => s.id === id)) return;
   const tv = targetView || 'home';
@@ -144,27 +186,25 @@ async function switchActiveShop(id, targetView) {
     if (ACTIVE_VIEW !== tv) navigateTo(tv, 0, { commit: true });
     return;
   }
-  await flushLedgerSaves();
-  stopSyncListeners();
-  if (ACTIVE_IDB) {
-    try { ACTIVE_IDB.close(); } catch (e) {}
-    ACTIVE_IDB = null;
-  }
-  LEDGER_STATE = null; RAW_STORAGE_DATA = null; STORAGE_FULL = false; CORRUPT_DATA_FLAG = 0; KNOWN_SAVED_REV = 0; MERGE_NOTICE_PENDING = 0; SAVE_PENDING = 0; ACTIVE_SAVE_LOOP = null;
-  STATE_REV_GEN++;
-  BALANCE_CACHE = { g: -1, m: {} };
-  NAV_STACK = [];
-  ACTIVE_VIEW = tv; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_VIEW_MODE = 'list'; PEOPLE_QUERY = ''; PEOPLE_SEARCH_FIELD = 'all'; PEOPLE_ROLE_FILTER = 'all'; PEOPLE_RECENT_FILTER = 'all'; TX_PAGE_LIMIT = 40; TX_VOID_LIMIT = 40; CHECK_STATUS_TAB = 'open'; REPORT_TAB = 'per'; ACTIVE_REPORT_DOC = null;
-  SETTINGS_EDIT_LOCK = { dv: false, cw: false };
-  REPORT_PERIODS.rep = { k: 'day', a: null };
-  REPORT_PERIODS.pst = { k: 'all', a: null };
-  TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+  if (SHOP_SWITCH_LOCK) return;
+  SHOP_SWITCH_LOCK = 1;
+  try {
+    await flushLedgerSaves();
+    stopSyncListeners();
+    if (ACTIVE_IDB) {
+      try { ACTIVE_IDB.close(); } catch (e) {}
+      ACTIVE_IDB = null;
+    }
+    resetShopSessionState(tv);
 
-  ACTIVE_SHOP_ID = id;
-  SHOPS_REGISTRY.activeId = id;
-  saveShopsRegistry();
-  await bootActiveShop();
-  window.scrollTo(0, 0);
+    ACTIVE_SHOP_ID = id;
+    SHOPS_REGISTRY.activeId = id;
+    saveShopsRegistry();
+    await bootActiveShop();
+    window.scrollTo(0, 0);
+  } finally {
+    SHOP_SWITCH_LOCK = 0;
+  }
 }
 
 async function createShop(rawName) {
@@ -227,11 +267,7 @@ async function deleteShop(id) {
       ACTIVE_SHOP_ID = nextId;
       SHOPS_REGISTRY.activeId = nextId;
       saveShopsRegistry();
-      LEDGER_STATE = null; RAW_STORAGE_DATA = null; STORAGE_FULL = false; CORRUPT_DATA_FLAG = 0; KNOWN_SAVED_REV = 0; MERGE_NOTICE_PENDING = 0; SAVE_PENDING = 0; ACTIVE_SAVE_LOOP = null;
-      STATE_REV_GEN++;
-      BALANCE_CACHE = { g: -1, m: {} };
-      NAV_STACK = [];
-      ACTIVE_VIEW = 'home'; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40; TX_VOID_LIMIT = 40;
+      resetShopSessionState('home');
       await bootActiveShop();
     } else {
       saveShopsRegistry();

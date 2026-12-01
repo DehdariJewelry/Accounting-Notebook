@@ -34,7 +34,8 @@ function syncHostNavDepth() {
     if (STANDALONE_SYNC_TIMER) clearTimeout(STANDALONE_SYNC_TIMER);
     STANDALONE_SYNC_TIMER = setTimeout(() => {
       STANDALONE_SYNC_TIMER = null;
-      const diff = depth - STANDALONE_DEPTH;
+      const curDepth = getDesiredNavDepth();
+      const diff = curDepth - STANDALONE_DEPTH;
       if (diff > 0) {
         for (let i = 0; i < diff; i++) {
           STANDALONE_DEPTH += 1;
@@ -42,7 +43,7 @@ function syncHostNavDepth() {
         }
       } else if (diff < 0) {
         STANDALONE_IGNORE_POP += 1;
-        STANDALONE_DEPTH = depth;
+        STANDALONE_DEPTH = curDepth;
         window.history.go(diff);
       }
     }, 0);
@@ -61,6 +62,7 @@ function registerStandaloneNavListener() {
       if (STANDALONE_IGNORE_POP > 0) {
         STANDALONE_IGNORE_POP -= 1;
         if (ev.state && typeof ev.state.glDepth === 'number') STANDALONE_DEPTH = ev.state.glDepth;
+        syncHostNavDepth();
         return;
       }
       STANDALONE_DEPTH = (ev.state && typeof ev.state.glDepth === 'number')
@@ -117,6 +119,7 @@ function sanitizeDigitsOnlyInput(el) {
 }
 
 function updateMoneyWordsHint(el) {
+  if (!el || !LEDGER_STATE) return;
   const hintEl = byId(el.id + 'w');
   if (el.dataset.overMax === '1') {
     if (hintEl) {
@@ -151,14 +154,12 @@ function onMoneyInput(el) {
       onTwoSidedFieldInput('amt');
     } else if (el.id === 'duo_tot2') {
       onTwoSidedFieldInput('tot');
-    } else if (el.id === 'duo2_mz') {
-      onDuoFlexInput('mz');
-    } else if (el.id === 'duo2_pg') {
-      onDuoFlexInput('pg');
-    } else if (el.id === 'duo2_rt') {
-      onDuoFlexInput('rt');
-    } else if (el.id === 'duo2_tot') {
-      onDuoFlexInput('tot');
+    } else if (el.id === 'duo_v_mz') {
+      onTwoSidedVarInput('mz');
+    } else if (el.id === 'duo_v_rt') {
+      onTwoSidedVarInput('rt');
+    } else if (el.id === 'duo_v_tot') {
+      onTwoSidedVarInput('tot');
     } else if (FORM_STATE.mode === 'cv') {
       if (el.id === 'fq') {
         FORM_STATE.cvRef = null;
@@ -176,6 +177,14 @@ function onMoneyInput(el) {
 function setMoneyInputRial(el, rialVal) {
   if (!el) return;
   const val = Math.round(+rialVal || 0);
+  if (!Number.isSafeInteger(val) || Math.abs(val) > MAX_SAFE_MONEY_RIAL) {
+    el.dataset.r = '0';
+    el.dataset.overMax = '1';
+    el.value = '';
+    updateMoneyWordsHint(el);
+    return;
+  }
+  delete el.dataset.overMax;
   el.dataset.r = val;
   el.value = val ? String(val / getCurrencyFactor()) : '';
   if (val) formatNumericInput(el);
@@ -218,48 +227,21 @@ const renderTextFieldHtml = (id, label, attrs, cls) =>
 const renderMoneyFieldHtml = (id, label, attrs) =>
   `<div class="f"><label for="${id}">${label} (<span class="cu">${getCurrencyName()}</span>)</label><input class="n mny" id="${id}" inputmode="numeric" oninput="onMoneyInput(this)" ${attrs || ''}><small class="wd" id="${id}w"></small></div>`;
 
-// ================= پنجره‌های گفتگو و اعلان =================
-let GL_TOAST_TIMER = null;
-function toast(msg, tone) {
-  const txt = String(msg || '').trim();
-  if (!txt || typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
-  try {
-    let host = document.getElementById('gl_toast_host');
-    if (!host) {
-      host = document.createElement('div');
-      host.id = 'gl_toast_host';
-      host.className = 'gl-toast-host';
-      host.setAttribute('aria-live', 'polite');
-      document.body.appendChild(host);
-    }
-    const kind = tone === 'err' ? 'err' : tone === 'warn' ? 'warn' : 'ok';
-    host.innerHTML = `<div class="gl-toast ${kind}" role="status">${escapeHtml(txt)}</div>`;
-    if (GL_TOAST_TIMER) clearTimeout(GL_TOAST_TIMER);
-    GL_TOAST_TIMER = setTimeout(() => {
-      GL_TOAST_TIMER = null;
-      if (host && host.parentNode) host.innerHTML = '';
-    }, 3200);
-  } catch (e) {}
-}
-
+// ================= پنجره‌های گفتگو =================
 function openDialog(msg, opts) {
   opts = opts || {};
   return new Promise(resolve => {
-    const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
     const modal = document.createElement('div');
     modal.className = 'mo';
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
     const body = opts.html != null ? opts.html : `<p>${escapeHtml(msg).replace(/\n/g, '<br>')}</p>`;
-    const okBtnHtml = opts.okLbl !== '' ? `<button class="pri" id="ok">${opts.okLbl || (opts.al ? 'باشه' : 'تأیید')}</button>` : '';
-    const noBtnHtml = opts.al ? '' : `<button class="bad" id="no">${opts.noLbl || 'انصراف'}</button>`;
+    const okBtnHtml = opts.okLbl !== '' ? `<button class="pri" id="ok">${escapeHtml(opts.okLbl || (opts.al ? 'باشه' : 'تأیید'))}</button>` : '';
+    const noBtnHtml = opts.al ? '' : `<button class="bad" id="no">${escapeHtml(opts.noLbl || 'انصراف')}</button>`;
     modal.innerHTML = `<div class="md">${body}${opts.inp != null ? `<input id="mi2" value="${escapeHtml(opts.inp)}">` : ''}<div class="row">${okBtnHtml}${noBtnHtml}</div></div>`;
     document.body.appendChild(modal);
     const inp = modal.querySelector('#mi2'), okBtn = modal.querySelector('#ok'), noBtn = modal.querySelector('#no');
     const close = val => {
       modal.remove();
       syncHostNavDepth();
-      try { if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus(); } catch (e) {}
       resolve(val);
     };
     modal._onBack = () => close(null);
@@ -283,8 +265,6 @@ function showPrompt(msg, initialVal) { return openDialog(msg, { inp: initialVal 
 function showTextModal(text) {
   const modal = document.createElement('div');
   modal.className = 'mo';
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
   const closeModal = () => {
     modal.remove();
     syncHostNavDepth();
@@ -298,8 +278,12 @@ function showTextModal(text) {
   area.select();
   modal.querySelector('#cp1').onclick = () => {
     area.select();
-    try { navigator.clipboard.writeText(text); } catch (e) { try { document.execCommand('copy'); } catch (x) {} }
-    toast('متن صورتحساب کپی شد.');
+    const fallbackCopy = () => { try { document.execCommand('copy'); } catch (x) {} };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
   };
   modal.querySelector('#cl1').onclick = closeModal;
 }

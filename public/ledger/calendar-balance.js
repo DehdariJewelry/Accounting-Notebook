@@ -1,7 +1,7 @@
 // ================= توابع کمکی و قالب‌بندی =================
 let ACTIVE_VIEW = 'home', ACTIVE_PERSON_ID = 0, FORM_STATE = {}, PEOPLE_VIEW_MODE = 'list', PEOPLE_QUERY = '', PEOPLE_SEARCH_FIELD = 'all', PEOPLE_ROLE_FILTER = 'all', PEOPLE_RECENT_FILTER = 'all', PEOPLE_SORT_MODE = 'recent', TX_PAGE_LIMIT = 40, TX_VOID_LIMIT = 40, CHECK_STATUS_TAB = 'open';
 
-const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toLatinDigits = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
 const normalizeSearchText = s => toLatinDigits(s).replace(/[يكى]/g, c => c === 'ك' ? 'ک' : 'ی').replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 const cleanPersonField = (v, maxLen) => String(v == null ? '' : v).replace(/[<>&"`']/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen || 80);
@@ -9,7 +9,8 @@ const normalizeNationalCode = v => toLatinDigits(v).replace(/\D/g, '').slice(0, 
 const normalizePhoneNumber = v => toLatinDigits(v).replace(/[^0-9+]/g, '').slice(0, 20);
 const parseNumber = s => {
   const t = toLatinDigits(s).replace(/\u2212/g, '-').replace(/[٫\/]/g, '.').replace(/[,،٬\s\u200c]/g, '');
-  return parseFloat(t) || 0;
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : 0;
 };
 const toPersianDigits = s => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const getUnitMeta = k => LEDGER_STATE.units.find(u => u[0] === k) || [k, k, '', 0];
@@ -400,7 +401,7 @@ function computeOpenObligations(pid, excludedIds) {
   });
   for (const u in byUnit) {
     const posQueue = [], negQueue = [];
-    byUnit[u].sort((a, b) => a.t - b.t || a.id - b.id).forEach(t => {
+    byUnit[u].sort((a, b) => a.t - b.t || ((a.k === 'open' ? 0 : 1) - (b.k === 'open' ? 0 : 1)) || a.id - b.id).forEach(t => {
       let amt = Math.abs(t.v);
       const own = t.v > 0 ? posQueue : negQueue;
       const opp = t.v > 0 ? negQueue : posQueue;
@@ -444,7 +445,7 @@ function computeGoldWeightSummary(balMap) {
       res.e += v / 1000;
     } else if (grp === 'cp') {
       res.p += v / 1000;
-      res.e += v * 1.2 / 1000;
+      res.e += v / 1000;
     } else if (grp === 'cb' || grp === 'cn') {
       const w = v * (LEDGER_STATE.cw[k] || 0);
       res.c += w;
@@ -475,14 +476,18 @@ function computeUnitValueIrr(k, v) {
 
 function computeNetValuation(balMap) {
   let totalIrr = 0;
+  let pricedCount = 0;
   const unpriced = [];
   for (const k in balMap) {
     if (!balMap[k]) continue;
     const x = computeUnitValueIrr(k, balMap[k]);
     if (x == null) unpriced.push(getUnitMeta(k)[1]);
-    else totalIrr += x;
+    else {
+      totalIrr += x;
+      pricedCount += 1;
+    }
   }
-  return { v: totalIrr, m: unpriced };
+  return { v: totalIrr, m: unpriced, pricedCount };
 }
 
 const hasAnyMarketRates = () => Object.values((LEDGER_STATE && LEDGER_STATE.rt) || {}).some(x => x);
@@ -490,6 +495,9 @@ const hasAnyMarketRates = () => Object.values((LEDGER_STATE && LEDGER_STATE.rt) 
 const renderValuationSummaryHtml = balMap => {
   if (!hasAnyMarketRates() || !Object.keys(balMap).some(k => balMap[k])) return '';
   const x = computeNetValuation(balMap);
+  if (!x.pricedCount) {
+    return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num"><small>نامشخص (بدون نرخ)</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
+  }
   const rv = roundMoneyByCurrency(x.v);
   const sig = isSignificantMoney(x.v);
   return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num ${sig ? (rv > 0 ? 'd' : 'c') : ''}">${formatUnitAmount(rv, 'irr')} <small>${sig ? (rv > 0 ? 'به نفع ما' : 'به نفع او') : 'سر به سر'}</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
@@ -497,7 +505,7 @@ const renderValuationSummaryHtml = balMap => {
 
 const renderBalanceRowsHtml = balMap => {
   const rows = LEDGER_STATE.units.map(u => u[0]).filter(k => balMap[k]).map(k =>
-    `<div class="b ${balMap[k] > 0 ? 'd' : 'c'}"><b class="num">${formatUnitAmount(balMap[k], k)}${/^c[bn]/.test(k) ? ` <small>≈ ${formatNum(Math.abs(balMap[k]) * (LEDGER_STATE.cw[k] || 0))} گرم</small>` : ''}</b><small>${formatBalanceDirection(balMap[k])}</small></div>`
+    `<div class="b ${balMap[k] > 0 ? 'd' : 'c'}"><b class="num">${formatUnitAmount(balMap[k], k)}${['cb', 'cn'].includes(getUnitGroup(k)) ? ` <small>≈ ${formatNum(Math.abs(balMap[k]) * (LEDGER_STATE.cw[k] || 0))} گرم</small>` : ''}</b><small>${formatBalanceDirection(balMap[k])}</small></div>`
   ).join('');
   return (rows || '<small>تسویه‌شده</small>') + renderWeightSummaryHtml(balMap);
 };
@@ -515,6 +523,8 @@ const threeDigitsToWords = n => {
 function numberToPersianWords(n) {
   if (!Number.isFinite(n) || n <= 0) return '';
   if (n > Number.MAX_SAFE_INTEGER) return toPersianDigits(String(Math.round(n)));
+  n = Math.floor(n);
+  if (n <= 0) return '';
   const parts = [];
   let i = 0;
   while (n > 0 && i < SCALE_WORDS.length) {

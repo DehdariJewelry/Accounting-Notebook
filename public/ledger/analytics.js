@@ -45,8 +45,6 @@ function computeFinancialAnalysis(scope) {
   let activePeopleCount = 0;
 
   LEDGER_STATE.people.forEach(p => {
-    if (p.arch) return;
-    activePeopleCount += 1;
     const b = getPersonBalance(p.id);
     let val = 0;
     let hasRelevant = false;
@@ -66,7 +64,7 @@ function computeFinancialAnalysis(scope) {
           val += b[k];
           hasRelevant = true;
         } else if (grp === 'cb' || grp === 'cn') {
-          val += Math.round(b[k] * (LEDGER_STATE.cw[k] || 0) * 1000);
+          val += Math.round(b[k] * (LEDGER_STATE.cw[k] || 0) * 1200);
           hasRelevant = true;
         }
       });
@@ -98,6 +96,9 @@ function computeFinancialAnalysis(scope) {
       val = Math.round(val);
     }
 
+    if (p.arch && !hasRelevant) return;
+    activePeopleCount += 1;
+
     const pStat = statsIndex[p.id] || { txCount: 0, lastTs: 0 };
     const minSig = (sc === 'gold' || sc === 'coins') ? 1 : getCurrencyFactor();
     if (!hasRelevant || Math.abs(val) < minSig) {
@@ -116,6 +117,7 @@ function computeFinancialAnalysis(scope) {
       debtors.push({
         id: p.id,
         name: p.name,
+        arch: !!p.arch,
         role: p.role || 'none',
         roleLabel: isValidPersonRole(p.role) ? getPersonRoleLabel(p.role) : 'بدون نقش',
         val,
@@ -131,6 +133,7 @@ function computeFinancialAnalysis(scope) {
       creditors.push({
         id: p.id,
         name: p.name,
+        arch: !!p.arch,
         role: p.role || 'none',
         roleLabel: isValidPersonRole(p.role) ? getPersonRoleLabel(p.role) : 'بدون نقش',
         val: mag,
@@ -198,51 +201,60 @@ function computeFinancialAnalysis(scope) {
   };
 }
 
+function applyRealizedPnlStep(stats, t) {
+  const k = t.d.it;
+  const tot = Math.abs(t.v);
+  const q = t.d.q;
+  if (!(q > 0) || !Number.isFinite(q) || !Number.isFinite(tot) || tot === 0) return null;
+  const r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0 };
+  const prevP = r.p;
+  if (t.v < 0) {
+    if (r.q < 0) {
+      const cov = Math.min(q, -r.q);
+      const avgShort = r.c / (-r.q);
+      const costCov = tot * (cov / q);
+      r.p += avgShort * cov - costCov;
+      if (cov === -r.q) { r.c = 0; r.q = 0; }
+      else { r.c -= avgShort * cov; r.q += cov; }
+      const rem = q - cov;
+      if (rem > 0) {
+        r.c += tot - costCov;
+        r.q += rem;
+      }
+    } else {
+      r.q += q;
+      r.c += tot;
+    }
+    r.l = tot / q;
+  } else {
+    if (r.q > 0) {
+      const cls = Math.min(q, r.q);
+      const avgLong = r.c / r.q;
+      const procCls = tot * (cls / q);
+      r.p += procCls - avgLong * cls;
+      if (cls === r.q) { r.c = 0; r.q = 0; }
+      else { r.c -= avgLong * cls; r.q -= cls; }
+      const rem = q - cls;
+      if (rem > 0) {
+        r.c += tot - procCls;
+        r.q -= rem;
+      }
+    } else {
+      r.q -= q;
+      r.c += tot;
+    }
+  }
+  if (r.q === 0) r.c = 0;
+  return { deltaP: r.p - prevP, tot };
+}
+
 function computeRealizedPnl() {
   const stats = {};
   LEDGER_STATE.tx
     .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
     .sort((a, b) => a.t - b.t || a.id - b.id)
     .forEach(t => {
-      const k = t.d.it, r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0 }, tot = Math.abs(t.v), q = t.d.q;
-      if (!q) return;
-      if (t.v < 0) {
-        if (r.q < 0) {
-          const cov = Math.min(q, -r.q);
-          const avgShort = r.c / (-r.q);
-          const costCov = tot * (cov / q);
-          r.p += avgShort * cov - costCov;
-          if (cov === -r.q) { r.c = 0; r.q = 0; }
-          else { r.c -= avgShort * cov; r.q += cov; }
-          const rem = q - cov;
-          if (rem > 0) {
-            r.c += tot - costCov;
-            r.q += rem;
-          }
-        } else {
-          r.q += q;
-          r.c += tot;
-        }
-        r.l = tot / q;
-      } else {
-        if (r.q > 0) {
-          const cls = Math.min(q, r.q);
-          const avgLong = r.c / r.q;
-          const procCls = tot * (cls / q);
-          r.p += procCls - avgLong * cls;
-          if (cls === r.q) { r.c = 0; r.q = 0; }
-          else { r.c -= avgLong * cls; r.q -= cls; }
-          const rem = q - cls;
-          if (rem > 0) {
-            r.c += tot - procCls;
-            r.q -= rem;
-          }
-        } else {
-          r.q -= q;
-          r.c += tot;
-        }
-      }
-      if (r.q === 0) r.c = 0;
+      applyRealizedPnlStep(stats, t);
     });
   return stats;
 }
@@ -254,48 +266,9 @@ function computePnlTimeSeries(gran) {
     .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
     .sort((a, b) => a.t - b.t || a.id - b.id)
     .forEach(t => {
-      const k = t.d.it, r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0 }, tot = Math.abs(t.v), q = t.d.q;
-      if (!q) return;
-      const prevP = r.p;
-      if (t.v < 0) {
-        if (r.q < 0) {
-          const cov = Math.min(q, -r.q);
-          const avgShort = r.c / (-r.q);
-          const costCov = tot * (cov / q);
-          r.p += avgShort * cov - costCov;
-          if (cov === -r.q) { r.c = 0; r.q = 0; }
-          else { r.c -= avgShort * cov; r.q += cov; }
-          const rem = q - cov;
-          if (rem > 0) {
-            r.c += tot - costCov;
-            r.q += rem;
-          }
-        } else {
-          r.q += q;
-          r.c += tot;
-        }
-        r.l = tot / q;
-      } else {
-        if (r.q > 0) {
-          const cls = Math.min(q, r.q);
-          const avgLong = r.c / r.q;
-          const procCls = tot * (cls / q);
-          r.p += procCls - avgLong * cls;
-          if (cls === r.q) { r.c = 0; r.q = 0; }
-          else { r.c -= avgLong * cls; r.q -= cls; }
-          const rem = q - cls;
-          if (rem > 0) {
-            r.c += tot - procCls;
-            r.q -= rem;
-          }
-        } else {
-          r.q -= q;
-          r.c += tot;
-        }
-      }
-      if (r.q === 0) r.c = 0;
-
-      const deltaP = r.p - prevP;
+      const step = applyRealizedPnlStep(stats, t);
+      if (!step) return;
+      const { deltaP, tot } = step;
       const dStr = formatJalaliIso(t.t);
       const bKey = gMode === 'month' ? dStr.slice(0, 7) : dStr;
       if (!buckets[bKey]) {
@@ -412,17 +385,17 @@ function formatReleaseNotesHtml(notes) {
   if (!notes || typeof notes !== 'object') return '';
   let out = '';
   if (notes.summary) {
-    out += `<div style="margin:6px 0 8px;font-size:12.5px;color:var(--ac);font-weight:700;line-height:1.7">${escapeHtml(notes.summary)}</div>`;
+    out += `<div style="margin:6px 0 8px;font-size:12.5px;color:var(--a);font-weight:700;line-height:1.7">${escapeHtml(notes.summary)}</div>`;
   }
   if (notes.added && notes.added.length) {
-    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--d) 12%,var(--hd));border:1px solid color-mix(in srgb,var(--d) 34%,transparent);text-align:right">
-      <div style="font-size:12px;font-weight:800;color:var(--d);margin-bottom:4px">چه امکاناتی اضافه شده؟</div>
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.32);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:#10b981;margin-bottom:4px">چه امکاناتی اضافه شده؟</div>
       <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.added.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
     </div>`;
   }
   if (notes.changed && notes.changed.length) {
-    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--w) 12%,var(--hd));border:1px solid color-mix(in srgb,var(--w) 34%,transparent);text-align:right">
-      <div style="font-size:12px;font-weight:800;color:var(--w);margin-bottom:4px">چه چیزی تغییر کرده؟</div>
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.32);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:#d97706;margin-bottom:4px">چه چیزی تغییر کرده؟</div>
       <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.changed.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
     </div>`;
   }
@@ -594,7 +567,7 @@ try {
         refreshHostUpdateUI();
         const verLine = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
           <b style="font-size:14px">نسخه جدید برنامه آماده است</b>
-          <span dir="ltr" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:color-mix(in srgb,var(--w) 16%,var(--hd));color:var(--w)">${escapeHtml(d.remoteVersion || 'جدید')}</span>
+          <span dir="ltr" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:rgba(245,158,11,.16);color:#d97706">${escapeHtml(d.remoteVersion || 'جدید')}</span>
         </div>`;
         const curLine = HOST_VERSION
           ? `<div class="hint" style="margin:0 0 6px">نسخه فعلی: <span dir="ltr">${escapeHtml(HOST_VERSION)}</span> ← نسخه جدید: <span dir="ltr">${escapeHtml(d.remoteVersion || '—')}</span></div>`

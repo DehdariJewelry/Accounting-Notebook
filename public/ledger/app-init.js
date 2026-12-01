@@ -1,5 +1,6 @@
 // ================= رندر اصلی، ژست‌های لمسی و راه‌اندازی برنامه =================
 function renderApp() {
+  if (!LEDGER_STATE) return;
   updateHeaderShopLabel();
   if ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && !LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID)) {
     ACTIVE_VIEW = 'people';
@@ -83,7 +84,7 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
-    return ['fq', 'fw', 'fpg', 'tot', 'mz', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2', 'duo2_mz', 'duo2_pg', 'duo2_q', 'duo2_tot', 'duo2_rt'].some(hasVal);
+    return ['fq', 'fw', 'tot', 'mz', 'grt', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {
     return ['np_fn', 'np_ln', 'np_biz', 'np_ph', 'np_nc', 'np_note'].some(hasVal);
@@ -117,8 +118,9 @@ function renderStorageWarningBanner() {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  const modals = Array.from(queryAll('.mo')).filter(m => !m._noBack);
-  if (!modals.length) return;
+  const all = Array.from(queryAll('.mo'));
+  if (!all.length || all[all.length - 1]._noBack) return;
+  e.preventDefault();
   goBackOneStep(true);
 });
 
@@ -150,9 +152,11 @@ function initTouchGestures() {
 
   root.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) return;
-    if (e.target.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
+    const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+    if (!targetEl) return;
+    if (targetEl.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
     const t = e.touches[0];
-    const card = e.target.closest('.swipe-card');
+    const card = targetEl.closest('.swipe-card');
     const slot = card ? card.closest('.swipe-slot') : null;
     sw = {
       sx: t.clientX,
@@ -261,8 +265,7 @@ function initTouchGestures() {
       if (!tr) return;
       const idx = tr.list.indexOf(tr.get());
       if (idx < 0) return;
-      // در چیدمان راست‌به‌چپ، تب اول در سمت راست و تب بعدی در سمت چپ است
-      const nextIdx = cur.dx < 0 ? idx + 1 : idx - 1;
+      const nextIdx = cur.dx > 0 ? idx + 1 : idx - 1;
       if (nextIdx >= 0 && nextIdx < tr.list.length) {
         tr.set(tr.list[nextIdx]);
         try { if (navigator.vibrate) navigator.vibrate(8); } catch (x) {}
@@ -298,4 +301,4 @@ window.addEventListener('beforeunload', e => {
 
 registerStandaloneNavListener();
 initTouchGestures();
-bootApp();
+Promise.resolve(bootApp()).catch(() => { try { startLocalStorageMode(); } catch (e) {} });

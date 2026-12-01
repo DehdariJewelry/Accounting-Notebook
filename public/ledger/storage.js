@@ -30,8 +30,8 @@ function migrateV2ToV3() {
 function migrateV3ToV4() {
   const addedLegs = [];
   LEDGER_STATE.tx.forEach(t => {
-    const d = t.d;
-    if (d && d.it && (t.k === 'buy' || t.k === 'sell') && t.u === 'irr') {
+    const d = t && t.d;
+    if (d && d.it && Number.isFinite(+d.q) && (t.k === 'buy' || t.k === 'sell') && t.u === 'irr') {
       t.g = t.g || t.id;
       addedLegs.push({
         id: LEDGER_STATE.n++,
@@ -42,7 +42,7 @@ function migrateV3ToV4() {
         n: t.n,
         void: t.void,
         u: d.it,
-        v: (t.k === 'buy' ? 1 : -1) * d.q,
+        v: (t.k === 'buy' ? 1 : -1) * (+d.q),
         d: { lg: 1, wt: d.wt }
       });
     }
@@ -81,7 +81,8 @@ function sanitizeLedgerState(stateObj) {
       String(u[0]) === 'c4' ? 'سکه گرمی بانکی' : stripHtmlChars(u[1] == null ? u[0] : u[1]),
       stripHtmlChars(u[2]),
       Math.max(0, Math.min(4, Math.round(+u[3] || 0)))
-    ]);
+    ])
+    .filter(u => u[0]);
   BASE_UNITS.forEach(u => {
     if (!stateObj.units.some(x => x[0] === u[0])) {
       if (u[0] === 'gm') {
@@ -95,14 +96,14 @@ function sanitizeLedgerState(stateObj) {
     }
   });
 
-  const seenPersonId = {}, seenPersonUid = {};
+  const seenPersonId = new Set(), seenPersonUid = new Set();
   stateObj.people = asArray(stateObj.people)
     .filter(p => p && isFiniteNum(p.id) && +p.id > 0)
     .map(p => {
       const cleanPerson = {
         id: Math.round(+p.id),
         uid: String(p.uid || '') || ('p' + Math.round(+p.id)),
-        name: String(p.name == null ? '' : p.name).trim() || 'بدون نام',
+        name: cleanField(p.name, 80) || 'بدون نام',
         arch: p.arch ? 1 : 0,
         mt: Math.round(+p.mt) || 0
       };
@@ -131,11 +132,16 @@ function sanitizeLedgerState(stateObj) {
       }
       return cleanPerson;
     })
-    .filter(p => !seenPersonId[p.id] && !seenPersonUid[p.uid] && (seenPersonId[p.id] = seenPersonUid[p.uid] = 1));
+    .filter(p => {
+      if (seenPersonId.has(p.id) || seenPersonUid.has(p.uid)) return false;
+      seenPersonId.add(p.id);
+      seenPersonUid.add(p.uid);
+      return true;
+    });
 
-  const seenTxId = {}, seenTxUid = {};
+  const seenTxId = new Set(), seenTxUid = new Set();
   stateObj.tx = asArray(stateObj.tx)
-    .filter(t => t && isFiniteNum(t.v) && isFiniteNum(t.t) && isFiniteNum(t.id) && t.u && Math.round(+t.v) !== 0)
+    .filter(t => t && isFiniteNum(t.v) && isFiniteNum(t.t) && isFiniteNum(t.id) && isFiniteNum(t.p) && +t.p > 0 && t.u && Math.round(+t.v) !== 0)
     .map(t => {
       t.id = Math.round(+t.id);
       t.p = Math.round(+t.p);
@@ -160,7 +166,12 @@ function sanitizeLedgerState(stateObj) {
       t.mt = Math.round(+t.mt) || 0;
       return t;
     })
-    .filter(t => !seenTxId[t.id] && !seenTxUid[t.uid] && (seenTxId[t.id] = seenTxUid[t.uid] = 1));
+    .filter(t => {
+      if (!t.u || seenTxId.has(t.id) || seenTxUid.has(t.uid)) return false;
+      seenTxId.add(t.id);
+      seenTxUid.add(t.uid);
+      return true;
+    });
 
   let maxId = 0;
   stateObj.people.forEach(p => { maxId = Math.max(maxId, p.id); });
@@ -227,13 +238,24 @@ function sanitizeLedgerState(stateObj) {
     if (!(stateObj.cw[k] > 0)) stateObj.cw[k] = DEFAULT_COIN_WEIGHTS[k];
   }
 
-  stateObj.rt = (stateObj.rt && typeof stateObj.rt === 'object') ? stateObj.rt : {};
+  const safeCopyObj = src => {
+    const out = {};
+    if (src && typeof src === 'object' && !Array.isArray(src)) {
+      Object.keys(src).forEach(k => {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+        out[k] = src[k];
+      });
+    }
+    return out;
+  };
+  stateObj.rt = safeCopyObj(stateObj.rt);
   for (const k in stateObj.rt) {
     if (!(stateObj.rt[k] >= 0)) delete stateObj.rt[k];
   }
+  stateObj.dead = safeCopyObj(stateObj.dead);
 
-  stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string').slice(-3000);
-  stateObj.user = String(stateObj.user || '').slice(0, 60);
+  stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string' && isFiniteNum(l.t)).slice(-3000);
+  stateObj.user = stripHtmlChars(stateObj.user || '').slice(0, 60);
   if (!(stateObj.dv > 0 && stateObj.dv < 20)) delete stateObj.dv;
   stateObj.dp = stateObj.dp === 2 ? 2 : 3;
   stateObj.rev = Math.max(0, Math.round(+stateObj.rev) || 0);
@@ -241,6 +263,14 @@ function sanitizeLedgerState(stateObj) {
 }
 
 function migrateAndSanitize() {
+  if (!LEDGER_STATE || typeof LEDGER_STATE !== 'object') LEDGER_STATE = createEmptyLedger();
+  if (!Array.isArray(LEDGER_STATE.tx)) LEDGER_STATE.tx = [];
+  if (!Array.isArray(LEDGER_STATE.units)) LEDGER_STATE.units = [];
+  if (!Array.isArray(LEDGER_STATE.people)) LEDGER_STATE.people = [];
+  let maxId = 0;
+  LEDGER_STATE.people.forEach(p => { if (p && Number.isFinite(+p.id)) maxId = Math.max(maxId, Math.round(+p.id)); });
+  LEDGER_STATE.tx.forEach(t => { if (t && Number.isFinite(+t.id)) maxId = Math.max(maxId, Math.round(+t.id), Math.round(+t.g) || 0); });
+  LEDGER_STATE.n = Math.max(Math.round(+LEDGER_STATE.n) || 1, maxId + 1);
   if (!LEDGER_STATE.ver) migrateV1ToV2();
   if (LEDGER_STATE.ver < 3) migrateV2ToV3();
   if (LEDGER_STATE.ver < 4) migrateV3ToV4();
@@ -258,20 +288,30 @@ function normalizeLedgerSnapshot(snapshot) {
 // تطبیق با شناسه یکتا؛ آخرین تغییر برنده است
 function mergeLedgerData(base, incoming) {
   const stats = { np: 0, nt: 0, ut: 0, dp: 0, pm: 0 };
-  const mapRef = (map, k) => (map[k] != null ? map[k] : null);
+  const mapRef = (map, k) => (map.has(k) ? map.get(k) : null);
+  const isSafeKey = k => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
 
-  base.dead = Object.assign({}, incoming.dead, base.dead);
+  const mergedDead = {};
+  if (incoming.dead && typeof incoming.dead === 'object') {
+    Object.keys(incoming.dead).forEach(k => { if (isSafeKey(k)) mergedDead[k] = incoming.dead[k]; });
+  }
+  if (base.dead && typeof base.dead === 'object') {
+    Object.keys(base.dead).forEach(k => { if (isSafeKey(k)) mergedDead[k] = base.dead[k]; });
+  }
+  base.dead = mergedDead;
+  const isDeadUid = uid => Object.prototype.hasOwnProperty.call(base.dead, uid) && !!base.dead[uid];
+
   incoming.units.forEach(u => {
     if (!base.units.some(x => x[0] === u[0])) base.units.push(u.slice());
   });
 
-  const personByUid = {}, personByName = {}, personIdMap = {};
-  base.people.forEach(p => { personByUid[p.uid] = p; personByName[p.name] = p; });
+  const personByUid = new Map(), personByName = new Map(), personIdMap = new Map();
+  base.people.forEach(p => { personByUid.set(p.uid, p); personByName.set(p.name, p); });
   incoming.people.forEach(incPerson => {
-    if (base.dead[incPerson.uid]) return;
-    const basePerson = personByUid[incPerson.uid] || personByName[incPerson.name];
+    if (isDeadUid(incPerson.uid)) return;
+    const basePerson = personByUid.get(incPerson.uid) || personByName.get(incPerson.name);
     if (basePerson) {
-      personIdMap[incPerson.id] = basePerson.id;
+      personIdMap.set(incPerson.id, basePerson.id);
       if (basePerson.uid === incPerson.uid) {
         if ((incPerson.mt || 0) > (basePerson.mt || 0)) {
           basePerson.name = incPerson.name;
@@ -299,39 +339,40 @@ function mergeLedgerData(base, incoming) {
       });
       if (incPerson.ob) addedPerson.ob = deepClone(incPerson.ob);
       base.people.push(addedPerson);
-      personByUid[addedPerson.uid] = addedPerson;
-      personByName[addedPerson.name] = addedPerson;
-      personIdMap[incPerson.id] = addedPerson.id;
+      personByUid.set(addedPerson.uid, addedPerson);
+      personByName.set(addedPerson.name, addedPerson);
+      personIdMap.set(incPerson.id, addedPerson.id);
       stats.np++;
     }
   });
 
-  const txByUid = {}, groupIdMap = {}, txIdMap = {};
-  base.tx.forEach(t => { txByUid[t.uid] = t; });
+  const txByUid = new Map(), groupIdMap = new Map(), txIdMap = new Map();
+  base.tx.forEach(t => { txByUid.set(t.uid, t); });
   incoming.tx.forEach(incTx => {
-    const baseTx = txByUid[incTx.uid];
+    const baseTx = txByUid.get(incTx.uid);
     if (baseTx) {
-      txIdMap[incTx.id] = baseTx.id;
-      if (incTx.g != null && baseTx.g != null) groupIdMap[incTx.g] = baseTx.g;
+      txIdMap.set(incTx.id, baseTx.id);
+      if (incTx.g != null && baseTx.g != null) groupIdMap.set(incTx.g, baseTx.g);
     }
   });
   incoming.tx.forEach(incTx => {
-    if (!txByUid[incTx.uid] && personIdMap[incTx.p] != null) {
-      txIdMap[incTx.id] = base.n++;
-      if (incTx.g != null && groupIdMap[incTx.g] == null) groupIdMap[incTx.g] = base.n++;
+    if (!txByUid.has(incTx.uid) && personIdMap.has(incTx.p)) {
+      txIdMap.set(incTx.id, base.n++);
+      if (incTx.g != null && !groupIdMap.has(incTx.g)) groupIdMap.set(incTx.g, base.n++);
     }
   });
 
   incoming.tx.forEach(incTx => {
-    const mappedPersonId = personIdMap[incTx.p];
+    const mappedPersonId = personIdMap.get(incTx.p);
     if (mappedPersonId == null) return;
-    const baseTx = txByUid[incTx.uid];
+    const baseTx = txByUid.get(incTx.uid);
     const copiedTx = deepClone(incTx);
     copiedTx.p = mappedPersonId;
 
     if (copiedTx.d) {
       if (copiedTx.d.to != null) { const v = mapRef(personIdMap, copiedTx.d.to); if (v != null) copiedTx.d.to = v; else delete copiedTx.d.to; }
       if (copiedTx.d.from != null) { const v = mapRef(personIdMap, copiedTx.d.from); if (v != null) copiedTx.d.from = v; else delete copiedTx.d.from; }
+      if (copiedTx.d.linkP != null) { const v = mapRef(personIdMap, copiedTx.d.linkP); if (v != null) copiedTx.d.linkP = v; else delete copiedTx.d.linkP; }
       if (copiedTx.d.adj != null) { const v = mapRef(txIdMap, copiedTx.d.adj); if (v != null) copiedTx.d.adj = v; else delete copiedTx.d.adj; }
       if (copiedTx.d.rev != null) { const v = mapRef(txIdMap, copiedTx.d.rev); if (v != null) copiedTx.d.rev = v; else delete copiedTx.d.rev; }
       if (copiedTx.d.edOf != null) { const v = mapRef(txIdMap, copiedTx.d.edOf); if (v != null) copiedTx.d.edOf = v; else delete copiedTx.d.edOf; }
@@ -347,22 +388,22 @@ function mergeLedgerData(base, incoming) {
         stats.ut++;
       }
     } else {
-      copiedTx.id = txIdMap[incTx.id];
-      if (incTx.g != null && groupIdMap[incTx.g] != null) copiedTx.g = groupIdMap[incTx.g];
+      copiedTx.id = txIdMap.get(incTx.id);
+      if (incTx.g != null && groupIdMap.has(incTx.g)) copiedTx.g = groupIdMap.get(incTx.g);
       else delete copiedTx.g;
       base.tx.push(copiedTx);
-      txByUid[copiedTx.uid] = copiedTx;
+      txByUid.set(copiedTx.uid, copiedTx);
       stats.nt++;
     }
   });
 
-  const deletedPeople = base.people.filter(p => base.dead[p.uid]);
-  const deletedSet = {};
-  deletedPeople.forEach(p => { deletedSet[p.id] = 1; });
+  const deletedPeople = base.people.filter(p => isDeadUid(p.uid));
+  const deletedSet = new Set();
+  deletedPeople.forEach(p => { deletedSet.add(p.id); });
   stats.dp = deletedPeople.length;
   if (deletedPeople.length) {
-    base.people = base.people.filter(p => !deletedSet[p.id]);
-    base.tx = base.tx.filter(t => !deletedSet[t.p]);
+    base.people = base.people.filter(p => !deletedSet.has(p.id));
+    base.tx = base.tx.filter(t => !deletedSet.has(t.p));
   }
 
   base.log = base.log
@@ -387,33 +428,39 @@ const CONCURRENT_MERGE_MSG = 'این اطلاعات هم‌زمان در پنج�
 
 function loadFromLocalStorage() {
   let parsed = null;
+  RAW_STORAGE_DATA = null;
   const key = getShopStorageKey();
   try { RAW_STORAGE_DATA = localStorage.getItem(key) || (isDefaultShop() ? localStorage.getItem('zd') : null); } catch (e) { STORAGE_FULL = true; }
-  try {
-    parsed = JSON.parse(RAW_STORAGE_DATA);
-  } catch (e) {
-    parsed = null;
-    if (RAW_STORAGE_DATA) {
+  if (RAW_STORAGE_DATA) {
+    try {
+      parsed = JSON.parse(RAW_STORAGE_DATA);
+    } catch (e) {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      parsed = null;
       CORRUPT_DATA_FLAG = 1;
       try { localStorage.setItem(getShopCorruptKey(), RAW_STORAGE_DATA); } catch (x) {}
     }
   }
-  return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? null : parsed;
+  return parsed;
 }
 
 function saveToLocalStorage() {
   const key = getShopStorageKey();
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+  const prevRev = LEDGER_STATE.rev;
   try {
     if (stored && (+stored.rev || 0) > KNOWN_SAVED_REV) {
       LEDGER_STATE = mergeLedgerStates(stored, LEDGER_STATE).S;
       STATE_REV_GEN++;
       MERGE_NOTICE_PENDING = 1;
     }
-    LEDGER_STATE.rev = Math.max(KNOWN_SAVED_REV, +LEDGER_STATE.rev || 0, stored && +stored.rev || 0) + 1;
-    KNOWN_SAVED_REV = LEDGER_STATE.rev;
+    const nextRev = Math.max(KNOWN_SAVED_REV, +LEDGER_STATE.rev || 0, stored && +stored.rev || 0) + 1;
+    LEDGER_STATE.rev = nextRev;
     localStorage.setItem(key, JSON.stringify(LEDGER_STATE));
+    KNOWN_SAVED_REV = nextRev;
     STORAGE_FULL = false;
     renderStorageWarningBanner();
     if (MERGE_NOTICE_PENDING) {
@@ -425,6 +472,7 @@ function saveToLocalStorage() {
     }
     return true;
   } catch (e) {
+    LEDGER_STATE.rev = prevRev;
     STORAGE_FULL = true;
     renderStorageWarningBanner();
     return false;
@@ -500,7 +548,13 @@ function saveToIndexedDb() {
       const tx = dbRef.transaction('k', 'readwrite');
       const store = tx.objectStore('k');
       const getReq = store.get('S');
+      let committedRev = 0;
+      const prevRev = LEDGER_STATE ? LEDGER_STATE.rev : 0;
       getReq.onsuccess = () => {
+        if (chShop !== ACTIVE_SHOP_ID || ACTIVE_IDB !== dbRef || !LEDGER_STATE) {
+          try { tx.abort(); } catch (x) {}
+          return;
+        }
         try {
           const curStored = getReq.result;
           if (curStored && (+curStored.rev || 0) > KNOWN_SAVED_REV) {
@@ -508,17 +562,18 @@ function saveToIndexedDb() {
             STATE_REV_GEN++;
             MERGE_NOTICE_PENDING = 1;
           }
-          LEDGER_STATE.rev = Math.max(KNOWN_SAVED_REV, +LEDGER_STATE.rev || 0, curStored && +curStored.rev || 0) + 1;
-          KNOWN_SAVED_REV = LEDGER_STATE.rev;
+          committedRev = Math.max(KNOWN_SAVED_REV, +LEDGER_STATE.rev || 0, curStored && +curStored.rev || 0) + 1;
+          LEDGER_STATE.rev = committedRev;
           store.put(LEDGER_STATE, 'S');
         } catch (e) {
           try { tx.abort(); } catch (x) {}
         }
       };
       tx.oncomplete = () => {
-        if (chShop !== ACTIVE_SHOP_ID) return finish(true);
+        if (chShop !== ACTIVE_SHOP_ID || ACTIVE_IDB !== dbRef) return finish(true);
+        if (committedRev > KNOWN_SAVED_REV) KNOWN_SAVED_REV = committedRev;
         STORAGE_FULL = false;
-        writeShadowSnapshot(chShop, LEDGER_STATE, false);
+        writeShadowSnapshot(chShop, LEDGER_STATE, !!SAVE_PENDING);
         renderStorageWarningBanner();
         try { if (bchRef) bchRef.postMessage(KNOWN_SAVED_REV); } catch (e) {}
         if (MERGE_NOTICE_PENDING) {
@@ -531,6 +586,8 @@ function saveToIndexedDb() {
         finish(true);
       };
       tx.onabort = tx.onerror = () => {
+        if (chShop !== ACTIVE_SHOP_ID || ACTIVE_IDB !== dbRef) return finish(false);
+        if (LEDGER_STATE) LEDGER_STATE.rev = prevRev;
         STORAGE_FULL = true;
         renderStorageWarningBanner();
         finish(false);
@@ -591,7 +648,11 @@ function startSyncListeners() {
       SHOP_BROADCAST = new BroadcastChannel(ch);
       SHOP_BROADCAST.onmessage = async () => {
         if (sid !== ACTIVE_SHOP_ID || ACTIVE_IDB !== dbRef) return;
-        try { adoptExternalState(await idbReadValue(dbRef, 'S')); } catch (e) {}
+        try {
+          const remote = await idbReadValue(dbRef, 'S');
+          if (sid !== ACTIVE_SHOP_ID || ACTIVE_IDB !== dbRef) return;
+          adoptExternalState(remote);
+        } catch (e) {}
       };
     } else {
       STORAGE_EVENT_HANDLER = e => {
@@ -626,16 +687,22 @@ function startLocalStorageMode() {
   startSyncListeners();
 }
 
+let SHOP_BOOT_SEQ = 0;
 async function bootShopDatabase() {
   const sid = ACTIVE_SHOP_ID;
+  const mySeq = ++SHOP_BOOT_SEQ;
   let db, stored;
   try {
     db = await openShopDatabase(sid);
+    if (sid !== ACTIVE_SHOP_ID || mySeq !== SHOP_BOOT_SEQ) {
+      try { db.close(); } catch (e) {}
+      return true;
+    }
     stored = await idbReadValue(db, 'S');
   } catch (e) {
     return false;
   }
-  if (sid !== ACTIVE_SHOP_ID) {
+  if (sid !== ACTIVE_SHOP_ID || mySeq !== SHOP_BOOT_SEQ) {
     try { db.close(); } catch (e) {}
     return true;
   }

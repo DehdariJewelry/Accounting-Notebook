@@ -22,9 +22,10 @@ function renderHomeView() {
   </div>`;
 
   const checksCard = checks.length ? `<div class="card"><div class="lbl">چک‌های در جریان (${formatNum(checks.length)})</div>${checks.map(t => {
-    const n = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
-    const s = n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', ''];
-    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span> · ${formatJalaliText(t.d.cd)} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
+    const hasCd = Number.isFinite(t.d.cd) && t.d.cd > 0;
+    const n = hasCd ? Math.round((startOfDayTs(t.d.cd) - t0) / 864e5) : 0;
+    const s = !hasCd ? ['بدون سررسید', 'w'] : (n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', '']);
+    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span>${hasCd ? ' · ' + formatJalaliText(t.d.cd) : ''} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
   }).join('')}</div>` : '';
 
   return `<div class="mob-pane">
@@ -355,7 +356,7 @@ function renderPeopleView() {
   return `<div class="mob-pane">
     <div class="top">
       <h2>اشخاص <small style="font-weight:700">(${formatNum(cnt)} نفر)</small></h2>
-      <button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_QUERY)">+ افزودن شخص جدید</button>
+      <button type="button" class="pri sm" onclick="openNewPerson(PEOPLE_VIEW_MODE==='search'?PEOPLE_QUERY:'')">+ افزودن شخص جدید</button>
     </div>
     ${subtabs}
     <div class="mob-scroll">
@@ -456,7 +457,7 @@ function renderPersonView() {
     <button type="button" class="${PERSON_TAB === 'ops' ? 'on' : ''}" onclick="PERSON_TAB='ops';renderApp()">حساب و عملیات</button>
     <button type="button" class="${PERSON_TAB === 'ob' ? 'on' : ''}" onclick="PERSON_TAB='ob';renderApp()">مانده اول دوره${obPend ? ' ●' : ''}</button>
     <button type="button" class="${PERSON_TAB === 'tx' ? 'on' : ''}" onclick="PERSON_TAB='tx';renderApp()">کارنامه (${formatNum(activeDocs.length)})</button>
-    <button type="button" class="${PERSON_TAB === 'tools' ? 'on' : ''}" onclick="PERSON_TAB='tools';renderApp()">ابزار حساب</button>
+    <button type="button" class="${PERSON_TAB === 'tools' ? 'on' : ''}" onclick="PERSON_TAB='tools';renderApp()">ابزار حساب${voidDocs.length ? ` (${formatNum(voidDocs.length)})` : ''}</button>
   </div>`;
 
   let body = '';
@@ -498,7 +499,7 @@ function renderPersonView() {
     body = `<div class="mob-scroll">
       ${renderOpenObligationsCard(OB)}
       <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(activeDocs.length)} سند</small></div>
-      ${activeDocs.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال و انتقال به «اسناد باطل شده»</div>' : ''}
+      ${activeDocs.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال و انتقال به «اسناد باطل‌شده» در ابزار حساب</div>' : ''}
       <div class="tx-grid">${activeDocs.slice(0, TX_PAGE_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<div class="card"><small>تراکنش فعالی ثبت نشده.</small></div>'}</div>
       ${activeDocs.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ سند دیگر (${formatNum(activeDocs.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
     </div>`;
@@ -513,11 +514,11 @@ function renderPersonView() {
         </div>
         <button class="bad wide" style="margin-top:8px" onclick="deleteActivePerson()">حذف کامل شخص</button>
       </div>
-      <div class="card" id="void_docs_sec">
-        <div class="top" style="margin:0 0 6px"><h3 style="margin:0">اسناد باطل شده</h3><small>${formatNum(voidDocs.length)} سند</small></div>
-        <div class="callout"><small>اسناد باطل‌شده در مانده حساب شخص تأثیری ندارند. می‌توانید هر سند را به «کارنامه» بازگردانید یا به‌صورت کامل و همیشگی حذف کنید.</small></div>
+      <div class="card">
+        <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">اسناد باطل‌شده</div><small>${formatNum(voidDocs.length)} سند</small></div>
+        <div class="callout" style="margin-bottom:8px"><small>اسناد باطل‌شده در مانده حساب شخص تأثیری ندارند. می‌توانید هر سند را به «کارنامه» بازگردانید یا به‌صورت کامل و همیشگی حذف کنید.</small></div>
         ${voidDocs.length ? '<div class="swipe-hint">سوایپ به چپ: بازگردانی به کارنامه · سوایپ به راست: حذف کامل</div>' : ''}
-        <div class="tx-grid">${voidDocs.slice(0, TX_VOID_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<small style="color:var(--mut)">سند باطل‌شده‌ای برای این شخص وجود ندارد.</small>'}</div>
+        <div class="tx-grid">${voidDocs.slice(0, TX_VOID_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<small>سند باطل‌شده‌ای برای این شخص وجود ندارد.</small>'}</div>
         ${voidDocs.length > TX_VOID_LIMIT ? `<button class="wide" style="margin-top:8px" onclick="TX_VOID_LIMIT+=40;renderApp()">نمایش ۴۰ سند باطل‌شده دیگر (${formatNum(voidDocs.length - TX_VOID_LIMIT)} مانده)</button>` : ''}
       </div>
     </div>`;
@@ -650,6 +651,7 @@ const formatDateRangeSuffix = (a, b) => (formatJalaliIso(a) + '_' + formatTimeHm
 
 function renderPersonStatementView() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
+  if (!p) return '<div class="card"><small>شخص مورد نظر پیدا نشد.</small></div>';
   const togBtn = `<button type="button" class="stmt-bal-tog${STATEMENT_BALANCE_ONLY ? ' on' : ''}" onclick="toggleStatementBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">${STATEMENT_BALANCE_ONLY ? 'فعال — فقط مانده لحظه‌ای' : 'خاموش'}</span></button>`;
 
   if (STATEMENT_BALANCE_ONLY) {
@@ -675,7 +677,7 @@ function renderPersonStatementView() {
       let rangeTxt;
       if (REPORT_PERIODS.pst.k === 'all') {
         const pTx = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void);
-        const minT = pTx.length ? Math.min(...pTx.map(t => t.t)) : Date.now();
+        const minT = pTx.length ? getMinMaxTimestamps(pTx).first || Date.now() : Date.now();
         rangeTxt = `از ${formatJalaliText(minT)} تا ${formatJalaliText(Date.now())} (همه تراکنش‌ها)`;
       } else {
         rangeTxt = `از ${formatJalaliText(q[0])} تا ${formatJalaliText(q[1])}`;
@@ -694,7 +696,7 @@ function renderPeriodSelectorBar(w, all) {
   const o = REPORT_PERIODS[w], r = getPeriodRange(o);
   const kb = (k, n) => `<button class="opt${o.k === k ? ' on' : ''}" onclick="setPeriodPreset('${w}','${k}')">${n}</button>`;
   return `<div class="card period-card"><div class="cards g4">${kb('day', 'روزانه')}${kb('week', 'هفتگی')}${kb('month', 'ماهانه')}${kb('custom', 'دلخواه')}</div>${all ? `<div class="cards" style="margin-bottom:0">${kb('all', 'همه تراکنش‌ها (از ابتدا تا امروز)')}</div>` : ''}
-  ${o.k === 'all' ? '' : `<div class="row period-step-row" style="flex-wrap:nowrap"><button class="sm" onclick="stepReportPeriod('${w}',-1)">› قبلی</button><div class="eq num" style="flex:1;text-align:center;line-height:1.45">${formatPeriodLabel(r[0], r[1])}</div><button class="sm" onclick="stepReportPeriod('${w}',1)">بعدی ‹</button></div>`}
+  ${o.k === 'all' ? '' : `<div class="row period-step-row" style="flex-wrap:nowrap"><button class="sm" onclick="stepReportPeriod('${w}',-1)">قبلی</button><div class="eq num" style="flex:1;text-align:center;line-height:1.45">${formatPeriodLabel(r[0], r[1])}</div><button class="sm" onclick="stepReportPeriod('${w}',1)">بعدی</button></div>`}
   ${o.k === 'custom' ? `<div class="duo">${renderDateFieldHtml('pa_' + w, 'از تاریخ', formatJalaliIso(o.ca))}${renderTextFieldHtml('pt_' + w, 'شروع', 'type="time" value="' + formatTimeHm(o.ca) + '"', 'n')}</div><div class="duo">${renderDateFieldHtml('pb_' + w, 'تا تاریخ', formatJalaliIso(o.cb))}${renderTextFieldHtml('pe_' + w, 'پایان', 'type="time" value="' + formatTimeHm(o.cb) + '"', 'n')}</div><button class="pri wide" onclick="applyCustomPeriod('${w}')">اعمال بازه</button>` : ''}</div>`;
 }
 
@@ -729,13 +731,18 @@ function filterTransactions(q) {
   const nq = normalizeSearchText(rawQ);
   const ndoc = normalizeSearchText(q.doc || '');
   const roleF = q.role || 'all';
-  const tsA = q.from ? parseJalaliDateTime(q.from, '00:00', 0) : 0;
-  const tsB = q.to ? parseJalaliDateTime(q.to, '23:59', 1) : Infinity;
-  const badFrom = !!(q.from && !tsA);
-  const badTo = !!(q.to && !tsB);
+  const fromStr = String(q.from || '').trim();
+  const toStr = String(q.to || '').trim();
+  const tsA = fromStr ? parseJalaliDateTime(fromStr, '00:00', 0) : 0;
+  const tsB = toStr ? parseJalaliDateTime(toStr, '23:59', 1) : Infinity;
+  const badFrom = !!(fromStr && !tsA);
+  const badTo = !!(toStr && !tsB);
   if (badFrom || badTo) {
     const dateErr = (badFrom && badTo) ? 'تاریخ شروع و پایان نامعتبر است.' : badFrom ? 'تاریخ «از» نامعتبر است.' : 'تاریخ «تا» نامعتبر است.';
     return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0 }, dateErr };
+  }
+  if (tsA && isFinite(tsB) && tsA > tsB) {
+    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0 }, dateErr: 'تاریخ «از» نمی‌تواند بعد از تاریخ «تا» باشد.' };
   }
   const tp = q.type || 'all';
   const showV = !!q.showVoid;
@@ -785,7 +792,7 @@ function filterTransactions(q) {
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
         const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
-        const hitUnit = leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq);
+        const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq));
         const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2)).includes(nq);
         if (!hitPerson && !hitParty && !hitDoc && !hitUnit && !hitNote) return false;
       }
@@ -803,7 +810,10 @@ function filterTransactions(q) {
     if (t.k === 'sell' && t.u === 'irr') sellIrr += Math.abs(t.v);
     if (t.d && t.d.it === 'g') goldMg += t.d.q || 0;
     else if (t.d && t.d.tu === 'g') goldMg += t.d.tq || 0;
-    else if (t.u === 'g' && !(t.d && t.d.lg)) goldMg += Math.abs(t.v);
+    else if (t.u === 'g' && !(t.d && t.d.lg)) {
+      if (t.d && t.d.adj) goldMg += t.v;
+      else goldMg += Math.abs(t.v);
+    }
   });
 
   return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg } };
@@ -856,7 +866,7 @@ function renderSearchResults() {
     </div>`;
   }).join('') + (items.length > shown.length ? `<p class="hint">فقط ${formatNum(shown.length)} مورد اول از ${formatNum(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');
 
-  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش / بازگردانی</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
+  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
 }
 
 function pickSearchFilterDate(fieldKey, inputId) {
@@ -896,7 +906,7 @@ function renderSearchPanel() {
     <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${escapeHtml(TX_SEARCH_FILTER.dateText)}" placeholder="1405/08/30" oninput="TX_SEARCH_FILTER.dateText=this.value;renderSearchResults()"><button type="button" class="pri sm" onclick="pickSearchFilterDate('dateText','sq_date')">تقویم</button></div></div>
     <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TX_SEARCH_FILTER.type === k ? ' on' : ''}" onclick="TX_SEARCH_FILTER.type='${k}';renderApp()">${n}</button>`).join('')}</div>
     <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
-      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">نقش شخص، بازه تاریخ و اسناد باطل شده</summary>
+      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">نقش شخص، بازه تاریخ و باطل‌شده‌ها</summary>
       <div class="ppl-adv" style="margin-top:6px">
         <span class="ppl-adv-lbl">نقش:</span>
         <button type="button" class="chip${(TX_SEARCH_FILTER.role || 'all') === 'all' ? ' on' : ''}" onclick="TX_SEARCH_FILTER.role='all';renderApp()">همه</button>
@@ -906,7 +916,7 @@ function renderSearchPanel() {
         <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${escapeHtml(TX_SEARCH_FILTER.from)}" placeholder="1405/01/01" oninput="TX_SEARCH_FILTER.from=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('from','sq_from')">تقویم</button></div></div>
         <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${escapeHtml(TX_SEARCH_FILTER.to)}" placeholder="1405/12/29" oninput="TX_SEARCH_FILTER.to=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('to','sq_to')">تقویم</button></div></div>
       </div>
-      <div class="row" style="margin-top:4px"><button type="button" class="chip${TX_SEARCH_FILTER.showVoid ? ' on' : ''}" onclick="TX_SEARCH_FILTER.showVoid=!TX_SEARCH_FILTER.showVoid;renderApp()">نمایش اسناد باطل شده</button></div>
+      <div class="row" style="margin-top:4px"><button type="button" class="chip${TX_SEARCH_FILTER.showVoid ? ' on' : ''}" onclick="TX_SEARCH_FILTER.showVoid=!TX_SEARCH_FILTER.showVoid;renderApp()">نمایش باطل‌شده‌ها</button></div>
     </details>
   </div>
   <div id="srch-res"></div>`;
@@ -981,7 +991,7 @@ function renderChecksReportBody() {
   const cq = cqs.filter(t => stOf(t) === CHECK_STATUS_TAB).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
   return '<div class="card"><div class="lbl">دفتر چک‌ها</div><div class="cards">' +
     [['open', 'در جریان'], ['cl', 'وصول‌شده'], ['bn', 'برگشتی']].map(([k, n]) => `<button class="chip${CHECK_STATUS_TAB === k ? ' on' : ''}" onclick="CHECK_STATUS_TAB='${k}';renderApp()">${n} (${formatNum(cqs.filter(t => stOf(t) === k).length)})</button>`).join('') + '</div>' +
-    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · شماره ${escapeHtml(t.d.ck || '—')}${t.d.cd ? ' · سررسید ' + formatJalaliText(t.d.cd) : ''}${t.d.pend && !t.d.cl ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
+    (cq.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · شماره ${escapeHtml(t.d.ck || '—')}${t.d.cd ? ' · سررسید ' + formatJalaliText(t.d.cd) : ''}${t.d.pend && !t.d.cl && !t.d.bn ? ' <small class="w">(معلق)</small>' : ''}</span><b class="num ${t.v < 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, 'irr')}</b></div>`).join('') || '<small>موردی نیست.</small>') +
     (cq.length ? `<div class="b" style="margin-top:6px"><span>جمع دریافتی</span><b class="num d">${formatUnitAmount(cq.filter(t => t.v < 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div><div class="b"><span>جمع پرداختی</span><b class="num c">${formatUnitAmount(cq.filter(t => t.v > 0).reduce((a, t) => a + t.v, 0), 'irr')}</b></div>` : '') +
     '</div>';
 }
@@ -1051,7 +1061,7 @@ function renderFinancialAnalysisBody() {
   const maxDeb = fin.debtors.length ? fin.debtors[0].val : 1;
   const maxCred = fin.creditors.length ? fin.creditors[0].val : 1;
   const maxRole = fin.byRole.reduce((mx, r) => Math.max(mx, r.receivable, r.payable), 1);
-  const maxPm = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.totalIrr, x.count), 1);
+  const maxPm = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.totalIrr), 1);
   const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
   const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
 
@@ -1166,7 +1176,7 @@ function renderReportsView() {
 function renderBackupView() {
   let lb = null;
   try { lb = JSON.parse(localStorage.getItem(getShopBackupKey()) || 'null'); } catch (e) {}
-  const tt = LEDGER_STATE.tx.map(t => t.t), last = tt.length ? Math.max.apply(null, tt) : 0, kb = Math.round(JSON.stringify(LEDGER_STATE).length * 2 / 1024);
+  const last = getMinMaxTimestamps(LEDGER_STATE.tx).last, kb = Math.round(JSON.stringify(LEDGER_STATE).length * 2 / 1024);
 
   const tabs = `<div class="subtabs">
     <button type="button" class="${BACKUP_TAB === 'save' ? 'on' : ''}" onclick="BACKUP_TAB='save';renderApp()">پشتیبان و خروجی</button>

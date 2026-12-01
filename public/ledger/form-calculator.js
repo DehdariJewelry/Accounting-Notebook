@@ -114,11 +114,11 @@ function updateCoinWeightHint() {
     : '';
 }
 
-function updatePerGramPriceHint(exactPgR) {
-  const e = byId('pg'), mzEl = byId('mz'), fpgEl = byId('fpg');
-  if (!e) return;
-  const pg = exactPgR != null ? exactPgR : (fpgEl && (+fpgEl.dataset.r || 0)) || (mzEl && (+mzEl.dataset.r || 0) ? Math.round((+mzEl.dataset.r || 0) / getMizanDivisor()) : 0);
-  e.textContent = pg ? 'ارزش هر گرم طلا (۷۵۰): ' + formatUnitAmount(pg, 'irr') : '';
+function updatePerGramPriceHint() {
+  const e = byId('pg'), mzEl = byId('mz');
+  if (!e || !mzEl) return;
+  const m = +mzEl.dataset.r || 0;
+  e.textContent = m ? 'ارزش هر گرم طلا (۷۵۰): ' + formatUnitAmount(Math.round(m / getMizanDivisor()), 'irr') : '';
 }
 
 function getConvertSourceBalance(u) {
@@ -174,7 +174,7 @@ function selectConvertObligation(txId, remAmt, gId, docStr) {
   FORM_STATE.cvRef = { id: txId, g: gId, doc: String(docStr || '') };
   if (byId('cv_rem')) byId('cv_rem').value = '';
   if (srcU === 'irr') {
-    if (byId('fq')) setMoneyInputRial(byId('fq'), roundMoneyByCurrency(useAmt));
+    if (byId('fq')) setMoneyInputRial(byId('fq'), Math.min(roundMoneyByCurrency(useAmt), Math.round(bSrc)));
     recalculateFormTotals('fq');
   } else {
     const w = Math.round(useAmt) / 1000;
@@ -306,52 +306,41 @@ function recalculateFormTotals(srcField) {
   const totEl = byId('tot');
   if (!totEl) return;
   if (FORM_STATE.u === 'g') {
-    const mzEl = byId('mz'), fpgEl = byId('fpg'), div = getMizanDivisor();
-    let useFpg = false;
+    const mzEl = byId('mz'), grtEl = byId('grt'), dv = getMizanDivisor();
     let m = mzEl ? (+mzEl.dataset.r || 0) : 0;
-    let pg = fpgEl ? (+fpgEl.dataset.r || 0) : 0;
-
-    if (srcField === 'fpg') {
-      FORM_STATE._goldRateSrc = 'fpg';
-      useFpg = true;
-      m = pg ? roundMoneyByCurrency(pg * div) : 0;
+    let grt = grtEl ? (+grtEl.dataset.r || 0) : 0;
+    if (srcField === 'grt') {
+      m = grt > 0 ? roundMoneyByCurrency(grt * dv) : 0;
       if (mzEl) setMoneyInputRial(mzEl, m);
-    } else if (srcField === 'mz' || !srcField) {
-      if (srcField === 'mz') FORM_STATE._goldRateSrc = 'mz';
-      pg = m ? roundMoneyByCurrency(m / div) : 0;
-      if (fpgEl) setMoneyInputRial(fpgEl, pg);
-    } else if (FORM_STATE._goldRateSrc === 'fpg' && pg > 0) {
-      useFpg = true;
-    } else {
-      pg = m ? roundMoneyByCurrency(m / div) : 0;
-      if (fpgEl && !pg) setMoneyInputRial(fpgEl, 0);
-      else if (fpgEl && m) setMoneyInputRial(fpgEl, pg);
+    } else if (srcField === 'mz' || (!grt && m > 0) || !srcField) {
+      grt = m > 0 ? roundMoneyByCurrency(m / dv) : 0;
+      if (grtEl) setMoneyInputRial(grtEl, grt);
     }
-
-    const effPerGram = useFpg ? pg : (m ? m / div : 0);
-    updatePerGramPriceHint(useFpg ? pg : (m ? Math.round(m / div) : 0));
-
+    updatePerGramPriceHint();
     if (isGoldAmountMode()) {
       const tt = +totEl.dataset.r || 0, fwEl = byId('fw'), eqEl = byId('eq');
-      if (effPerGram > 0 && tt) {
-        const w = Math.round((tt / effPerGram) * 1000) / 1000;
+      if (m && tt) {
+        const w = srcField === 'grt' && grt > 0
+          ? Math.round(tt / grt * 1000) / 1000
+          : Math.round(tt * dv / m * 1000) / 1000;
         fwEl.value = String(w);
         eqEl.textContent = 'وزن معادل: ' + w.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
       } else {
         fwEl.value = '';
         eqEl.textContent = '';
       }
-      refreshTwoSidedCalculations(srcField);
+      refreshTwoSidedCalculations();
       return;
     }
     const w = parseNumber(byId('fw').value);
-    if (effPerGram > 0 && w) setMoneyInputRial(totEl, roundMoneyByCurrency(w * effPerGram));
+    if (srcField === 'grt' && grt > 0 && w) setMoneyInputRial(totEl, roundMoneyByCurrency(w * grt));
+    else if (m && w) setMoneyInputRial(totEl, roundMoneyByCurrency(w * m / dv));
     else setMoneyInputRial(totEl, 0);
-    refreshTwoSidedCalculations(srcField);
+    refreshTwoSidedCalculations();
     return;
   }
   const r = +byId('rt').dataset.r || 0, q = readFormQuantityData().q;
   if (r && q) setMoneyInputRial(totEl, roundMoneyByCurrency(r * q));
   else setMoneyInputRial(totEl, 0);
-  refreshTwoSidedCalculations(srcField);
+  refreshTwoSidedCalculations();
 }

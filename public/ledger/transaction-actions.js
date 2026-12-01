@@ -32,32 +32,7 @@ const buildUnifiedDocDetailLines = (t, leg2) => {
       lines.push(`ترازو ${formatNum(d.g.w)} · انگ ${d.g.st} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰ ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })}` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : ''));
     }
     if (d.duo && d.linkP) {
-      let duoLine = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
-      const fmtP = p => Math.abs(p).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';
-      if (d.pft === 'flex') {
-        if (d.qDiff) {
-          let qPct = d.qDiffPct;
-          if (qPct == null && d.q) {
-            const sellQv = t.k === 'sell' ? d.q : (d.q - d.qDiff);
-            qPct = sellQv > 0 ? Math.round((d.qDiff / sellQv) * 10000) / 100 : 0;
-          }
-          const qLbl = unitKey === 'g' ? (d.qDiff > 0 ? 'سود وزن' : 'کسری وزن') : 'تراز کالا';
-          duoLine += ` · ${qLbl} ${d.qDiff > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.qDiff), unitKey)}` + (qPct ? ` (${d.qDiff > 0 ? '+' : '-'}${fmtP(qPct)})` : '');
-        }
-        if (d.pf) {
-          const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
-          const cashPct = buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0;
-          duoLine += ` · اختلاف وجه ${d.pf > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.pf), 'irr')}` + (cashPct ? ` (${d.pf > 0 ? '+' : '-'}${fmtP(cashPct)})` : '');
-          if (d.qDiff && d.pfPct) duoLine += ` · بازده نرخی ${d.pfPct > 0 ? '+' : '-'}${fmtP(d.pfPct)}`;
-        } else {
-          duoLine += ' · هم‌ارزش';
-        }
-      } else if (d.pf > 0) {
-        const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
-        const pct = d.pfPct != null ? d.pfPct : (buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0);
-        duoLine += ' · سود ' + formatUnitAmount(d.pf, 'irr') + (pct ? ` (${fmtP(pct)})` : '');
-      }
-      lines.push(duoLine);
+      lines.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
     }
     if (d.rcvG && typeof LEDGER_STATE !== 'undefined' && LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) {
       const rcvRow = LEDGER_STATE.tx.find(r => r.g === d.rcvG && r.k === 'recv');
@@ -110,7 +85,7 @@ const formatTxDescription = (t, leg2) => {
     const itemDesc = d.it === 'g'
       ? (d.q / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلا'
       : d.c
-        ? (d.c.toLocaleString('fa-IR') + ' عدد ' + getUnitMeta(d.it)[1] + ' · وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم')
+        ? (d.c.toLocaleString('fa-IR') + ' عدد ' + getUnitMeta(d.it)[1] + (d.wt != null ? ' · وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''))
         : formatUnitAmount(d.q, d.it);
     parts.push(d.fromU === 'irr' ? ('تبدیل مانده پولی به ' + itemDesc) : ((TX_LABELS[t.k] || '') + ' ' + itemDesc));
   } else if (t.k === 'cv' && d.tu && !d.lg) {
@@ -127,33 +102,7 @@ const formatTxDescription = (t, leg2) => {
   if (d.to) parts.push('حواله به ' + getPersonName(d.to));
   if (d.from) parts.push('حواله از ' + getPersonName(d.from));
   if (d.duo && d.linkP && !d.lg && !d.autoRcv) {
-    let duoPart = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
-    const fmtP = p => Math.abs(p).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';
-    const uKey = d.it || t.u;
-    if (d.pft === 'flex') {
-      if (d.qDiff) {
-        let qPct = d.qDiffPct;
-        if (qPct == null && d.q) {
-          const sellQv = t.k === 'sell' ? d.q : (d.q - d.qDiff);
-          qPct = sellQv > 0 ? Math.round((d.qDiff / sellQv) * 10000) / 100 : 0;
-        }
-        const qLbl = uKey === 'g' ? (d.qDiff > 0 ? 'سود وزن' : 'کسری وزن') : 'تراز کالا';
-        duoPart += ` · ${qLbl} ${d.qDiff > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.qDiff), uKey)}` + (qPct ? ` (${d.qDiff > 0 ? '+' : '-'}${fmtP(qPct)})` : '');
-      }
-      if (d.pf) {
-        const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
-        const cashPct = buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0;
-        duoPart += ` · اختلاف وجه ${d.pf > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.pf), 'irr')}` + (cashPct ? ` (${d.pf > 0 ? '+' : '-'}${fmtP(cashPct)})` : '');
-        if (d.qDiff && d.pfPct) duoPart += ` · بازده نرخی ${d.pfPct > 0 ? '+' : '-'}${fmtP(d.pfPct)}`;
-      } else {
-        duoPart += ' · هم‌ارزش';
-      }
-    } else if (d.pf > 0) {
-      const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
-      const pct = d.pfPct != null ? d.pfPct : (buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0);
-      duoPart += ' · سود ' + formatUnitAmount(d.pf, 'irr') + (pct ? ` (${fmtP(pct)})` : '');
-    }
-    parts.push(duoPart);
+    parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
   }
   if (d.autoRcv) parts.push(d.duo ? 'تحویل فیزیکی کالا در معامله دوطرفه' : 'تحویل فیزیکی کالا (تأیید دریافت در خرید)');
   if (d.rf) parts.push('از: ' + d.rf);
@@ -292,31 +241,25 @@ function editTransaction(id) {
   }
 
   let pfMode0 = 'pct', pfVal0 = '', pfAmtR0 = 0, duoTotR0 = 0;
-  let duoCalcType0 = 'profit', duo2Eq0 = true, duo2RateKind0 = u0 === 'g' ? 'mz' : 'rt', duo2CurDim0 = 'tot', duo2PrevDim0 = 'rate';
-  let duo2MzR0 = 0, duo2PgR0 = 0, duo2RtR0 = 0, duo2Q0 = '', duo2TotR0 = 0;
+  let duoMode0 = 'same', duoVarQ0 = '', duoVarTotR0 = 0, duoVarMzR0 = 0, duoVarRtR0 = 0, duoVarTotCustom0 = false;
   if (isFullDuo && otherMain) {
-    const od = otherMain.d || {};
-    const buyTot = Math.abs(buyMain.v);
-    const sellTot = Math.abs(sellMain.v);
-    if (md.pft === 'flex' || od.pft === 'flex') {
-      duoCalcType0 = 'flex';
-      const otherDec = getUnitMeta(u0)[3];
-      const otherItemLeg = legs.find(r => r.g === otherMain.g && r.u === u0 && r.d && r.d.lg);
-      const otherQv = od.q != null ? od.q : Math.abs((otherItemLeg && otherItemLeg.v) || 0);
-      duo2Q0 = otherQv ? String(otherQv / 10 ** (isCoinUnit(u0) ? 0 : otherDec)) : '';
-      duo2TotR0 = Math.round(Math.abs(otherMain.v));
-      duo2Eq0 = md.duo2Eq !== undefined ? !!md.duo2Eq : Math.abs(duo2TotR0 - Math.round(Math.abs(main.v))) < 10;
-      duo2RateKind0 = md.duo2Rk || od.duo2Rk || (u0 === 'g' ? (od.m ? 'mz' : 'pg') : 'rt');
-      duo2CurDim0 = duo2Eq0 ? 'tot' : 'q';
-      duo2PrevDim0 = 'rate';
-      if (u0 === 'g') {
-        duo2MzR0 = Math.round(od.m || 0);
-        duo2PgR0 = Math.round(od.r || (duo2MzR0 ? roundMoneyByCurrency(duo2MzR0 / getMizanDivisor()) : 0));
-      } else {
-        duo2RtR0 = Math.round(od.r || 0);
-      }
+    const omd = otherMain.d || {};
+    const buyQ0 = buyMain.d && buyMain.d.q != null ? buyMain.d.q : 0;
+    const sellQ0 = sellMain.d && sellMain.d.q != null ? sellMain.d.q : 0;
+    const isVarEdit = !!(md.duoVar || omd.duoVar || md.pft === 'var' || (buyQ0 && sellQ0 && buyQ0 !== sellQ0));
+    if (isVarEdit) {
+      duoMode0 = 'var';
+      const dec0 = getUnitMeta(u0)[3];
+      const oq = omd.q != null ? omd.q : 0;
+      duoVarQ0 = oq ? String(oq / (10 ** dec0)) : '';
+      duoVarTotR0 = Math.round(Math.abs(otherMain.v));
+      duoVarMzR0 = Math.round(omd.m || 0);
+      duoVarRtR0 = Math.round(omd.r || 0);
+      duoVarTotCustom0 = Math.abs(otherMain.v) !== Math.abs(main.v);
     } else {
       const savedMode = ['pct', 'amt', 'tot'].includes(md.pft) ? md.pft : '';
+      const buyTot = Math.abs(buyMain.v);
+      const sellTot = Math.abs(sellMain.v);
       const prof = md.pf != null ? Math.round(md.pf) : Math.max(0, sellTot - buyTot);
       if (savedMode === 'pct' && md.pfv != null) {
         pfMode0 = 'pct';
@@ -353,21 +296,18 @@ function editTransaction(id) {
     goldCoin: !!(md.cg),
     party: md.rf || md.pt || '',
     duo: isFullDuo,
+    duoMode: duoMode0,
+    duoVarSrc: u0 === 'g' ? 'mz' : 'rt',
+    duoVarQ: duoVarQ0,
+    duoVarTotR: duoVarTotR0,
+    duoVarMzR: duoVarMzR0,
+    duoVarRtR: duoVarRtR0,
+    duoVarTotCustom: duoVarTotCustom0,
     duoRcv: !!rcvLeg,
     pfMode: pfMode0,
     pfVal: pfVal0,
     pfAmtR: pfAmtR0,
     duoTotR: duoTotR0,
-    duoCalcType: duoCalcType0,
-    duo2Eq: duo2Eq0,
-    duo2RateKind: duo2RateKind0,
-    duo2CurDim: duo2CurDim0,
-    duo2PrevDim: duo2PrevDim0,
-    duo2MzR: duo2MzR0,
-    duo2PgR: duo2PgR0,
-    duo2RtR: duo2RtR0,
-    duo2Q: duo2Q0,
-    duo2TotR: duo2TotR0,
     ret: 'person',
     edit: { ids: all.map(t => t.id), main: main.id, returnPid: x.p }
   };
@@ -418,18 +358,10 @@ function populateEditForm(x, all) {
   const qv = pmd ? (d.q != null ? d.q : Math.abs(x.v)) : Math.abs(x.v);
   if (u === 'g' && (pmd || isGoldWeightOnlyMode())) {
     if (pmd) {
-      const preferFpg = !!(d.rSrc === 'fpg' && d.r);
+      setMoney('mz', d.m || 0);
       if (isGoldAmountMode()) setMoney('tot', Math.abs(x.v));
       else { setVal('fw', String(qv / 1000)); formatNumericInput(byId('fw')); }
-      if (preferFpg) {
-        setMoney('mz', d.m || 0);
-        setMoney('fpg', d.r);
-        FORM_STATE._goldRateSrc = 'fpg';
-        recalculateFormTotals('fpg');
-      } else {
-        setMoney('mz', d.m || 0);
-        recalculateFormTotals('mz');
-      }
+      recalculateFormTotals();
       if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
     } else {
       setVal('fw', String(qv / 1000));
@@ -445,11 +377,14 @@ function populateEditForm(x, all) {
       setVal('fk', String(gg.k));
       setVal('fl2', gg.lab || '');
       updateMeltedEquiv750();
+    } else if (x.v) {
+      setVal('fw', String(Math.abs(x.v) / 1000));
+      formatNumericInput(byId('fw'));
     }
   } else if (u === 'irr') {
     setMoney('fq', Math.abs(x.v));
     setVal('fb', d.b || '');
-    if (d.pm === 'چک') {
+    if (normalizePaymentMethod(d.pm) === 'چک') {
       setVal('fck', d.ck || '');
       if (d.cd) { setVal('fcd', formatJalaliIso(d.cd)); updateDateInputPreview('fcd'); }
     }
@@ -466,29 +401,48 @@ function populateEditForm(x, all) {
   setVal('fd', formatJalaliIso(x.t));
   updateDateInputPreview('fd');
   setVal('nt', x.n || '');
-  if (FORM_STATE.duo) {
-    if (FORM_STATE.duoCalcType === 'flex' && typeof syncDuoFlexUi === 'function') syncDuoFlexUi(true);
-    else if (typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
-  }
+  if (FORM_STATE.duo && typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
   if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
 }
 
+let TX_ACTION_LOCK = 0;
+
 async function toggleVoidTransaction(id) {
+  if (TX_ACTION_LOCK) return;
+  TX_ACTION_LOCK = 1;
+  try {
+    await toggleVoidTransactionImpl(id);
+  } finally {
+    TX_ACTION_LOCK = 0;
+  }
+}
+
+async function toggleVoidTransactionImpl(id) {
   const x = LEDGER_STATE.tx.find(t => t.id === id);
   if (!x) return;
   const own = !!(x.d && x.d.adj);
   const newVoid = x.void ? 0 : 1;
 
-  // اگر ردیف برگشت چک در حال بازگردانی است، ابتدا چک اصلی باید معتبر و باز باشد
+  // اگر ردیف برگشت چک در حال بازگردانی است، ابتدا چک اصلی باید معتبر، باز و بدون برگشت فعال باشد
   if (!newVoid && x.k === 'bounce' && x.d && x.d.rev) {
     const orig = LEDGER_STATE.tx.find(t => t.id === x.d.rev);
-    if (!orig || orig.void || (orig.d && orig.d.cl)) {
-      return showAlert('امکان بازگردانی این ردیف نیست؛ چک اصلی باطل یا وصول شده است.');
+    if (!orig || orig.void || (orig.d && orig.d.cl) || (orig.d && orig.d.bn)) {
+      return showAlert('امکان بازگردانی این ردیف نیست؛ چک اصلی باطل، وصول یا پیش‌تر برگشت خورده است.');
+    }
+  }
+
+  // جلوگیری از بازگردانی نسخه قدیمی یک تراکنش ویرایش‌شده در صورت فعال بودن نسخه جایگزین
+  const siblingRows = LEDGER_STATE.tx.filter(t => t.id === id || (!own && x.g != null && t.g === x.g && !(t.d && t.d.adj)));
+  const targetIdSet = new Set(siblingRows.map(t => t.id));
+  if (!newVoid) {
+    const activeReplacement = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.edOf && targetIdSet.has(t.d.edOf));
+    if (activeReplacement) {
+      return showAlert('این تراکنش قبلاً ویرایش شده و نسخه جدید آن در کارنامه فعال است. برای بازگردانی نسخه قدیمی، ابتدا نسخه جدید را ابطال کنید.');
     }
   }
 
   // اگر ردیف مانده اول دوره است: بررسی تعارض محاسباتی و تأیید دومرحله‌ای
-  const openRows = LEDGER_STATE.tx.filter(t => t.id === id || (!own && x.g && t.g === x.g)).filter(t => t.k === 'open');
+  const openRows = siblingRows.filter(t => t.k === 'open' && (newVoid ? !t.void : !!t.void));
   if (openRows.length) {
     const pid0 = x.p;
     const curOpen = getActiveOpeningBalances(pid0);
@@ -519,30 +473,38 @@ async function toggleVoidTransaction(id) {
     if (!isConfirmKeyword(c2)) return showAlert('کلمه «تایید» وارد نشد؛ تغییر مانده اول دوره لغو شد.');
   }
 
-  const linkedGroup = (!own && x.d && x.d.linkG && LEDGER_STATE.tx.some(t => t.g === x.d.linkG && (newVoid ? !t.void : !!t.void))) ? x.d.linkG : 0;
+  const linkRow = !own ? siblingRows.find(r => r.d && r.d.linkG) : null;
+  const linkGVal = linkRow ? linkRow.d.linkG : 0;
+  const linkPVal = linkRow ? linkRow.d.linkP : 0;
+  const linkedGroup = (linkGVal && LEDGER_STATE.tx.some(t => t.g === linkGVal && (newVoid ? !t.void : !!t.void))) ? linkGVal : 0;
   const alsoLinked = linkedGroup
     ? await showConfirm(newVoid
-        ? `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`
-        : `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان بازگردانی شود؟`)
+        ? `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(linkPVal)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`
+        : `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(linkPVal)}» است. معامله طرف مقابل هم هم‌زمان بازگردانی شود؟`)
     : false;
   const rcvGSet = new Set();
-  if (!own && x.d && x.d.rcvG) rcvGSet.add(x.d.rcvG);
+  if (!own) {
+    siblingRows.forEach(r => { if (r.d && r.d.rcvG) rcvGSet.add(r.d.rcvG); });
+  }
   if (alsoLinked && linkedGroup) {
     LEDGER_STATE.tx.forEach(t => {
       if (t.g === linkedGroup && t.d && t.d.rcvG) rcvGSet.add(t.d.rcvG);
     });
   }
 
+  const freshX = LEDGER_STATE.tx.find(t => t.id === id);
+  if (!freshX || (freshX.void ? 0 : 1) !== newVoid) return;
+
   const now = Date.now();
   LEDGER_STATE.tx.forEach(t => {
     const isTarget = t.id === id;
-    const isSibling = !own && x.g && t.g === x.g;
+    const isSibling = !own && freshX.g != null && t.g === freshX.g;
     const isLinkedDuo = alsoLinked && t.g === linkedGroup && (newVoid ? !t.void : !!t.void);
-    const isLinkedAutoRcv = rcvGSet.size && rcvGSet.has(t.g) && (newVoid ? !t.void : !!t.void);
+    const isLinkedAutoRcv = rcvGSet.size && rcvGSet.has(t.g);
     const isAdjChild = isSibling && !!(t.d && t.d.adj);
 
     if (isTarget || isSibling || isLinkedDuo || isLinkedAutoRcv) {
-      if (isAdjChild) {
+      if (isAdjChild || isLinkedAutoRcv) {
         if (newVoid && !t.void) {
           t.void = 1;
           t.vp = 1;
@@ -565,48 +527,64 @@ async function toggleVoidTransaction(id) {
 
   // همگام‌سازی وضعیت مانده اول دوره شخص پس از ابطال/بازگردانی ردیف اول دوره
   if (openRows.length) {
-    const pObj = LEDGER_STATE.people.find(p => p.id === x.p);
+    const pObj = LEDGER_STATE.people.find(p => p.id === freshX.p);
     if (pObj) {
-      const remOpen = LEDGER_STATE.tx.some(t => t.p === x.p && !t.void && t.k === 'open');
+      const remOpen = LEDGER_STATE.tx.some(t => t.p === freshX.p && !t.void && t.k === 'open');
       pObj.ob = { st: remOpen ? 'set' : 'zero', at: now };
       pObj.mt = now;
     }
   }
 
   // همگام‌سازی چک اصلی و ردیف برگشت چک
-  if (x.d && x.d.bn) {
+  if (freshX.d && freshX.d.bn) {
+    let foundBounce = false;
     LEDGER_STATE.tx.forEach(t => {
-      if (t.k === 'bounce' && t.d && (t.d.rev === x.id || t.id === x.d.bnId)) {
+      if (t.k === 'bounce' && t.d && (t.d.rev === freshX.id || t.id === freshX.d.bnId)) {
+        foundBounce = true;
         t.void = newVoid;
         t.mt = now;
         if (newVoid) t.vr = reason + ' (همگام با ابطال چک)';
         else delete t.vr;
       }
     });
+    if (!newVoid && !foundBounce && !freshX.d.pend) {
+      delete freshX.d.bn;
+      delete freshX.d.bnId;
+    }
   }
-  if (x.k === 'bounce' && x.d && x.d.rev) {
-    const orig = LEDGER_STATE.tx.find(t => t.id === x.d.rev);
+  if (freshX.k === 'bounce' && freshX.d && freshX.d.rev) {
+    const orig = LEDGER_STATE.tx.find(t => t.id === freshX.d.rev);
     if (orig && orig.d) {
       if (newVoid) {
         delete orig.d.bn;
         delete orig.d.bnId;
       } else {
         orig.d.bn = now;
-        orig.d.bnId = x.id;
+        orig.d.bnId = freshX.id;
       }
       orig.mt = now;
     }
   }
 
-  appendAuditLog((newVoid ? 'ابطال ' : 'بازگردانی ') + (TX_LABELS[x.k] || 'تراکنش') + ' ' + getPersonName(x.p) + (reason ? ' — ' + reason : ''));
+  appendAuditLog((newVoid ? 'ابطال ' : 'بازگردانی ') + (TX_LABELS[freshX.k] || 'تراکنش') + ' ' + getPersonName(freshX.p) + (reason ? ' — ' + reason : ''));
   saveLedger();
   if (typeof toast === 'function') {
-    toast(newVoid ? 'معامله باطل شد و به بخش «اسناد باطل شده» (در ابزار حساب) منتقل شد.' : 'معامله بازگردانی شد و به «کارنامه» برگشت.');
+    toast(newVoid ? 'معامله باطل شد و به «اسناد باطل‌شده» در ابزار حساب منتقل شد.' : 'معامله بازگردانی شد و به «کارنامه» برگشت.');
   }
   renderApp();
 }
 
 async function permanentlyDeleteTransaction(id) {
+  if (TX_ACTION_LOCK) return;
+  TX_ACTION_LOCK = 1;
+  try {
+    await permanentlyDeleteTransactionImpl(id);
+  } finally {
+    TX_ACTION_LOCK = 0;
+  }
+}
+
+async function permanentlyDeleteTransactionImpl(id) {
   const x = LEDGER_STATE.tx.find(t => t.id === id);
   if (!x) return;
   if (!x.void) return showAlert('فقط تراکنش‌های باطل‌شده را می‌توان به‌صورت کامل حذف کرد.');
@@ -622,26 +600,37 @@ async function permanentlyDeleteTransaction(id) {
   const activeBounce = LEDGER_STATE.tx.find(t => !t.void && t.k === 'bounce' && t.d && sameGroupIds.has(t.d.rev));
   if (activeBounce) return showAlert('این سند دارای ردیف فعال «برگشت چک» است و تا زمان ابطال آن قابل حذف کامل نیست.');
 
+  const initRcvGs = new Set();
+  sameGroupRows.forEach(r => { if (r.d && r.d.rcvG) initRcvGs.add(r.d.rcvG); });
+  if (initRcvGs.size && LEDGER_STATE.tx.some(t => !t.void && initRcvGs.has(t.g))) {
+    return showAlert('این سند دارای رسید تحویل فعال است؛ ابتدا رسید تحویل مرتبط را ابطال کنید.');
+  }
+
   const docNum = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(x) : (x.doc || String(x.g || x.id));
-  if (!await showConfirm(`حذف کامل و همیشگی سند ${docNum} (${TX_LABELS[x.k] || 'تراکنش'})؟\nاین عملیات برگشت‌ناپذیر است و سابقه آن از بخش «اسناد باطل شده» هم پاک می‌شود.`)) {
+  if (!await showConfirm(`حذف کامل و همیشگی سند ${docNum} (${TX_LABELS[x.k] || 'تراکنش'})؟\nاین عملیات برگشت‌ناپذیر است و سابقه آن از بخش «اسناد باطل‌شده» هم پاک می‌شود.`)) {
     return;
   }
   const confirmKw = await showPrompt(`تأیید نهایی حذف کامل سند ${docNum} — برای ادامه، کلمه «تایید» را بنویسید:`, '');
   if (confirmKw === null) return;
   if (!isConfirmKeyword(confirmKw)) return showAlert('کلمه «تایید» وارد نشد؛ حذف کامل انجام نشد.');
 
-  const deleteIds = new Set(sameGroupIds);
+  const freshX = LEDGER_STATE.tx.find(t => t.id === id);
+  if (!freshX || !freshX.void) return;
+
+  const freshGroupRows = LEDGER_STATE.tx.filter(t => t.void && (t.id === id || (!own && freshX.g != null && t.g === freshX.g && !(t.d && t.d.adj))));
+  const deleteIds = new Set(freshGroupRows.map(t => t.id));
   const rcvGs = new Set();
   const bnIds = new Set();
-  sameGroupRows.forEach(r => {
+  freshGroupRows.forEach(r => {
     if (r.d && r.d.rcvG) rcvGs.add(r.d.rcvG);
     if (r.d && r.d.bnId) bnIds.add(r.d.bnId);
   });
 
-  if (!own && x.d && x.d.linkG) {
-    const linkedVoidRows = LEDGER_STATE.tx.filter(t => t.void && t.g === x.d.linkG);
+  const linkRow = !own ? freshGroupRows.find(r => r.d && r.d.linkG) : null;
+  if (linkRow) {
+    const linkedVoidRows = LEDGER_STATE.tx.filter(t => t.void && t.g === linkRow.d.linkG);
     if (linkedVoidRows.length) {
-      const alsoLinked = await showConfirm(`معامله طرف مقابل («${getPersonName(x.d.linkP)}») هم در «اسناد باطل شده» است. آن را هم هم‌زمان به‌صورت کامل حذف کنم؟`);
+      const alsoLinked = await showConfirm(`معامله طرف مقابل («${getPersonName(linkRow.d.linkP)}») هم در «اسناد باطل‌شده» است. آن را هم هم‌زمان به‌صورت کامل حذف کنم؟`);
       if (alsoLinked) {
         linkedVoidRows.forEach(r => {
           deleteIds.add(r.id);
@@ -659,74 +648,103 @@ async function permanentlyDeleteTransaction(id) {
     }
   });
 
-  LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => !deleteIds.has(t.id));
-  appendAuditLog(`حذف کامل سند باطل‌شده ${docNum} (${TX_LABELS[x.k] || 'تراکنش'}) ${getPersonName(x.p)}`);
+  // اگر ردیف برگشت چک به تنهایی حذف شود، نشانگر برگشت روی چک اصلی را پاک کن تا هنگام بازگردانی چک تعارض ایجاد نشود
+  LEDGER_STATE.tx.forEach(t => {
+    if (deleteIds.has(t.id) && t.k === 'bounce' && t.d && t.d.rev && !deleteIds.has(t.d.rev)) {
+      const orig = LEDGER_STATE.tx.find(o => o.id === t.d.rev);
+      if (orig && orig.d) {
+        delete orig.d.bn;
+        delete orig.d.bnId;
+        orig.mt = Date.now();
+      }
+    }
+  });
+
+  LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => !(t.void && deleteIds.has(t.id)));
+  appendAuditLog(`حذف کامل سند باطل‌شده ${docNum} (${TX_LABELS[freshX.k] || 'تراکنش'}) ${getPersonName(freshX.p)}`);
   saveLedger();
-  if (typeof toast === 'function') toast('معامله از بخش «اسناد باطل شده» به‌صورت کامل حذف شد.');
+  if (typeof toast === 'function') toast('معامله از بخش «اسناد باطل‌شده» به‌صورت کامل حذف شد.');
   renderApp();
 }
 
 async function editTransactionDateAndNote(id) {
-  const x = LEDGER_STATE.tx.find(t => t.id === id);
-  if (!x || x.void) return showAlert('معامله باطل‌شده قابل ویرایش نیست؛ ابتدا از بخش «اسناد باطل شده» در ابزار حساب آن را بازگردانی کنید.');
-  const G = getTxEditGroupId(x), pickedDate = await openCalendarPicker(formatJalaliIso(x.t));
-  if (pickedDate === null) return;
-  const tsTest = parseJalaliDate(pickedDate, x.t);
-  if (!tsTest) return showAlert('تاریخ نامعتبر است.');
-  if (x.k === 'open' && !x.void) {
-    const otherTxs = LEDGER_STATE.tx.filter(t => t.p === x.p && !t.void && t.k !== 'open');
-    if (otherTxs.length) {
-      const minT = Math.min(...otherTxs.map(t => t.t));
-      if (tsTest > minT) return showAlert(`تاریخ مانده اول دوره (${formatJalaliIso(tsTest)}) نمی‌تواند از اولین معامله ثبت‌شده (${formatJalaliIso(minT)}) جلوتر باشد.`);
+  if (TX_ACTION_LOCK) return;
+  TX_ACTION_LOCK = 1;
+  try {
+    const x = LEDGER_STATE.tx.find(t => t.id === id);
+    if (!x || x.void) return showAlert('معامله باطل‌شده قابل ویرایش نیست؛ ابتدا از بخش «اسناد باطل‌شده» آن را بازگردانی کنید.');
+    const G = getTxEditGroupId(x), pickedDate = await openCalendarPicker(formatJalaliIso(x.t));
+    if (pickedDate === null) return;
+    const tsTest = parseJalaliDate(pickedDate, x.t);
+    if (!tsTest) return showAlert('تاریخ نامعتبر است.');
+    if (x.k === 'open' && !x.void) {
+      const otherTxs = LEDGER_STATE.tx.filter(t => t.p === x.p && !t.void && t.k !== 'open');
+      if (otherTxs.length) {
+        const minT = Math.min(...otherTxs.map(t => t.t));
+        if (startOfDayTs(tsTest) > startOfDayTs(minT)) return showAlert(`تاریخ مانده اول دوره (${formatJalaliIso(tsTest)}) نمی‌تواند از اولین معامله ثبت‌شده (${formatJalaliIso(minT)}) جلوتر باشد.`);
+      }
     }
-  }
-  const newNote = await showPrompt('توضیح جدید:', x.n || '');
-  if (newNote === null) return;
-  const reason = await showPrompt('دلیل ویرایش:', '');
-  if (reason === null || !reason.trim()) return showAlert('ثبت دلیل ویرایش الزامی است.');
-  if (x.k === 'open' && startOfDayTs(tsTest) !== startOfDayTs(x.t)) {
-    const c2 = await showPrompt('مرحله ۲ از ۲ — برای تأیید تغییر تاریخ مانده اول دوره، کلمه «تایید» را بنویسید:', '');
-    if (!isConfirmKeyword(c2)) return showAlert('تغییر تاریخ لغو شد.');
-  }
-  const ts = tsTest;
-  const old = formatJalaliIso(x.t) + ' / ' + (x.n || '');
-  const now = Date.now();
-  LEDGER_STATE.tx.forEach(t => {
-    if (t.id === id || (G && t.g === G && !(t.d && t.d.adj))) {
-      t.t = ts;
-      t.n = newNote.trim();
-      t.mt = now;
+    const newNote = await showPrompt('توضیح جدید:', x.n || '');
+    if (newNote === null) return;
+    const reason = await showPrompt('دلیل ویرایش:', '');
+    if (reason === null || !reason.trim()) return showAlert('ثبت دلیل ویرایش الزامی است.');
+    if (x.k === 'open' && startOfDayTs(tsTest) !== startOfDayTs(x.t)) {
+      const c2 = await showPrompt('مرحله ۲ از ۲ — برای تأیید تغییر تاریخ مانده اول دوره، کلمه «تایید» را بنویسید:', '');
+      if (!isConfirmKeyword(c2)) return showAlert('تغییر تاریخ لغو شد.');
     }
-  });
-  appendAuditLog(`ویرایش ${getPersonName(x.p)}: ${old} به ${formatJalaliIso(ts)} / ${newNote.trim()} — ${reason.trim()}`);
-  saveLedger();
-  if (typeof toast === 'function') toast('تاریخ و توضیح سند با موفقیت ویرایش شد.');
-  renderApp();
+    const freshX = LEDGER_STATE.tx.find(t => t.id === id);
+    if (!freshX || freshX.void) return;
+    const ts = tsTest;
+    const old = formatJalaliIso(freshX.t) + ' / ' + (freshX.n || '');
+    const now = Date.now();
+    LEDGER_STATE.tx.forEach(t => {
+      if (t.id === id || (G && t.g === G && !(t.d && t.d.adj))) {
+        t.t = ts;
+        t.n = newNote.trim();
+        t.mt = now;
+      }
+    });
+    appendAuditLog(`ویرایش ${getPersonName(freshX.p)}: ${old} به ${formatJalaliIso(ts)} / ${newNote.trim()} — ${reason.trim()}`);
+    saveLedger();
+    renderApp();
+  } finally {
+    TX_ACTION_LOCK = 0;
+  }
 }
 
 async function adjustGoldLabPurity(id) {
-  const x = LEDGER_STATE.tx.find(t => t.id === id);
-  const adj = LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.adj === id);
-  const last = adj.length ? adj[adj.length - 1].d.g : x.d.g;
-  const k = await showPrompt('عیار جدید پس از آزمایش:', String(last.k));
-  if (k === null) return;
-  const nk = parseNumber(k);
-  if (!nk || nk < 100 || nk > 1000) return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
-  const lab = await showPrompt('آزمایشگاه:', last.lab || '');
-  if (lab === null) return;
-  const ne = Math.round(x.d.g.w * nk / 750 * 1000) / 1000;
-  const cur = x.v + adj.reduce((s, t) => s + t.v, 0);
-  const delta = Math.sign(x.v) * Math.round(ne * 1000) - cur;
-  if (!delta) return showAlert('وزن معادل ۷۵۰ تغییری نکرد.');
-  x.g = x.g || x.id;
-  const adjNow = Date.now();
-  LEDGER_STATE.tx.push({
-    id: LEDGER_STATE.n++, uid: generateUid(), mt: adjNow, g: x.g, doc: allocateDocNumber(adjNow), t: adjNow, p: x.p, k: x.k,
-    n: 'اصلاح پس از آزمایش', void: 0, u: 'g', v: delta,
-    d: { adj: x.id, g: { w: x.d.g.w, k: nk, st: x.d.g.st, lab: lab.trim(), eq: ne } }
-  });
-  appendAuditLog(`اصلاح آزمایش ${getPersonName(x.p)}: عیار ${last.k} به ${nk}، وزن معادل ۷۵۰ به ${ne}`);
-  saveLedger();
-  if (typeof toast === 'function') toast('اصلاح آزمایش و عیار جدید ثبت شد.');
-  renderApp();
+  if (TX_ACTION_LOCK) return;
+  TX_ACTION_LOCK = 1;
+  try {
+    const x = LEDGER_STATE.tx.find(t => t.id === id);
+    if (!x || x.void || !x.d || !x.d.g) return;
+    const adj0 = LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.adj === id);
+    const last0 = adj0.length ? adj0[adj0.length - 1].d.g : x.d.g;
+    const k = await showPrompt('عیار جدید پس از آزمایش:', String(last0.k));
+    if (k === null) return;
+    const nk = parseNumber(k);
+    if (!nk || nk < 100 || nk > 1000) return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
+    const lab = await showPrompt('آزمایشگاه:', last0.lab || '');
+    if (lab === null) return;
+    const freshX = LEDGER_STATE.tx.find(t => t.id === id);
+    if (!freshX || freshX.void || !freshX.d || !freshX.d.g) return;
+    const adj = LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.adj === id);
+    const last = adj.length ? adj[adj.length - 1].d.g : freshX.d.g;
+    const ne = Math.round(freshX.d.g.w * nk / 750 * 1000) / 1000;
+    const cur = freshX.v + adj.reduce((s, t) => s + t.v, 0);
+    const delta = Math.sign(freshX.v) * Math.round(ne * 1000) - cur;
+    if (!delta) return showAlert('وزن معادل ۷۵۰ تغییری نکرد.');
+    freshX.g = freshX.g || freshX.id;
+    const adjNow = Date.now();
+    LEDGER_STATE.tx.push({
+      id: LEDGER_STATE.n++, uid: generateUid(), mt: adjNow, g: freshX.g, doc: allocateDocNumber(adjNow), t: adjNow, p: freshX.p, k: freshX.k,
+      n: 'اصلاح پس از آزمایش', void: 0, u: 'g', v: delta,
+      d: { adj: freshX.id, g: { w: freshX.d.g.w, k: nk, st: freshX.d.g.st, lab: lab.trim(), eq: ne } }
+    });
+    appendAuditLog(`اصلاح آزمایش ${getPersonName(freshX.p)}: عیار ${last.k} به ${nk}، وزن معادل ۷۵۰ به ${ne}`);
+    saveLedger();
+    renderApp();
+  } finally {
+    TX_ACTION_LOCK = 0;
+  }
 }

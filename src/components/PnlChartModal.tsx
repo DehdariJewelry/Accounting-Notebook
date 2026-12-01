@@ -62,19 +62,19 @@ function formatMoney(value: number, unitLabel: string, signed = false): string {
   const abs = Math.round(Math.abs(value));
   const formatted = toPersianDigits(abs.toLocaleString('en-US'));
   const sign = value < 0 ? '−' : signed && value > 0 ? '+' : '';
-  return `${sign}${formatted} ${unitLabel}`;
+  return `\u2066${sign}${formatted}\u2069 ${unitLabel}`;
 }
 
 function formatCompactAxis(value: number): string {
   if (value === 0) return '۰';
   const sign = value < 0 ? '−' : '';
   const abs = Math.abs(value);
-  if (abs >= 1_000_000_000) {
-    const num = (abs / 1_000_000_000).toFixed(abs >= 10_000_000_000 ? 0 : 1).replace(/\.0$/, '');
+  if (abs >= 999_500_000) {
+    const num = (abs / 1_000_000_000).toFixed(abs >= 9_950_000_000 ? 0 : 1).replace(/\.0$/, '');
     return `${sign}${toPersianDigits(num)} م‌د`;
   }
-  if (abs >= 1_000_000) {
-    const num = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1).replace(/\.0$/, '');
+  if (abs >= 999_500) {
+    const num = (abs / 1_000_000).toFixed(abs >= 9_950_000 ? 0 : 1).replace(/\.0$/, '');
     return `${sign}${toPersianDigits(num)} م`;
   }
   if (abs >= 1_000) {
@@ -182,6 +182,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
   const isDark = data?.theme === 'dark';
   const isRetro = data?.themeVariant === 'retro';
   const isGlass = data?.themeVariant === 'glass';
+  const isDarkSurface = isDark || isGlass;
   const corner = data?.corner || 'round';
   const rModal = corner === 'rect' ? 'rounded-none' : corner === 'circle' ? 'rounded-t-[28px] sm:rounded-[28px]' : 'rounded-t-2xl sm:rounded-xl';
   const rCard = corner === 'rect' ? 'rounded-none' : corner === 'circle' ? 'rounded-[24px]' : 'rounded-xl';
@@ -191,7 +192,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
 
   const series: ChartPoint[] = useMemo(() => {
     if (!data) return [];
-    const raw = granularity === 'month' ? data.monthly : data.daily;
+    const raw = (granularity === 'month' ? data.monthly : data.daily) ?? [];
     let prevCum = 0;
     return raw.map((b) => {
       const cumPnl = Math.round(b.cumPnlIrr / div);
@@ -275,18 +276,20 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
-                isDark
-                  ? 'border-[#253247] bg-[#1d283a] text-[#60a5fa]'
-                  : 'border-[#dbeafe] bg-[#eff6ff] text-[#1d4ed8]'
+                isRetro
+                  ? 'border-[#8a6434] bg-[#3b2b1c] text-[#f5d58e]'
+                  : isDarkSurface
+                    ? 'border-[#253247] bg-[#1d283a] text-[#60a5fa]'
+                    : 'border-[#dbeafe] bg-[#eff6ff] text-[#1d4ed8]'
               }`}
             >
-              <BarChart3 className="h-5 w-5" />
+              <BarChart3 className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2 id="pnl-chart-title" className="text-base sm:text-lg font-extrabold leading-tight truncate">
                 نمودار مالی سود و زیان
               </h2>
-              <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+              <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${isRetro ? 'text-[#e5d1ac]' : isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 <span className="font-semibold">مغازه: {data.shopName}</span>
                 <span aria-hidden="true">·</span>
                 <span>واحد نمایش: {unitLabel}</span>
@@ -298,13 +301,15 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             type="button"
             onClick={onClose}
             aria-label="بستن نمودار"
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${rCtrl} border transition-colors cursor-pointer ${
-              isDark
-                ? 'border-[#253247] bg-[#1c2738] text-[#cbd5e1] hover:bg-[#253247]'
-                : 'border-[#dde3ec] bg-white text-[#475569] hover:bg-[#f1f5f9]'
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${rCtrl} border transition-colors cursor-pointer active:scale-[0.96] ${
+              isRetro
+                ? 'border-[#8a6434] bg-[#3b2b1c] text-[#f8ecd2] hover:bg-[#4e3925]'
+                : isDarkSurface
+                  ? 'border-[#253247] bg-[#1c2738] text-[#cbd5e1] hover:bg-[#253247]'
+                  : 'border-[#dde3ec] bg-white text-[#475569] hover:bg-[#f1f5f9]'
             }`}
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -314,57 +319,60 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div
               className={`inline-flex ${rCtrl} border p-1 ${
-                isDark ? 'border-[#253247] bg-[#0f1520]' : 'border-[#dde3ec] bg-white'
+                isDarkSurface ? 'border-[#253247] bg-[#0f1520]' : 'border-[#dde3ec] bg-white'
               }`}
             >
               <button
                 type="button"
+                aria-pressed={granularity === 'day'}
                 onClick={() => setGranularity('day')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer active:scale-[0.98] ${
                   granularity === 'day'
-                    ? isDark
+                    ? isDarkSurface
                       ? 'bg-[#2563eb] text-white'
                       : 'bg-[#1d4ed8] text-white'
-                    : isDark
+                    : isDarkSurface
                       ? 'text-[#94a3b8] hover:text-[#e6edf7]'
                       : 'text-[#475569] hover:text-[#152033]'
                 }`}
               >
-                <CalendarDays className="h-4 w-4" />
+                <CalendarDays className="h-4 w-4" aria-hidden="true" />
                 <span>روزانه</span>
               </button>
               <button
                 type="button"
+                aria-pressed={granularity === 'month'}
                 onClick={() => setGranularity('month')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 ${rCtrl} px-3.5 text-sm font-bold transition-colors cursor-pointer active:scale-[0.98] ${
                   granularity === 'month'
-                    ? isDark
+                    ? isDarkSurface
                       ? 'bg-[#2563eb] text-white'
                       : 'bg-[#1d4ed8] text-white'
-                    : isDark
+                    : isDarkSurface
                       ? 'text-[#94a3b8] hover:text-[#e6edf7]'
                       : 'text-[#475569] hover:text-[#152033]'
                 }`}
               >
-                <CalendarRange className="h-4 w-4" />
+                <CalendarRange className="h-4 w-4" aria-hidden="true" />
                 <span>ماهانه</span>
               </button>
             </div>
 
             <button
               type="button"
+              aria-pressed={showCumulative}
               onClick={() => setShowCumulative((v) => !v)}
-              className={`inline-flex min-h-[42px] items-center gap-2 ${rCtrl} border px-3.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              className={`inline-flex min-h-[42px] items-center gap-2 ${rCtrl} border px-3.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer active:scale-[0.98] ${
                 showCumulative
-                  ? isDark
-                    ? 'border-[#b45309] bg-[#451a03]/40 text-[#fbbf24]'
-                    : 'border-[#f59e0b] bg-[#fffbeb] text-[#92400e]'
-                  : isDark
-                    ? 'border-[#253247] bg-[#1c2738] text-[#94a3b8]'
-                    : 'border-[#dde3ec] bg-white text-[#64748b]'
+                  ? isDarkSurface
+                    ? 'border-[#b45309] bg-[#451a03]/45 text-[#fbbf24] hover:bg-[#451a03]/65'
+                    : 'border-[#f59e0b] bg-[#fffbeb] text-[#92400e] hover:bg-[#fef3c7]'
+                  : isDarkSurface
+                    ? 'border-[#253247] bg-[#1c2738] text-[#cbd5e1] hover:bg-[#253247]'
+                    : 'border-[#dde3ec] bg-white text-[#475569] hover:bg-[#f1f5f9]'
               }`}
             >
-              <TrendingUp className="h-4 w-4" />
+              <TrendingUp className="h-4 w-4" aria-hidden="true" />
               <span>منحنی روند تجمعی</span>
             </button>
           </div>
@@ -372,18 +380,18 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           {/* KPI Summary Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             <div
-              className={`${rCard} border p-3 ${boxCls}`}
+              className={`min-w-0 ${rCard} border p-3 ${boxCls}`}
             >
-              <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+              <div className={`text-xs font-semibold ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 سود / زیان محقق کل
               </div>
               <div
-                className={`mt-1 text-sm sm:text-base font-extrabold tabular-nums ${
+                className={`mt-1 break-words text-xs sm:text-base font-extrabold tabular-nums ${
                   stats.totalPnl >= 0
-                    ? isDark
+                    ? isDarkSurface
                       ? 'text-[#4ade80]'
                       : 'text-[#15803d]'
-                    : isDark
+                    : isDarkSurface
                       ? 'text-[#f87171]'
                       : 'text-[#b91c1c]'
                 }`}
@@ -393,41 +401,41 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
 
             <div
-              className={`${rCard} border p-3 ${boxCls}`}
+              className={`min-w-0 ${rCard} border p-3 ${boxCls}`}
             >
-              <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+              <div className={`text-xs font-semibold ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 معاملات موثر در سود
               </div>
-              <div className="mt-1 text-sm sm:text-base font-extrabold tabular-nums">
+              <div className="mt-1 break-words text-xs sm:text-base font-extrabold tabular-nums">
                 {toPersianDigits(stats.totalTrades)} معامله
-                <span className={`mr-1.5 text-xs font-medium ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                <span className={`ms-1.5 text-xs font-medium ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                   ({toPersianDigits(series.length)} {granularity === 'month' ? 'ماه' : 'روز'})
                 </span>
               </div>
             </div>
 
             <div
-              className={`${rCard} border p-3 ${boxCls}`}
+              className={`min-w-0 ${rCard} border p-3 ${boxCls}`}
             >
-              <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+              <div className={`text-xs font-semibold ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 بهترین {granularity === 'month' ? 'ماه' : 'روز'}
               </div>
               {stats.best ? (
                 <>
                   <div
-                    className={`mt-1 text-sm sm:text-base font-extrabold tabular-nums ${
+                    className={`mt-1 break-words text-xs sm:text-base font-extrabold tabular-nums ${
                       stats.best.pnl >= 0
-                        ? isDark
+                        ? isDarkSurface
                           ? 'text-[#4ade80]'
                           : 'text-[#15803d]'
-                        : isDark
+                        : isDarkSurface
                           ? 'text-[#f87171]'
                           : 'text-[#b91c1c]'
                     }`}
                   >
                     {formatMoney(stats.best.pnl, unitLabel, true)}
                   </div>
-                  <div className={`mt-0.5 text-[11px] truncate ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                  <div className={`mt-0.5 text-[11px] truncate ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                     {stats.best.label}
                   </div>
                 </>
@@ -437,27 +445,27 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
 
             <div
-              className={`${rCard} border p-3 ${boxCls}`}
+              className={`min-w-0 ${rCard} border p-3 ${boxCls}`}
             >
-              <div className={`text-xs font-semibold ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+              <div className={`text-xs font-semibold ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                 ضعیف‌ترین {granularity === 'month' ? 'ماه' : 'روز'}
               </div>
               {stats.worst ? (
                 <>
                   <div
-                    className={`mt-1 text-sm sm:text-base font-extrabold tabular-nums ${
+                    className={`mt-1 break-words text-xs sm:text-base font-extrabold tabular-nums ${
                       stats.worst.pnl >= 0
-                        ? isDark
+                        ? isDarkSurface
                           ? 'text-[#4ade80]'
                           : 'text-[#15803d]'
-                        : isDark
+                        : isDarkSurface
                           ? 'text-[#f87171]'
                           : 'text-[#b91c1c]'
                     }`}
                   >
                     {formatMoney(stats.worst.pnl, unitLabel, true)}
                   </div>
-                  <div className={`mt-0.5 text-[11px] truncate ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                  <div className={`mt-0.5 text-[11px] truncate ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                     {stats.worst.label}
                   </div>
                 </>
@@ -473,18 +481,18 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           >
             {series.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <BarChart3 className={`h-10 w-10 mb-3 ${isDark ? 'text-[#475569]' : 'text-[#94a3b8]'}`} />
+                <BarChart3 className={`h-10 w-10 mb-3 ${isDarkSurface ? 'text-[#475569]' : 'text-[#94a3b8]'}`} aria-hidden="true" />
                 <div className="text-sm sm:text-base font-bold">
                   هنوز معامله خرید، فروش یا تسویه به نرخی برای «{data.shopName}» ثبت نشده است
                 </div>
-                <p className={`mt-1.5 max-w-md text-xs leading-6 ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                <p className={`mt-1.5 max-w-md text-xs leading-6 ${isDarkSurface ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
                   پس از ثبت معاملات خرید و فروش کالاهای طلا، سکه یا حواله، سود و زیان محقق به‌صورت خودکار در بازه روزانه و ماهانه رسم می‌شود.
                 </p>
                 <button
                   type="button"
                   onClick={onClose}
-                  className={`mt-4 inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-bold text-white cursor-pointer ${
-                    isDark ? 'bg-[#2563eb] hover:bg-[#1d4ed8]' : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+                  className={`mt-4 inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-bold text-white cursor-pointer active:scale-[0.98] ${
+                    isDarkSurface ? 'bg-[#2563eb] hover:bg-[#1d4ed8]' : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
                   }`}
                 >
                   بازگشت و ثبت معامله
@@ -494,12 +502,14 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
               <>
                 <div dir="ltr" className="h-[210px] sm:h-[300px] lg:h-[350px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={series} margin={{ top: 12, right: 14, left: 6, bottom: 12 }}>
+                    <ComposedChart data={series} margin={{ top: 12, right: 20, left: 8, bottom: 12 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
                       <XAxis
                         dataKey="label"
                         tick={{ fill: axisTickColor, fontSize: 11 }}
                         tickLine={false}
+                        tickMargin={6}
+                        padding={{ left: 16, right: 16 }}
                         axisLine={{ stroke: gridStroke }}
                         interval="preserveStartEnd"
                         minTickGap={22}
@@ -508,15 +518,16 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                         tickFormatter={formatCompactAxis}
                         tick={{ fill: axisTickColor, fontSize: 11 }}
                         tickLine={false}
+                        tickMargin={6}
                         axisLine={false}
-                        width={58}
+                        width={74}
                       />
                       <ReferenceLine y={0} stroke={zeroLineColor} strokeWidth={1.2} />
                       <Tooltip
-                        cursor={{ fill: isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.05)' }}
-                        content={<PnlTooltip unitLabel={unitLabel} isDark={isDark} />}
+                        cursor={{ fill: isDarkSurface ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.05)' }}
+                        content={<PnlTooltip unitLabel={unitLabel} isDark={isDarkSurface} />}
                       />
-                      <Bar dataKey="pnl" name="سود/زیان دوره" maxBarSize={38} radius={[4, 4, 0, 0]}>
+                      <Bar dataKey="pnl" name="سود/زیان دوره" maxBarSize={38} radius={[4, 4, 4, 4]}>
                         {series.map((entry) => (
                           <Cell
                             key={entry.key}
@@ -542,7 +553,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                 {/* Legend */}
                 <div
                   className={`mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs ${
-                    isDark ? 'border-[#253247] text-[#94a3b8]' : 'border-[#e2e8f0] text-[#64748b]'
+                    isDarkSurface ? 'border-[#253247] text-[#94a3b8]' : 'border-[#e2e8f0] text-[#64748b]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-4">

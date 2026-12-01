@@ -83,9 +83,9 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="بستن پنجره تغییرات"
-            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-[0.95]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -128,8 +128,9 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
             <div className="border-t border-white/10 pt-3">
               <button
                 type="button"
+                aria-expanded={showOlder}
                 onClick={() => setShowOlder((v) => !v)}
-                className="flex w-full items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white"
               >
                 <span>تغییرات نسخه‌های قبلی</span>
                 {showOlder ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -180,7 +181,7 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 active:scale-[0.99]"
+            className="w-full cursor-pointer rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 active:scale-[0.99]"
           >
             متوجه شدم
           </button>

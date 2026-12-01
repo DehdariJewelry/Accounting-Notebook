@@ -187,7 +187,12 @@ function addOpeningBalanceItem() {
     const w = parseNumber(byId('ob_fw') ? byId('ob_fw').value : '');
     absV = Math.round(w * 1000);
   } else if (u === 'irr') {
-    absV = Math.round((byId('ob_fq') && +byId('ob_fq').dataset.r) || 0);
+    const fqEl = byId('ob_fq');
+    if (fqEl && fqEl.dataset && fqEl.dataset.overMax === '1') {
+      return showAlert('مبلغ واردشده از سقف مجاز محاسباتی بیشتر است.');
+    }
+    absV = Math.round((fqEl && +fqEl.dataset.r) || 0);
+    if (absV > MAX_SAFE_MONEY_RIAL) return showAlert('مبلغ واردشده از سقف مجاز محاسباتی بیشتر است.');
   } else if (isCoinUnit(u)) {
     const c = parseNumber(byId('ob_fq') ? byId('ob_fq').value : '');
     if (c > 0 && Math.abs(c - Math.round(c)) > 1e-9) return showAlert('تعداد سکه باید عدد صحیح باشد.');
@@ -196,7 +201,7 @@ function addOpeningBalanceItem() {
     const q = parseNumber(byId('ob_fq') ? byId('ob_fq').value : '');
     absV = Math.round(q * 10 ** getUnitMeta(u)[3]);
   }
-  if (!absV || absV <= 0) return showAlert('مقدار معتبر بیشتر از صفر وارد کنید.');
+  if (!Number.isSafeInteger(absV) || absV <= 0) return showAlert('مقدار معتبر بیشتر از صفر وارد کنید.');
 
   const signedV = (OPENING_BAL_FORM.dir === 'c' ? -1 : 1) * absV;
   OPENING_BAL_FORM.items.push({ u, v: signedV, locked: false });
@@ -226,26 +231,39 @@ function completeOpeningBalanceNav() {
 }
 
 async function cancelPendingNewPerson() {
-  const person = LEDGER_STATE.people.find(x => x.id === OPENING_BAL_FORM.pid);
-  if (!person || !(person.ob && person.ob.st === 'pending') || LEDGER_STATE.tx.some(t => t.p === person.id)) {
-    return navigateBackFromOpeningBalance();
+  if (OPENING_SUBMIT_LOCK) return;
+  OPENING_SUBMIT_LOCK = 1;
+  try {
+    const pid = OPENING_BAL_FORM.pid;
+    const person = LEDGER_STATE.people.find(x => x.id === pid);
+    if (!person || !(person.ob && person.ob.st === 'pending') || LEDGER_STATE.tx.some(t => t.p === person.id)) {
+      return navigateBackFromOpeningBalance();
+    }
+    const confirmed = await showConfirm(`ثبت مانده اول دوره برای «${person.name}» تکمیل نشده است. این شخص تازه اضافه‌شده حذف شود؟`);
+    if (!confirmed) {
+      syncHostNavDepth();
+      return;
+    }
+    const freshPerson = LEDGER_STATE.people.find(x => x.id === pid);
+    if (!freshPerson || !(freshPerson.ob && freshPerson.ob.st === 'pending') || LEDGER_STATE.tx.some(t => t.p === pid)) {
+      return navigateBackFromOpeningBalance();
+    }
+    if (freshPerson.uid) LEDGER_STATE.dead[freshPerson.uid] = Date.now();
+    appendAuditLog('انصراف و حذف شخص ناتمام ' + freshPerson.name);
+    LEDGER_STATE.people = LEDGER_STATE.people.filter(x => x.id !== pid);
+    saveLedger();
+    if (OPENING_BAL_FORM.ret === 'form' && OPENING_BAL_FORM.retForm) {
+      trimTrailingTransientNav();
+      ACTIVE_VIEW = 'form';
+      FORM_STATE = OPENING_BAL_FORM.retForm;
+      if (OPENING_BAL_FORM.retKey) FORM_STATE[OPENING_BAL_FORM.retKey] = 0;
+      renderApp();
+      return;
+    }
+    navigateTo('people', 0, { commit: true });
+  } finally {
+    OPENING_SUBMIT_LOCK = 0;
   }
-  const confirmed = await showConfirm(`ثبت مانده اول دوره برای «${person.name}» تکمیل نشده است. این شخص تازه اضافه‌شده حذف شود؟`);
-  if (!confirmed) {
-    syncHostNavDepth();
-    return;
-  }
-  LEDGER_STATE.people = LEDGER_STATE.people.filter(x => x.id !== person.id);
-  saveLedger();
-  if (OPENING_BAL_FORM.ret === 'form' && OPENING_BAL_FORM.retForm) {
-    trimTrailingTransientNav();
-    ACTIVE_VIEW = 'form';
-    FORM_STATE = OPENING_BAL_FORM.retForm;
-    if (OPENING_BAL_FORM.retKey) FORM_STATE[OPENING_BAL_FORM.retKey] = 0;
-    renderApp();
-    return;
-  }
-  navigateTo('people', 0, { commit: true });
 }
 
 function navigateBackFromOpeningBalance(fromHardwareBack) {
@@ -281,6 +299,10 @@ async function confirmZeroOpeningBalanceImpl() {
   if (OPENING_BAL_FORM.items.length > 0) {
     return showAlert('در لیست شما نمادهایی ثبت شده است. برای ثبت حساب صفر و تمیز، ابتدا ردیف‌های لیست را حذف کنید.');
   }
+  const hasActiveOpen = LEDGER_STATE.tx.some(t => t.p === pid && !t.void && t.k === 'open');
+  if (person.ob && person.ob.st === 'zero' && !hasActiveOpen) {
+    return showAlert('مانده اول دوره این شخص هم‌اکنون صفر ثبت شده است.');
+  }
   const ts = (byId('ob_fd') ? parseJalaliDate(byId('ob_fd').value) : 0) || Date.now();
   const safety = validateOpeningBalanceSafety(pid, {}, ts);
   if (!safety.ok) return showAlert(safety.msg);
@@ -309,7 +331,6 @@ async function confirmZeroOpeningBalanceImpl() {
   person.mt = now;
   appendAuditLog(`تأیید مانده اول دوره صفر · ${person.name}${OPENING_BAL_FORM.hasExisting ? ' (' + reason + ')' : ''}`);
   saveLedger();
-  if (typeof toast === 'function') toast('مانده اول دوره صفر ثبت و تأیید شد.');
   completeOpeningBalanceNav();
 }
 
@@ -343,8 +364,8 @@ async function submitOpeningBalanceImpl() {
   const note = byId('ob_nt') ? byId('ob_nt').value.trim() : '';
   const allUnits = Array.from(new Set(Object.keys(oldMap).concat(Object.keys(newMap))));
   const anyChanged = allUnits.some(u => (newMap[u] || 0) !== (oldMap[u] || 0));
-  const dateChanged = oldTxs.length ? (startOfDayTs(ts) !== startOfDayTs(oldTxs[0].t)) : false;
-  const noteChanged = oldTxs.length ? (note !== (oldTxs[0].n || '')) : false;
+  const dateChanged = oldTxs.some(t => startOfDayTs(ts) !== startOfDayTs(t.t));
+  const noteChanged = oldTxs.some(t => note !== (t.n || ''));
   if (OPENING_BAL_FORM.hasExisting && !anyChanged && !dateChanged && !noteChanged && person.ob && person.ob.st === 'set') {
     return showAlert('تغییری در مانده اول دوره ایجاد نشده است.');
   }
@@ -371,8 +392,17 @@ async function submitOpeningBalanceImpl() {
 
   const now = Date.now();
   const replacedIdsByUnit = {};
+  const inPlaceUpdatedUnits = new Set();
   LEDGER_STATE.tx.forEach(t => {
-    if (t.p === pid && !t.void && t.k === 'open' && ((newMap[t.u] || 0) !== (oldMap[t.u] || 0) || dateChanged || noteChanged)) {
+    if (t.p !== pid || t.void || t.k !== 'open') return;
+    const valChanged = (newMap[t.u] || 0) !== (oldMap[t.u] || 0);
+    const metaChanged = startOfDayTs(t.t) !== ts || (t.n || '') !== note;
+    if (!valChanged && metaChanged && hasNonOpeningTxForUnit(pid, t.u)) {
+      t.t = ts;
+      t.n = note;
+      t.mt = now;
+      inPlaceUpdatedUnits.add(t.u);
+    } else if (valChanged || metaChanged) {
       t.void = 1;
       t.vr = reason;
       t.mt = now;
@@ -380,12 +410,14 @@ async function submitOpeningBalanceImpl() {
     }
   });
 
-  const batchGroup = LEDGER_STATE.n++;
-  const obDoc = allocateDocNumber(ts);
-  OPENING_BAL_FORM.items.forEach(it => {
-    if ((oldMap[it.u] || 0) !== it.v || dateChanged || noteChanged) {
+  const itemsToInsert = OPENING_BAL_FORM.items.filter(it => !inPlaceUpdatedUnits.has(it.u) && ((oldMap[it.u] || 0) !== it.v || replacedIdsByUnit[it.u]));
+  if (itemsToInsert.length) {
+    const batchGroup = LEDGER_STATE.n++;
+    const obDoc = allocateDocNumber(ts);
+    itemsToInsert.forEach(it => {
       const dMeta = { obBatch: 1 };
       if (replacedIdsByUnit[it.u]) dMeta.edOf = replacedIdsByUnit[it.u];
+      if (OPENING_BAL_FORM.hasExisting && reason) dMeta.edReason = reason;
       LEDGER_STATE.tx.push({
         id: LEDGER_STATE.n++,
         uid: generateUid(),
@@ -401,15 +433,14 @@ async function submitOpeningBalanceImpl() {
         mt: now,
         d: dMeta
       });
-    }
-  });
+    });
+  }
 
   person.ob = { st: 'set', at: now };
   person.mt = now;
   const sumStr = OPENING_BAL_FORM.items.map(it => `${formatUnitAmount(it.v, it.u)} (${it.v < 0 ? 'مغازه بدهکار' : 'مغازه بستانکار'})`).join('، ');
-  appendAuditLog(`${OPENING_BAL_FORM.hasExisting ? 'ویرایش ' : ''}مانده اول دوره · ${person.name} · ${sumStr}`);
+  appendAuditLog(`${OPENING_BAL_FORM.hasExisting ? 'ویرایش ' : ''}مانده اول دوره · ${person.name} · ${sumStr}${OPENING_BAL_FORM.hasExisting ? ' (' + reason + ')' : ''}`);
   saveLedger();
-  if (typeof toast === 'function') toast(OPENING_BAL_FORM.hasExisting ? 'تغییرات مانده اول دوره ذخیره شد.' : 'مانده اول دوره ثبت و ذخیره شد.');
   completeOpeningBalanceNav();
 }
 
