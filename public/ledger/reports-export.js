@@ -820,7 +820,7 @@ function extractReportRows(m) {
 const rowsToCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
   if (typeof c === 'number' && Number.isFinite(c)) return String(c);
   let x = String(c == null ? '' : c);
-  if (typeof c === 'string' && /^[=+\-@\t\r]/.test(x)) x = "'" + x;
+  if (typeof c === 'string' && /^\s*[=+\-@\t\r]/.test(x)) x = "'" + x;
   return '"' + x.replace(/"/g, '""') + '"';
 }).join(',')).join('\r\n');
 
@@ -1285,11 +1285,13 @@ function parseCsvRows(text) {
 function resolveCsvUnit(rawUnit, rawMeasure) {
   const uNorm = normalizeSearchText(rawUnit);
   const mNorm = normalizeSearchText(rawMeasure);
-  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰') return 'g';
-  if (uNorm === 'تومان' || uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول') return 'irr';
+  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰' || uNorm.includes('آبشده') || (uNorm.includes('طلا') && !uNorm.includes('متفرقه'))) return 'g';
+  if (uNorm === 'تومان' || uNorm === 'ریال' || uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول' || uNorm.startsWith('پول (')) return 'irr';
   const hit = LEDGER_STATE.units.find(u => normalizeSearchText(u[1]) === uNorm || normalizeSearchText(u[0]) === uNorm);
   if (hit) return hit[0];
   if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';
+  if (mNorm === 'گرم' && uNorm.includes('پارسیان')) return 'cp';
+  if (mNorm === 'گرم' && uNorm.includes('متفرقه')) return 'gm';
   return 'irr';
 }
 
@@ -1310,24 +1312,45 @@ function resolveCsvTxKind(rawKind, val) {
 function buildCsvImportPlan(text) {
   const rows = parseCsvRows(text);
   if (rows.length < 2) return { err: 'فایل CSV خالی است یا سطر داده ندارد.' };
-  const hdr = rows[0].map(normalizeSearchText);
-  const col = (...alts) => hdr.findIndex(h => alts.some(a => h === normalizeSearchText(a) || h.includes(normalizeSearchText(a))));
 
-  const cPerson = col('طرف حساب', 'شخص', 'نام', 'person', 'customer', 'name');
+  let hdrRowIdx = -1;
+  let hdr = [];
+  const findCols = hArr => {
+    const col = (...alts) => hArr.findIndex(h => alts.some(a => h === normalizeSearchText(a) || h.includes(normalizeSearchText(a))));
+    const cPerson = col('طرف حساب', 'نام شخص', 'شخص', 'نام', 'person', 'customer', 'name');
+    const cDebt = col('بدهکار (طلب ما)', 'بدهکار', 'طلب', 'debit');
+    const cCred = col('بستانکار (بدهی ما)', 'بستانکار', 'بدهی', 'credit');
+    const cNet = col('مانده لحظه‌ای', 'مانده لحظه ای', 'اثر خالص', 'خالص', 'مقدار', 'مبلغ', 'amount', 'net', 'value');
+    return { col, cPerson, cDebt, cCred, cNet };
+  };
+
+  let found = null;
+  for (let rIdx = 0; rIdx < Math.min(rows.length, 20); rIdx++) {
+    const hCand = rows[rIdx].map(normalizeSearchText);
+    const f = findCols(hCand);
+    if (f.cPerson >= 0 && (f.cNet >= 0 || f.cDebt >= 0 || f.cCred >= 0)) {
+      hdrRowIdx = rIdx;
+      hdr = hCand;
+      found = f;
+      break;
+    }
+  }
+  if (hdrRowIdx < 0 || !found) {
+    return { err: 'ستون‌های الزامی CSV (مانند «طرف حساب» و «بدهکار/بستانکار/اثر خالص») پیدا نشد.' };
+  }
+
+  const col = found.col;
+  const cPerson = found.cPerson;
   const cDate = col('تاریخ شمسی', 'تاریخ', 'date');
   const cTime = col('ساعت', 'time');
   const cKind = col('نوع عملیات', 'نوع', 'type', 'kind');
-  const cUnit = col('کالا / واحد', 'کالا', 'واحد', 'unit', 'item');
+  const cUnit = col('کالا / واحد', 'کالا / ارز', 'کالا', 'واحد', 'unit', 'item');
   const cMeas = col('واحد اندازه‌گیری', 'واحد اندازه گيري', 'measure');
-  const cDebt = col('بدهکار (طلب ما)', 'بدهکار', 'طلب', 'debit');
-  const cCred = col('بستانکار (بدهی ما)', 'بستانکار', 'بدهی', 'credit');
-  const cNet = col('اثر خالص', 'خالص', 'مقدار', 'مبلغ', 'amount', 'net', 'value');
+  const cDebt = found.cDebt;
+  const cCred = found.cCred;
+  const cNet = found.cNet;
   const cNote = col('شرح', 'توضیح', 'یادداشت', 'note', 'description');
-  const cStat = col('وضعیت', 'status');
-
-  if (cPerson < 0 || (cNet < 0 && cDebt < 0 && cCred < 0)) {
-    return { err: 'ستون‌های الزامی CSV (مانند «طرف حساب» و «بدهکار/بستانکار/اثر خالص») پیدا نشد.' };
-  }
+  const cStat = col('وضعیت حساب', 'وضعیت', 'status');
 
   const stripQuote = v => String(v == null ? '' : v).replace(/^'+/, '').trim();
   const skipPerson = new Set(['-', 'جمع کل', 'جمع کل اشخاص']);
@@ -1340,7 +1363,7 @@ function buildCsvImportPlan(text) {
   const txs = [];
   let skipped = 0;
 
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = hdrRowIdx + 1; i < rows.length; i++) {
     const r = rows[i];
     const pname = stripQuote(r[cPerson]).slice(0, 60);
     const pNorm = normalizeSearchText(pname);
@@ -1382,7 +1405,8 @@ function buildCsvImportPlan(text) {
 
     const ts = cDate >= 0 ? parseJalaliDateTime(r[cDate], cTime >= 0 ? r[cTime] : '', false) : 0;
     const tVal = ts > 0 ? ts : Date.now() + i;
-    const kind = kNorm.includes('ابتدای بازه') || kNorm.includes('اول دوره') ? 'open' : resolveCsvTxKind(kRaw, intVal);
+    const isBalanceSnapshot = cKind < 0;
+    const kind = (isBalanceSnapshot || kNorm.includes('ابتدای بازه') || kNorm.includes('اول دوره')) ? 'open' : resolveCsvTxKind(kRaw, intVal);
     const stat = cStat >= 0 ? normalizeSearchText(r[cStat]) : '';
     const isVoid = stat.includes('باطل') ? 1 : 0;
 

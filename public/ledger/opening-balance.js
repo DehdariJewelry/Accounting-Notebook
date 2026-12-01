@@ -27,7 +27,7 @@ function validateOpeningBalanceSafety(pid, newMap, newTs) {
   const changed = units.filter(u => (newMap[u] || 0) !== (oldMap[u] || 0));
   const hasAnyOpen = Object.keys(newMap).length > 0;
 
-  if (hasAnyOpen && newTs > minOtherTs) {
+  if (hasAnyOpen && startOfDayTs(newTs) > startOfDayTs(minOtherTs)) {
     return {
       ok: false,
       msg: `هشدار: تاریخ مانده اول دوره (${formatJalaliIso(newTs)}) از تاریخ اولین معامله ثبت‌شده (${formatJalaliIso(minOtherTs)}) جلوتر است و ترتیب محاسبات و تعهدهای باز را به هم می‌ریزد.`
@@ -267,7 +267,15 @@ function navigateBackFromOpeningBalance(fromHardwareBack) {
   else navigateTo('people', 0, { commit: true });
 }
 
+let OPENING_SUBMIT_LOCK = 0;
+
 async function confirmZeroOpeningBalance() {
+  if (OPENING_SUBMIT_LOCK) return;
+  OPENING_SUBMIT_LOCK = 1;
+  try { await confirmZeroOpeningBalanceImpl(); } finally { OPENING_SUBMIT_LOCK = 0; }
+}
+
+async function confirmZeroOpeningBalanceImpl() {
   const pid = OPENING_BAL_FORM.pid, person = LEDGER_STATE.people.find(x => x.id === pid);
   if (!person) return;
   if (OPENING_BAL_FORM.items.length > 0) {
@@ -305,6 +313,12 @@ async function confirmZeroOpeningBalance() {
 }
 
 async function submitOpeningBalance() {
+  if (OPENING_SUBMIT_LOCK) return;
+  OPENING_SUBMIT_LOCK = 1;
+  try { await submitOpeningBalanceImpl(); } finally { OPENING_SUBMIT_LOCK = 0; }
+}
+
+async function submitOpeningBalanceImpl() {
   const pid = OPENING_BAL_FORM.pid, person = LEDGER_STATE.people.find(x => x.id === pid);
   if (!person) return showAlert('شخص را انتخاب کنید.');
 
@@ -315,9 +329,10 @@ async function submitOpeningBalance() {
   if (!OPENING_BAL_FORM.items.length) return showAlert('حداقل یک نماد را با دکمه «ثبت این نماد در لیست» اضافه کنید، یا گزینه «تأیید مانده اول دوره صفر» را بزنید.');
 
   const oldTxs = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.k === 'open');
-  const ts = parseJalaliDate(byId('ob_fd') ? byId('ob_fd').value : '', oldTxs.length ? oldTxs[0].t : 0);
-  if (!ts) return showAlert('تاریخ نامعتبر است. با دکمه «تقویم» انتخاب کنید یا به شکل 1405/08/30 بنویسید.');
-  if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
+  const parsedTs = parseJalaliDate(byId('ob_fd') ? byId('ob_fd').value : '', 0);
+  if (!parsedTs) return showAlert('تاریخ نامعتبر است. با دکمه «تقویم» انتخاب کنید یا به شکل 1405/08/30 بنویسید.');
+  const ts = startOfDayTs(parsedTs);
+  if (ts > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
 
   const newMap = {}, oldMap = getActiveOpeningBalances(pid);
   OPENING_BAL_FORM.items.forEach(it => { newMap[it.u] = it.v; });
@@ -354,22 +369,22 @@ async function submitOpeningBalance() {
   }
 
   const now = Date.now();
+  const replacedIdsByUnit = {};
   LEDGER_STATE.tx.forEach(t => {
-    if (t.p === pid && !t.void && t.k === 'open' && (newMap[t.u] || 0) !== (oldMap[t.u] || 0)) {
+    if (t.p === pid && !t.void && t.k === 'open' && ((newMap[t.u] || 0) !== (oldMap[t.u] || 0) || dateChanged || noteChanged)) {
       t.void = 1;
       t.vr = reason;
       t.mt = now;
-    } else if (t.p === pid && !t.void && t.k === 'open' && (dateChanged || noteChanged)) {
-      t.t = ts;
-      t.n = note;
-      t.mt = now;
+      replacedIdsByUnit[t.u] = t.id;
     }
   });
 
   const batchGroup = LEDGER_STATE.n++;
   const obDoc = allocateDocNumber(ts);
   OPENING_BAL_FORM.items.forEach(it => {
-    if ((oldMap[it.u] || 0) !== it.v) {
+    if ((oldMap[it.u] || 0) !== it.v || dateChanged || noteChanged) {
+      const dMeta = { obBatch: 1 };
+      if (replacedIdsByUnit[it.u]) dMeta.edOf = replacedIdsByUnit[it.u];
       LEDGER_STATE.tx.push({
         id: LEDGER_STATE.n++,
         uid: generateUid(),
@@ -383,7 +398,7 @@ async function submitOpeningBalance() {
         n: note,
         void: 0,
         mt: now,
-        d: { obBatch: 1 }
+        d: dMeta
       });
     }
   });

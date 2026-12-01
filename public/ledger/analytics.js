@@ -41,6 +41,7 @@ function computeFinancialAnalysis(scope) {
   let totalReceivable = 0;
   let totalPayable = 0;
   let settledCount = 0;
+  let unpricedCount = 0;
   let activePeopleCount = 0;
 
   LEDGER_STATE.people.forEach(p => {
@@ -49,6 +50,7 @@ function computeFinancialAnalysis(scope) {
     const b = getPersonBalance(p.id);
     let val = 0;
     let hasRelevant = false;
+    let personHasUnpriced = false;
 
     if (sc === 'irr') {
       val = Math.round(b.irr || 0);
@@ -73,8 +75,12 @@ function computeFinancialAnalysis(scope) {
         if (!b[k] || getUnitGroup(k) !== 'm') return;
         hasRelevant = true;
         const irrV = computeUnitValueIrr(k, b[k]);
-        if (irrV == null) unpricedSet.add(getUnitMeta(k)[1]);
-        else val += irrV;
+        if (irrV == null) {
+          unpricedSet.add(getUnitMeta(k)[1]);
+          personHasUnpriced = true;
+        } else {
+          val += irrV;
+        }
       });
       val = Math.round(val);
     } else {
@@ -82,15 +88,22 @@ function computeFinancialAnalysis(scope) {
         if (!b[k]) return;
         hasRelevant = true;
         const irrV = computeUnitValueIrr(k, b[k]);
-        if (irrV == null) unpricedSet.add(getUnitMeta(k)[1]);
-        else val += irrV;
+        if (irrV == null) {
+          unpricedSet.add(getUnitMeta(k)[1]);
+          personHasUnpriced = true;
+        } else {
+          val += irrV;
+        }
       });
       val = Math.round(val);
     }
 
     const pStat = statsIndex[p.id] || { txCount: 0, lastTs: 0 };
-    if (!hasRelevant || Math.abs(val) < (sc === 'gold' || sc === 'coins' ? 1 : 1)) {
+    const minSig = (sc === 'gold' || sc === 'coins') ? 1 : getCurrencyFactor();
+    if (!hasRelevant || Math.abs(val) < minSig) {
       if (!hasRelevant) settledCount += 1;
+      else if (personHasUnpriced) unpricedCount += 1;
+      else settledCount += 1;
       return;
     }
 
@@ -139,14 +152,14 @@ function computeFinancialAnalysis(scope) {
   let activeTxCount = 0;
 
   LEDGER_STATE.tx.forEach(t => {
-    if (!t.void && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+    if (!t.void && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
       primaryByG[t.g] = 1;
     }
   });
 
   LEDGER_STATE.tx.forEach(t => {
     if (t.void) return;
-    if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return;
+    if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
     activeTxCount += 1;
     if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
     if ((t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && isEffectiveTx(t)) {
@@ -180,6 +193,7 @@ function computeFinancialAnalysis(scope) {
     activeTxCount,
     activePeopleCount,
     settledCount,
+    unpricedCount,
     unpriced: Array.from(unpricedSet)
   };
 }

@@ -30,7 +30,9 @@ const formatUnitAmount = (v, k) => {
   return (a / 10 ** d).toLocaleString('fa-IR', { minimumFractionDigits: dispDec, maximumFractionDigits: dispDec }) + ' ' + (u[2] ? u[2] + ' ' : '') + u[1];
 };
 
+const MAX_SAFE_MONEY_RIAL = 1000000000000000;
 const roundMoneyByCurrency = x => { const q = getCurrencyFactor(); return Math.round(x / q) * q; };
+const isSignificantMoney = x => Math.abs(roundMoneyByCurrency(x)) >= getCurrencyFactor();
 
 function formatPersonDisplayName(p) {
   if (!p || typeof p !== 'object') return 'بدون نام';
@@ -488,7 +490,9 @@ const hasAnyMarketRates = () => Object.values((LEDGER_STATE && LEDGER_STATE.rt) 
 const renderValuationSummaryHtml = balMap => {
   if (!hasAnyMarketRates() || !Object.keys(balMap).some(k => balMap[k])) return '';
   const x = computeNetValuation(balMap);
-  return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num ${x.v > 0 ? 'd' : x.v < 0 ? 'c' : ''}">${formatUnitAmount(roundMoneyByCurrency(x.v), 'irr')} <small>${Math.abs(x.v) >= 1 ? (x.v > 0 ? 'به نفع ما' : 'به نفع او') : 'سر به سر'}</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
+  const rv = roundMoneyByCurrency(x.v);
+  const sig = isSignificantMoney(x.v);
+  return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num ${sig ? (rv > 0 ? 'd' : 'c') : ''}">${formatUnitAmount(rv, 'irr')} <small>${sig ? (rv > 0 ? 'به نفع ما' : 'به نفع او') : 'سر به سر'}</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
 };
 
 const renderBalanceRowsHtml = balMap => {
@@ -502,13 +506,15 @@ const renderBalanceRowsHtml = balMap => {
 const ONES_WORDS = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه', 'ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
 const TENS_WORDS = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
 const HUNDREDS_WORDS = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
-const SCALE_WORDS = ['', 'هزار', 'میلیون', 'میلیارد', 'تریلیون', 'کوادریلیون', 'کوینتیلیون'];
+const SCALE_WORDS = ['', 'هزار', 'میلیون', 'میلیارد', 'تریلیون', 'کوادریلیون', 'کوینتیلیون', 'سکستیلیون', 'سپتیلیون'];
 const threeDigitsToWords = n => {
   const rem = n % 100;
   const tail = rem < 20 ? ONES_WORDS[rem] : TENS_WORDS[rem / 10 | 0] + (rem % 10 ? ' و ' + ONES_WORDS[rem % 10] : '');
   return [HUNDREDS_WORDS[n / 100 | 0], tail].filter(Boolean).join(' و ');
 };
 function numberToPersianWords(n) {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n > Number.MAX_SAFE_INTEGER) return toPersianDigits(String(Math.round(n)));
   const parts = [];
   let i = 0;
   while (n > 0 && i < SCALE_WORDS.length) {

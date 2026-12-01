@@ -205,6 +205,7 @@ function openTransactionForm(mode, pid, ret) {
     originStep1: !pid,
     u: 'g',
     tu: 'irr',
+    cvMode: 'val',
     dir: 'd',
     pm: 'نقد',
     goldCoin: false,
@@ -217,6 +218,10 @@ function openTransactionForm(mode, pid, ret) {
     duoTotR: 0,
     ret: ret || defaultRet
   };
+  if (mode === 'cv' && pid) {
+    FORM_STATE.u = pickDefaultConvertSourceUnit(pid, baseMode, FORM_STATE.u);
+    FORM_STATE.tu = getConvertTargetUnits(FORM_STATE.u)[0];
+  }
   renderApp();
   window.scrollTo(0, 0);
 }
@@ -236,6 +241,21 @@ function toggleSubTransactionMode(target) {
   switchTransactionMode(FORM_STATE.mode === target ? fallback : target);
 }
 
+function pickDefaultConvertSourceUnit(pid, baseMode, curU) {
+  if (!pid) return curU || 'g';
+  const b = getPersonBalance(pid);
+  const unitKeys = LEDGER_STATE.units.map(x => x[0]);
+  if (baseMode === 'pay') {
+    const debtU = unitKeys.find(uk => (b[uk] || 0) < 0);
+    if (debtU) return debtU;
+  } else if (baseMode === 'recv') {
+    const credU = unitKeys.find(uk => (b[uk] || 0) > 0);
+    if (credU) return credU;
+  }
+  if (curU && b[curU]) return curU;
+  return unitKeys.find(uk => b[uk]) || curU || 'g';
+}
+
 function switchTransactionMode(mode) {
   if (FORM_STATE.mode === mode || !['buy', 'sell', 'recv', 'pay', 'tr', 'cv'].includes(mode)) return;
   if (FORM_STATE.step === 2 || FORM_STATE.edit) captureFormDraft();
@@ -253,13 +273,7 @@ function switchTransactionMode(mode) {
   let tu = FORM_STATE.tu || 'irr';
   if ((mode === 'buy' || mode === 'sell') && u === 'irr') u = 'g';
   if (mode === 'cv') {
-    if (keepPid) {
-      const b = getPersonBalance(keepPid);
-      if (!b[u]) {
-        const firstU = LEDGER_STATE.units.map(x => x[0]).find(uk => b[uk]);
-        if (firstU) u = firstU;
-      }
-    }
+    if (keepPid) u = pickDefaultConvertSourceUnit(keepPid, keepBase, u);
     const targets = getConvertTargetUnits(u);
     if (!targets.includes(tu)) tu = targets[0];
   }
@@ -272,6 +286,7 @@ function switchTransactionMode(mode) {
     originStep1: keepOriginStep1,
     u,
     tu,
+    cvMode: FORM_STATE.cvMode === 'wt' ? 'wt' : 'val',
     dir: FORM_STATE.dir || 'd',
     pm: FORM_STATE.pm || 'نقد',
     cm: FORM_STATE.cm || 'now',
@@ -306,6 +321,19 @@ function selectConvertTargetUnit(tu) {
   if (tu === FORM_STATE.tu) return;
   FORM_STATE.tu = tu;
   renderTransactionFields();
+}
+
+function setConvertMode(mode) {
+  FORM_STATE.cvMode = mode === 'wt' ? 'wt' : 'val';
+  renderTransactionFields();
+}
+
+function applySavedRateToField(fieldId, unitKey) {
+  const rate = LEDGER_STATE.rt && LEDGER_STATE.rt[unitKey];
+  const el = byId(fieldId);
+  if (!rate || !el) return;
+  setMoneyInputRial(el, rate);
+  recalculateFormTotals(fieldId);
 }
 
 function toggleGoldBackedCoin(on) {
@@ -475,6 +503,7 @@ function captureFormDraft() {
     fq2: valOf('fq2'),
     mzR: rialOf('mz'),
     rtR: rialOf('rt'),
+    rt2R: rialOf('rt2'),
     totR: rialOf('tot'),
     fd: valOf('fd'),
     nt: valOf('nt'),
@@ -500,6 +529,7 @@ function restoreFormDraft() {
   setVal('fq2', dr.fq2);
   if (byId('mz') && dr.mzR) setMoneyInputRial(byId('mz'), dr.mzR);
   if (byId('rt') && dr.rtR) setMoneyInputRial(byId('rt'), dr.rtR);
+  if (byId('rt2') && dr.rt2R) setMoneyInputRial(byId('rt2'), dr.rt2R);
   if (byId('tot') && dr.totR) setMoneyInputRial(byId('tot'), dr.totR);
   if (dr.fd !== undefined && byId('fd')) {
     byId('fd').value = dr.fd;
@@ -552,11 +582,10 @@ function renderPersonSelector(fieldKey) {
     syncHostNavDepth();
     if (FORM_STATE.mode === 'cv') {
       if (FORM_STATE.pid && !getConvertSourceBalance(FORM_STATE.u)) {
-        const b = getPersonBalance(FORM_STATE.pid);
-        const firstU = LEDGER_STATE.units.map(x => x[0]).find(uk => b[uk]);
-        if (firstU) {
-          FORM_STATE.u = firstU;
-          FORM_STATE.tu = getConvertTargetUnits(firstU)[0];
+        const pickedU = pickDefaultConvertSourceUnit(FORM_STATE.pid, FORM_STATE.baseMode, FORM_STATE.u);
+        if (pickedU !== FORM_STATE.u) {
+          FORM_STATE.u = pickedU;
+          FORM_STATE.tu = getConvertTargetUnits(pickedU)[0];
         }
       }
       renderTransactionFields();
@@ -733,14 +762,14 @@ function computeTwoSidedTrade() {
   const qv = q.v || 0;
   const dec = getUnitMeta(u)[3];
   const humanQ = qv ? (qv / 10 ** dec) : 0;
-  const mainTot = byId('tot') ? Math.round(+byId('tot').dataset.r || 0) : 0;
+  const mainTot = byId('tot') ? roundMoneyByCurrency(+byId('tot').dataset.r || 0) : 0;
   const pfMode = ['pct', 'amt', 'tot'].includes(FORM_STATE.pfMode) ? FORM_STATE.pfMode : 'pct';
   const pctRaw = byId('duo_pf_pct') ? byId('duo_pf_pct').value : (FORM_STATE.pfVal || '');
   const pct = parseNumber(pctRaw);
   const pfAmtEl = byId('duo_pf_amt');
-  const pfAmtR = pfAmtEl ? Math.round(+pfAmtEl.dataset.r || 0) : Math.round(+FORM_STATE.pfAmtR || 0);
+  const pfAmtR = pfAmtEl ? roundMoneyByCurrency(+pfAmtEl.dataset.r || 0) : roundMoneyByCurrency(+FORM_STATE.pfAmtR || 0);
   const tot2El = byId('duo_tot2');
-  const tot2R = tot2El ? Math.round(+tot2El.dataset.r || 0) : Math.round(+FORM_STATE.duoTotR || 0);
+  const tot2R = tot2El ? roundMoneyByCurrency(+tot2El.dataset.r || 0) : roundMoneyByCurrency(+FORM_STATE.duoTotR || 0);
 
   const hasDriverInput = pfMode === 'pct'
     ? String(pctRaw).trim() !== ''
@@ -758,7 +787,7 @@ function computeTwoSidedTrade() {
       profit = pfAmtR;
       sellTot = buyTot + profit;
     } else {
-      profit = Math.round(buyTot * pct / 100);
+      profit = roundMoneyByCurrency(buyTot * pct / 100);
       sellTot = buyTot + profit;
     }
   } else {
@@ -770,16 +799,16 @@ function computeTwoSidedTrade() {
       profit = pfAmtR;
       buyTot = sellTot - profit;
     } else {
-      buyTot = (100 + pct) > 0 ? Math.round(sellTot / (1 + pct / 100)) : 0;
+      buyTot = (100 + pct) > 0 ? roundMoneyByCurrency(sellTot / (1 + pct / 100)) : 0;
       profit = sellTot - buyTot;
     }
   }
   const effPct = buyTot > 0 ? Math.round((profit / buyTot) * 10000) / 100 : 0;
   const buyRate = (humanQ && buyTot > 0) ? Math.round(buyTot / humanQ) : 0;
   const sellRate = (humanQ && sellTot > 0) ? Math.round(sellTot / humanQ) : 0;
-  const mainMz = (u === 'g' && byId('mz')) ? Math.round(+byId('mz').dataset.r || 0) : 0;
-  const buyMz = (u === 'g' && humanQ && buyTot > 0) ? (m === 'buy' && mainMz ? mainMz : Math.round(buyTot * getMizanDivisor() / humanQ)) : 0;
-  const sellMz = (u === 'g' && humanQ && sellTot > 0) ? (m === 'sell' && mainMz ? mainMz : Math.round(sellTot * getMizanDivisor() / humanQ)) : 0;
+  const mainMz = (u === 'g' && byId('mz')) ? roundMoneyByCurrency(+byId('mz').dataset.r || 0) : 0;
+  const buyMz = (u === 'g' && humanQ && buyTot > 0) ? (m === 'buy' && mainMz ? mainMz : roundMoneyByCurrency(buyTot * getMizanDivisor() / humanQ)) : 0;
+  const sellMz = (u === 'g' && humanQ && sellTot > 0) ? (m === 'sell' && mainMz ? mainMz : roundMoneyByCurrency(sellTot * getMizanDivisor() / humanQ)) : 0;
   return { active: true, m, u, q, qv, mainTot, pfMode, pct, pfAmtR, tot2R, hasDriverInput, buyTot, sellTot, profit, effPct, buyRate, sellRate, buyMz, sellMz };
 }
 
@@ -911,24 +940,27 @@ function initConvertSourceBalance() {
       const keys = Object.keys(bMap);
       bv.innerHTML = keys.length
         ? '<div class="lbl" style="margin-bottom:4px">مانده‌های فعلی این شخص (برای تبدیل کلیک کنید)</div><div class="cards">' +
-          keys.map(uk => `<button type="button" class="chip${FORM_STATE.u === uk ? ' on' : ''}" onclick="selectFormUnit('${uk}')">${escapeHtml(getUnitMeta(uk)[1])}: <span class="num">${formatUnitAmount(bMap[uk], uk)}</span></button>`).join('') +
+          keys.map(uk => `<button type="button" class="chip${FORM_STATE.u === uk ? ' on' : ''}" onclick="selectFormUnit('${uk}')">${escapeHtml(getUnitMeta(uk)[1])}: <span class="num ${bMap[uk] > 0 ? 'd' : 'c'}">${formatUnitAmount(bMap[uk], uk)}</span> <small>(${bMap[uk] > 0 ? 'طلب ما' : 'بدهی ما'})</small></button>`).join('') +
           '</div>'
         : '<small>این شخص در حال حاضر هیچ مانده‌ای برای تبدیل ندارد.</small>';
     }
   }
   if (!h) return;
-  const u = FORM_STATE.u;
+  const u = FORM_STATE.u, tu = FORM_STATE.tu || 'irr';
   if (!FORM_STATE.pid) { h.textContent = ''; updateConvertPreview(); return; }
   const b = getConvertSourceBalance(u);
   if (!b) { h.textContent = 'این شخص در واحد مبدأ انتخابی مانده ندارد.'; updateConvertPreview(); return; }
   h.textContent = 'مانده فعلی ' + getUnitMeta(u)[1] + ': ' + formatUnitAmount(b, u) + ' (' + formatBalanceDirection(b) + ')';
   if (isGoldAmountMode()) { updateConvertPreview(); return; }
-  if (FORM_STATE.u === 'irr') {
+  if (u === 'irr') {
     if (byId('fq') && !+byId('fq').dataset.r) setMoneyInputRial(byId('fq'), Math.abs(b));
     recalculateFormTotals('fq');
     return;
   }
-  if (FORM_STATE.mode === 'cv' && FORM_STATE.u === 'g' && FORM_STATE.tu !== 'irr') { updateConvertPreview(); return; }
+  if (tu !== 'irr' && isCoinUnit(tu) && !isCoinUnit(u)) {
+    updateConvertPreview();
+    return;
+  }
   const el = byId(u === 'g' ? 'fw' : 'fq');
   if (!el) { updateConvertPreview(); return; }
   if (!el.value) {
@@ -945,6 +977,14 @@ function buildExternalPartyFieldHtml() {
   const opts = LEDGER_STATE.people.filter(p => !p.arch).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
   return renderTextFieldHtml('fp_party', lbl, `list="dl_people" value="${escapeHtml(FORM_STATE.party || '')}" placeholder="${ph}" oninput="FORM_STATE.party=this.value"`, '') +
     `<datalist id="dl_people">${opts}</datalist>`;
+}
+
+function renderCvRateFieldHtml(fieldId, label, unitKey) {
+  const saved = LEDGER_STATE.rt && LEDGER_STATE.rt[unitKey];
+  const btn = saved
+    ? `<button type="button" class="sm" style="margin:2px 0 4px" onclick="applySavedRateToField('${fieldId}','${unitKey}')">نرخ روز ثبت‌شده: ${formatUnitAmount(saved, 'irr')}</button>`
+    : '';
+  return `<div>${renderMoneyFieldHtml(fieldId, label)}${btn}</div>`;
 }
 
 function renderTransactionFields() {
@@ -965,6 +1005,8 @@ function renderTransactionFields() {
     const targets = getConvertTargetUnits(u);
     if (!targets.includes(FORM_STATE.tu)) FORM_STATE.tu = targets[0];
     const tu = FORM_STATE.tu, tgtD = getUnitMeta(tu)[3];
+    const cvMode = getEffectiveCvMode(u, tu);
+    const hasWtOpt = supportsWeightConvert(u, tu);
     const remHelper = `<div class="row" style="margin:6px 0"><button type="button" class="sm pri" onclick="fillConvertFullBalance()">تبدیل کل مانده (صفر شدن)</button><div style="display:flex;align-items:center;gap:6px;flex:1 1 170px;min-width:0;max-width:100%"><label for="cv_rem" style="font-size:13px;white-space:nowrap">یا مانده نهایی دلخواه:</label><input class="n" id="cv_rem" placeholder="مثلاً ۰ یا ۰/۵" inputmode="decimal" oninput="applyConvertDesiredRemaining()" style="min-height:36px;padding:6px 8px;flex:1;min-width:0"></div></div>`;
 
     let f = `<div id="cv_bals" style="margin-bottom:8px"></div>` +
@@ -972,33 +1014,79 @@ function renderTransactionFields() {
       `<div class="lbl">تبدیل به واحد مقصد</div>` +
       `<div class="cards">${targets.map(tk => `<button type="button" class="chip${tu === tk ? ' on' : ''}" onclick="selectConvertTargetUnit('${tk}')">${escapeHtml(getUnitMeta(tk)[1])}</button>`).join('')}</div>`;
 
+    if (hasWtOpt) {
+      f += `<div class="lbl" style="margin-top:4px">روش تبدیل</div>` +
+        `<div class="cards two" style="margin-bottom:6px">` +
+        `<button type="button" class="chip${cvMode === 'val' ? ' on' : ''}" onclick="setConvertMode('val')">بر اساس ارزش لحظه‌ای و مظنه</button>` +
+        `<button type="button" class="chip${cvMode === 'wt' ? ' on' : ''}" onclick="setConvertMode('wt')">بر اساس وزن فیزیکی و عیار</button>` +
+        `</div>`;
+    }
+
+    const rateLabelFor = unit => unit === 'g'
+      ? 'مظنه طلا (قیمت مثقال)'
+      : ('نرخ توافقی هر ' + (isCoinUnit(unit) ? 'عدد ' : getUnitMeta(unit)[3] === 3 ? 'گرم ' : 'واحد ') + getUnitMeta(unit)[1]);
+
     if (u !== 'irr' && tu === 'irr') {
       if (u === 'g') {
-        f += duo(renderTextFieldHtml('fw', 'وزن تبدیل (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"'), renderMoneyFieldHtml('mz', 'مظنه (قیمت مثقال)')) +
+        f += duo(renderTextFieldHtml('fw', 'وزن تبدیل (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"'), renderCvRateFieldHtml('mz', 'مظنه طلا (قیمت مثقال)', 'g')) +
           remHelper + '<div class="eq" id="pg"></div>' + renderMoneyFieldHtml('tot', 'مبلغ معادل — محاسبه خودکار', 'readonly tabindex="-1"');
       } else {
         const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد سکه' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ ارز' : 'تعداد', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
         const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
-        f += duo(q, renderMoneyFieldHtml('rt', 'نرخ توافقی هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + remHelper + cw + renderMoneyFieldHtml('tot', 'مبلغ معادل — محاسبه خودکار', 'readonly tabindex="-1"');
+        f += duo(q, renderCvRateFieldHtml('rt', rateLabelFor(u), u)) + remHelper + cw + renderMoneyFieldHtml('tot', 'مبلغ معادل — محاسبه خودکار', 'readonly tabindex="-1"');
       }
     } else if (u === 'irr' && tu === 'g') {
       f += renderMoneyFieldHtml('fq', 'مبلغ پولی تبدیل‌شونده (' + getCurrencyName() + ')') + remHelper +
-        duo(renderMoneyFieldHtml('mz', 'مظنه توافقی (قیمت مثقال)'), renderTextFieldHtml('fw', 'وزن طلای معادل ۷۵۰ (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) +
+        duo(renderCvRateFieldHtml('mz', 'مظنه توافقی طلا (قیمت مثقال)', 'g'), renderTextFieldHtml('fw', 'وزن طلای معادل ۷۵۰ (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) +
         '<div class="eq" id="pg"></div>';
     } else if (u === 'irr') {
-      f += duo(renderTextFieldHtml('fq2', (isCoinUnit(tu) ? 'تعداد ' : tgtD === 3 ? 'وزن ' : 'مقدار ') + getUnitMeta(tu)[1], 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq2\')"'), renderMoneyFieldHtml('rt', 'نرخ توافقی هر ' + (isCoinUnit(tu) ? 'عدد' : tgtD === 3 ? 'گرم' : 'واحد'))) +
-        '<div class="eq" id="cv_hint"></div>' + renderMoneyFieldHtml('tot', 'مبلغ پولی تبدیل‌شونده — محاسبه خودکار', 'readonly tabindex="-1"');
-    } else if (u !== 'irr' && tu === 'g') {
-      const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد سکه برای طلایی کردن' : 'وزن ' + getUnitMeta(u)[1] + ' (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq\')"');
-      const ckDef = (getUnitGroup(u) === 'cp' || u === 'gm') ? '750' : '900';
-      const cwFld = isCoinUnit(u) ? renderTextFieldHtml('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (LEDGER_STATE.cw[u] || 0) + '" inputmode="decimal" oninput="updateConvertPreview()"') : '';
-      const ckFld = renderTextFieldHtml('cv_ck', 'عیار (هزارم)', 'value="' + ckDef + '" inputmode="decimal" oninput="updateConvertPreview()"');
-      f += q + remHelper + (cwFld ? duo(cwFld, ckFld) : ckFld) + renderTextFieldHtml('fw', 'وزن معادل ۷۵۰ ثبت‌شده در حساب طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
-    } else if (u === 'g' && isCoinUnit(tu)) {
-      const q2 = renderTextFieldHtml('fq2', 'تعداد سکه ' + getUnitMeta(tu)[1], 'inputmode="numeric" oninput="formatNumericInput(this);updateConvertPreview()"');
-      const cwFld = renderTextFieldHtml('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (LEDGER_STATE.cw[tu] || 0) + '" inputmode="decimal" oninput="updateConvertPreview()"');
-      const ckFld = renderTextFieldHtml('cv_ck', 'عیار (هزارم)', 'value="900" inputmode="decimal" oninput="updateConvertPreview()"');
-      f += q2 + duo(cwFld, ckFld) + renderTextFieldHtml('fw', 'وزن ۷۵۰ کسر/تبدیل‌شده از مانده طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
+      f += duo(renderTextFieldHtml('fq2', (isCoinUnit(tu) ? 'تعداد ' : tgtD === 3 ? 'وزن ' : 'مقدار ') + getUnitMeta(tu)[1], 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq2\')"'), renderCvRateFieldHtml('rt', rateLabelFor(tu), tu)) +
+        remHelper + '<div class="eq" id="cv_hint"></div>' + renderMoneyFieldHtml('tot', 'مبلغ پولی تبدیل‌شونده — محاسبه خودکار', 'readonly tabindex="-1"');
+    } else if (cvMode === 'wt') {
+      if (u !== 'g' && tu === 'g') {
+        const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد سکه برای طلایی کردن' : 'وزن ' + getUnitMeta(u)[1] + ' (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq\')"');
+        const ckDef = (getUnitGroup(u) === 'cp' || u === 'gm') ? '750' : '900';
+        const cwFld = isCoinUnit(u) ? renderTextFieldHtml('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (LEDGER_STATE.cw[u] || 0) + '" inputmode="decimal" oninput="updateConvertPreview()"') : '';
+        const ckFld = renderTextFieldHtml('cv_ck', 'عیار (هزارم)', 'value="' + ckDef + '" inputmode="decimal" oninput="updateConvertPreview()"');
+        f += q + remHelper + (cwFld ? duo(cwFld, ckFld) : ckFld) + renderTextFieldHtml('fw', 'وزن معادل ۷۵۰ ثبت‌شده در حساب طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
+      } else if (u === 'g' && isCoinUnit(tu)) {
+        const q2 = renderTextFieldHtml('fq2', 'تعداد سکه ' + getUnitMeta(tu)[1], 'inputmode="numeric" oninput="formatNumericInput(this);updateConvertPreview()"');
+        const cwFld = renderTextFieldHtml('cv_cw', 'وزن هر سکه (گرم)', 'value="' + (LEDGER_STATE.cw[tu] || 0) + '" inputmode="decimal" oninput="updateConvertPreview()"');
+        const ckFld = renderTextFieldHtml('cv_ck', 'عیار (هزارم)', 'value="900" inputmode="decimal" oninput="updateConvertPreview()"');
+        f += q2 + remHelper + duo(cwFld, ckFld) + renderTextFieldHtml('fw', 'وزن ۷۵۰ کسر/تبدیل‌شده از مانده طلا (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
+      } else {
+        const wIn = renderTextFieldHtml('fw', 'وزن آبشده ۷۵۰ تبدیل‌شونده (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fw\')"');
+        const ckFld = renderTextFieldHtml('cv_ck', 'عیار ' + getUnitMeta(tu)[1] + ' (هزارم)', 'value="750" inputmode="decimal" oninput="updateConvertPreview()"');
+        f += duo(wIn, ckFld) + remHelper + renderTextFieldHtml('fq2', 'وزن ' + getUnitMeta(tu)[1] + ' محاسبه‌شده (گرم) — محاسبه خودکار', 'readonly tabindex="-1"');
+      }
+    } else {
+      // تبدیل بین دو کالا بر اساس ارزش لحظه‌ای و مظنه طلا
+      const srcRateFld = u === 'g'
+        ? renderCvRateFieldHtml('mz', 'مظنه طلا (قیمت مثقال — مبدأ)', 'g')
+        : renderCvRateFieldHtml('rt', rateLabelFor(u) + ' (مبدأ)', u);
+      const dstRateFld = tu === 'g'
+        ? renderCvRateFieldHtml('mz', 'مظنه طلا (قیمت مثقال — مقصد)', 'g')
+        : renderCvRateFieldHtml('rt2', rateLabelFor(tu) + ' (مقصد)', tu);
+      const pgHint = (u === 'g' || tu === 'g') ? '<div class="eq" id="pg"></div>' : '';
+
+      if (!isCoinUnit(u) && isCoinUnit(tu)) {
+        const q2In = renderTextFieldHtml('fq2', 'تعداد سکه مقصد (' + getUnitMeta(tu)[1] + ')', 'inputmode="numeric" oninput="formatNumericInput(this);updateConvertPreview(\'fq2\')"');
+        const srcReadonly = u === 'g'
+          ? renderTextFieldHtml('fw', 'وزن آبشده ۷۵۰ تبدیل‌شونده (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')
+          : renderTextFieldHtml('fq', 'مقدار ' + getUnitMeta(u)[1] + ' تبدیل‌شونده — محاسبه خودکار', 'readonly tabindex="-1"');
+        f += q2In + remHelper + duo(srcRateFld, dstRateFld) + pgHint + '<div class="eq" id="cv_hint"></div>' +
+          duo(srcReadonly, renderMoneyFieldHtml('tot', 'ارزش معادل (' + getCurrencyName() + ') — محاسبه خودکار', 'readonly tabindex="-1"'));
+      } else {
+        const srcIn = u === 'g'
+          ? renderTextFieldHtml('fw', 'وزن آبشده تبدیل‌شونده (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fw\')"')
+          : renderTextFieldHtml('fq', (isCoinUnit(u) ? 'تعداد ' : d === 3 ? 'وزن ' : 'مقدار ') + getUnitMeta(u)[1], 'inputmode="decimal" oninput="formatNumericInput(this);updateConvertPreview(\'fq\')"');
+        const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
+        const dstReadonly = tu === 'g'
+          ? renderTextFieldHtml('fw', 'وزن طلای معادل ۷۵۰ (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')
+          : renderTextFieldHtml('fq2', (isCoinUnit(tu) ? 'تعداد ' : tgtD === 3 ? 'وزن ' : 'مقدار ') + getUnitMeta(tu)[1] + ' — محاسبه خودکار', 'readonly tabindex="-1"');
+        f += srcIn + remHelper + cw + duo(srcRateFld, dstRateFld) + pgHint + '<div class="eq" id="cv_hint"></div>' +
+          duo(dstReadonly, renderMoneyFieldHtml('tot', 'ارزش معادل (' + getCurrencyName() + ') — محاسبه خودکار', 'readonly tabindex="-1"'));
+      }
     }
     f += '<div class="cv-prev" id="cv_prev"></div>';
     byId('fl').innerHTML = f;
@@ -1087,6 +1175,11 @@ async function submitTransactionImpl() {
     }
   }
 
+  const overMaxEl = Array.from(queryAll('.mny')).find(e => e && e.dataset && e.dataset.overMax === '1');
+  if (overMaxEl) {
+    overMaxEl.focus();
+    return showAlert('یکی از مبالغ واردشده از سقف مجاز محاسبات ایمن بیشتر است؛ لطفاً آن را اصلاح کنید.');
+  }
   const origTx = FORM_STATE.edit ? LEDGER_STATE.tx.find(t => t.id === FORM_STATE.edit.main) : null;
   const ts = parseJalaliDate(byId('fd').value, origTx ? origTx.t : 0);
   if (!ts) {
@@ -1098,20 +1191,23 @@ async function submitTransactionImpl() {
   if (m === 'cv') {
     const c = computeConvertPreviewData();
     if (!c.bSrc) return showAlert('این شخص در واحد مبدأ انتخابی مانده ندارد.');
+    if (c.coinExactErr) return showAlert('تعداد سکه مقصد با این نرخ‌ها عدد صحیح نمی‌شود؛ نرخ یا تعداد را تنظیم کنید یا ابتدا به «آبشده» یا «ریال» تبدیل کنید.');
+    if ((u === 'g' || c.tu === 'g') && c.cvMode === 'val' && !c.mz) return showAlert('مظنه طلا را وارد کنید.');
+    if (c.cvMode === 'val' && u !== 'irr' && u !== 'g' && !c.rt) return showAlert('نرخ توافقی واحد مبدأ را وارد کنید.');
+    if (c.cvMode === 'val' && u === 'irr' && c.tu !== 'g' && !c.rt) return showAlert('نرخ توافقی واحد مقصد را وارد کنید.');
+    if (c.cvMode === 'val' && u !== 'irr' && c.tu !== 'irr' && c.tu !== 'g' && !c.tr) return showAlert('نرخ توافقی واحد مقصد را وارد کنید.');
     if (!c.srcQ || !c.dstQ) return showAlert('مقدار و نرخ یا مشخصات تبدیل را کامل وارد کنید.');
-    if (c.tu === 'irr' && u !== 'irr' && u === 'g' && !c.mz) return showAlert('مظنه را وارد کنید.');
-    if (c.u === 'irr' && c.tu === 'g' && !c.mz) return showAlert('مظنه را وارد کنید.');
-    if (isCoinUnit(u) && u !== 'irr') {
+    if (isCoinUnit(u) && u !== 'irr' && !(c.cvMode === 'val' && !isCoinUnit(u))) {
       const x = parseNumber(byId('fq').value);
-      if (Math.abs(x - Math.round(x)) > 1e-9) return showAlert('تعداد سکه باید عدد صحیح باشد.');
+      if (Math.abs(x - Math.round(x)) > 1e-9) return showAlert('تعداد سکه مبدأ باید عدد صحیح باشد.');
     }
-    if (isCoinUnit(c.tu)) {
+    if (isCoinUnit(c.tu) && !isCoinUnit(u)) {
       const x2 = parseNumber(byId('fq2').value);
       if (Math.abs(x2 - Math.round(x2)) > 1e-9) return showAlert('تعداد سکه مقصد باید عدد صحیح باشد.');
     }
-    if ((u !== 'irr' && c.tu === 'g') || (u === 'g' && isCoinUnit(c.tu))) {
+    if (c.cvMode === 'wt') {
       if (!c.ck || c.ck < 100 || c.ck > 1000) return showAlert('عیار را بین ۱۰۰ تا ۱۰۰۰ وارد کنید.');
-      if (isCoinUnit(u) && c.cw <= 0) return showAlert('وزن سکه را درست وارد کنید.');
+      if (isCoinUnit(u) && c.cw <= 0) return showAlert('وزن سکه مبدأ را درست وارد کنید.');
       if (isCoinUnit(c.tu) && c.cw <= 0) return showAlert('وزن سکه مقصد را درست وارد کنید.');
     }
     if (c.srcQ > Math.abs(c.bSrc)) return showAlert('مقدار تبدیل بیشتر از مانده شخص در واحد مبدأ است.');
@@ -1125,10 +1221,23 @@ async function submitTransactionImpl() {
     }
     if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
 
-    const grpId = LEDGER_STATE.n++, cvDoc = allocateDocNumber(ts), base = { t: ts, k: 'cv', doc: cvDoc, n: byId('nt').value.trim(), void: 0, mt: Date.now() }, legs = [];
-    const addLeg = (p, uu, v, dd) => legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p, u: uu, v, d: dd }, base));
     const srcSign = c.bSrc > 0 ? -1 : 1;
     const dstSign = -srcSign;
+    const afterSrc = c.bSrc + srcSign * c.srcQ;
+    const afterDst = c.bDst + dstSign * c.dstQ;
+    const fmtBal = (val, unit) => !val ? '۰ (تسویه کامل)' : `${formatUnitAmount(val, unit)} (${formatBalanceDirection(val)})`;
+    const confirmLines = [
+      `تبدیل / تسویه مانده برای «${getPersonName(FORM_STATE.pid)}»:`,
+      `• مبدأ: ${formatUnitAmount(c.srcQ, u)} ← مانده جدید ${getUnitMeta(u)[1]}: ${fmtBal(afterSrc, u)}`,
+      `• مقصد: ${formatUnitAmount(c.dstQ, c.tu)} ← مانده جدید ${getUnitMeta(c.tu)[1]}: ${fmtBal(afterDst, c.tu)}`
+    ];
+    if (c.mz) confirmLines.push(`• مظنه طلا: ${formatUnitAmount(c.mz, 'irr')} (هر گرم ${formatUnitAmount(Math.round(c.mz / getMizanDivisor()), 'irr')})`);
+    if (c.eqIrr) confirmLines.push(`• ارزش معادل مبادله: ${formatUnitAmount(c.eqIrr, 'irr')}`);
+    confirmLines.push('آیا این تبدیل ثبت شود؟');
+    if (!await showConfirm(confirmLines.join('\n'))) return;
+
+    const grpId = LEDGER_STATE.n++, cvDoc = allocateDocNumber(ts), base = { t: ts, k: 'cv', doc: cvDoc, n: byId('nt').value.trim(), void: 0, mt: Date.now() }, legs = [];
+    const addLeg = (p, uu, v, dd) => legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p, u: uu, v, d: dd }, base));
 
     if (c.tu === 'irr') {
       const dd = { it: u, q: c.srcQ, r: c.rt, tu: 'irr' };
@@ -1142,12 +1251,20 @@ async function submitTransactionImpl() {
       if (c.wt) { dd.wt = c.wt; dd.c = c.dstQ; }
       addLeg(FORM_STATE.pid, 'irr', srcSign * c.srcQ, dd);
       addLeg(FORM_STATE.pid, c.tu, dstSign * c.dstQ, { lg: 1, wt: c.wt || undefined });
-    } else {
-      const dd = { tu: c.tu, tq: c.dstQ, ck: c.ck, eq: c.eq };
+    } else if (c.cvMode === 'wt') {
+      const dd = { cvMode: 'wt', tu: c.tu, tq: c.dstQ, ck: c.ck, eq: c.eq };
       if (c.cw) dd.cw = c.cw;
       if (c.wt) dd.wt = c.wt;
       addLeg(FORM_STATE.pid, u, srcSign * c.srcQ, dd);
-      addLeg(FORM_STATE.pid, c.tu, dstSign * c.dstQ, { lg: 1, fromU: u, fq: c.srcQ });
+      addLeg(FORM_STATE.pid, c.tu, dstSign * c.dstQ, { lg: 1, cvMode: 'wt', fromU: u, fq: c.srcQ, wt: c.wt || undefined });
+    } else {
+      const dd = { cvMode: 'val', tu: c.tu, tq: c.dstQ, eqIrr: c.eqIrr };
+      if (c.mz) dd.m = c.mz;
+      if (c.rt) dd.r = c.rt;
+      if (c.tr) dd.tr = c.tr;
+      if (c.wt) dd.wt = c.wt;
+      addLeg(FORM_STATE.pid, u, srcSign * c.srcQ, dd);
+      addLeg(FORM_STATE.pid, c.tu, dstSign * c.dstQ, { lg: 1, cvMode: 'val', fromU: u, fq: c.srcQ, eqIrr: c.eqIrr, wt: c.wt || undefined });
     }
 
     if (FORM_STATE.edit) {

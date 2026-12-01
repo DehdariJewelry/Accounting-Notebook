@@ -2,7 +2,7 @@
 const formatTxDescription = t => {
   const d = t.d || {}, parts = [];
   if (t.x) parts.push(t.x);
-  if (d.lg && d.fromU) parts.push((TX_LABELS[t.k] || '') + ' · تبدیل از ' + getUnitMeta(d.fromU)[1]);
+  if (d.lg && d.fromU) parts.push((TX_LABELS[t.k] || '') + ' · تبدیل از ' + (d.fq ? formatUnitAmount(d.fq, d.fromU) : getUnitMeta(d.fromU)[1]) + (d.eqIrr ? ' · معادل ' + formatUnitAmount(d.eqIrr, 'irr') : ''));
   else if (d.lg) parts.push((TX_LABELS[t.k] || '') + ' · تعهد کالا');
   if (d.cg && Array.isArray(d.cg.items)) {
     const ls = d.cg.items.map(it => it.c.toLocaleString('fa-IR') + ' ' + it.n).join(' + ');
@@ -16,10 +16,12 @@ const formatTxDescription = t => {
         : formatUnitAmount(d.q, d.it);
     parts.push(d.fromU === 'irr' ? ('تبدیل مانده پولی به ' + itemDesc) : ((TX_LABELS[t.k] || '') + ' ' + itemDesc));
   } else if (t.k === 'cv' && d.tu && !(d.lg)) {
-    parts.push('تبدیل به ' + formatUnitAmount(d.tq, d.tu) + (d.ck ? ' · عیار ' + formatNum(d.ck) : '') + (d.eq ? ' · معادل ۷۵۰: ' + d.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''));
+    parts.push('تبدیل به ' + formatUnitAmount(d.tq, d.tu) + (d.cvMode === 'val' ? ' (بر اساس ارزش لحظه‌ای)' : '') + (d.ck ? ' · عیار ' + formatNum(d.ck) : '') + (d.eq ? ' · معادل ۷۵۰: ' + d.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''));
+    if (d.eqIrr) parts.push('ارزش معادل ' + formatUnitAmount(d.eqIrr, 'irr'));
   }
   if (d.m) parts.push('مظنه ' + formatUnitAmount(d.m, 'irr') + (d.am ? ' (ورود بر اساس مبلغ)' : ''));
   if (d.r) parts.push((d.it === 'g' ? 'ارزش هر گرم ' : 'نرخ ') + formatUnitAmount(d.r, 'irr'));
+  if (d.tr && d.tu) parts.push('نرخ ' + getUnitMeta(d.tu)[1] + ' ' + formatUnitAmount(d.tr, 'irr'));
   if (d.g) parts.push(`ترازو ${formatNum(d.g.w)} · انگ ${d.g.st} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰ ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })}` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : ''));
   if (d.adj) parts.push('اصلاح پس از آزمایش');
   if (d.rev) parts.push('برگشت چک: مبلغ ردیف قبلی خنثی شد');
@@ -125,7 +127,7 @@ function editTransaction(id) {
       pfVal0 = String(md.pfv);
     } else if (savedMode === 'tot') {
       pfMode0 = 'tot';
-      duoTotR0 = Math.round(md.pfv || Math.abs(otherMain.v));
+      duoTotR0 = Math.round(Math.abs(otherMain.v));
     } else if (savedMode === 'amt') {
       pfMode0 = 'amt';
       pfAmtR0 = Math.round(md.pfv != null ? md.pfv : prof);
@@ -146,6 +148,7 @@ function editTransaction(id) {
     originStep1: false,
     u: u0,
     tu: tu0,
+    cvMode: md.cvMode || ((md.ck || md.cw) && !md.eqIrr && !md.r && !md.tr && !md.m ? 'wt' : 'val'),
     dir: main.v < 0 ? 'c' : 'd',
     pm: normalizePaymentMethod(md.pm || 'نقد'),
     cm: md.pend ? 'clear' : 'now',
@@ -202,7 +205,7 @@ function populateEditForm(x, all) {
         if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
       }
       updateConvertPreview();
-    } else {
+    } else if (FORM_STATE.cvMode === 'wt') {
       if (u !== 'g' && tu === 'g') {
         setVal('fq', String(Math.abs(x.v) / 10 ** (isCoinUnit(u) ? 0 : dec)));
         formatNumericInput(byId('fq'));
@@ -215,6 +218,29 @@ function populateEditForm(x, all) {
         if (d.cw) setVal('cv_cw', String(d.cw));
         if (d.ck) setVal('cv_ck', String(d.ck));
         updateConvertPreview();
+      } else if (u === 'g') {
+        setVal('fw', String(Math.abs(x.v) / 1000));
+        formatNumericInput(byId('fw'));
+        if (d.ck) setVal('cv_ck', String(d.ck));
+        updateConvertPreview('fw');
+      }
+    } else {
+      if (u === 'g') setMoney('mz', d.m || 0);
+      else setMoney('rt', d.r || 0);
+      if (tu === 'g') setMoney('mz', d.m || 0);
+      else setMoney('rt2', d.tr || 0);
+      if (!isCoinUnit(u) && isCoinUnit(tu)) {
+        setVal('fq2', String(d.tq || 0));
+        formatNumericInput(byId('fq2'));
+        updateConvertPreview('fq2');
+      } else if (u === 'g') {
+        setVal('fw', String(Math.abs(x.v) / 1000));
+        formatNumericInput(byId('fw'));
+        updateConvertPreview('fw');
+      } else {
+        setVal('fq', String(Math.abs(x.v) / 10 ** (isCoinUnit(u) ? 0 : dec)));
+        formatNumericInput(byId('fq'));
+        updateConvertPreview('fq');
       }
     }
     setVal('fd', formatJalaliIso(x.t));

@@ -117,25 +117,42 @@ function sanitizeDigitsOnlyInput(el) {
 }
 
 function updateMoneyWordsHint(el) {
+  const hintEl = byId(el.id + 'w');
+  if (el.dataset.overMax === '1') {
+    if (hintEl) {
+      hintEl.textContent = 'خطا: مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.';
+      hintEl.style.color = 'var(--c)';
+    }
+    return;
+  }
   const rialVal = +el.dataset.r || 0;
   const isToman = LEDGER_STATE.cur === 'irt';
   const wordsNum = isToman ? rialVal : Math.floor(rialVal / 10);
-  const hintEl = byId(el.id + 'w');
-  if (hintEl) hintEl.textContent = wordsNum >= 1 ? 'به حروف: ' + numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
+  if (hintEl) {
+    hintEl.style.color = '';
+    hintEl.textContent = wordsNum >= 1 ? 'به حروف: ' + numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
+  }
 }
 
 function onMoneyInput(el) {
   if (!el || el.readOnly) return;
   formatNumericInput(el);
-  el.dataset.r = Math.round(parseNumber(el.value) * getCurrencyFactor());
+  const rawR = Math.round(parseNumber(el.value) * getCurrencyFactor());
+  if (!Number.isSafeInteger(rawR) || Math.abs(rawR) > MAX_SAFE_MONEY_RIAL) {
+    el.dataset.r = '0';
+    el.dataset.overMax = '1';
+  } else {
+    delete el.dataset.overMax;
+    el.dataset.r = roundMoneyByCurrency(rawR);
+  }
   updateMoneyWordsHint(el);
   if (ACTIVE_VIEW === 'form') {
     if (el.id === 'duo_pf_amt') {
       onTwoSidedFieldInput('amt');
     } else if (el.id === 'duo_tot2') {
       onTwoSidedFieldInput('tot');
-    } else if (FORM_STATE.mode === 'cv' && FORM_STATE.u === 'irr' && FORM_STATE.tu !== 'g') {
-      updateConvertPreview(el.id);
+    } else if (FORM_STATE.mode === 'cv') {
+      recalculateFormTotals(el.id);
     } else if (el.id !== 'tot' || isGoldAmountMode()) {
       recalculateFormTotals(el.id);
     }

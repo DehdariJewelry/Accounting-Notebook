@@ -83,7 +83,7 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
-    return ['fq', 'fw', 'tot', 'mz', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'fq2', 'pf_val'].some(hasVal);
+    return ['fq', 'fw', 'tot', 'mz', 'rt', 'rt2', 'fck', 'nt', 'fb', 'fp_party', 'fq2', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {
     return ['np_fn', 'np_ln', 'np_biz', 'np_ph', 'np_nc', 'np_note'].some(hasVal);

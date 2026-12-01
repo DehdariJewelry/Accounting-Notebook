@@ -158,7 +158,7 @@ async function switchActiveShop(id, targetView) {
   SETTINGS_EDIT_LOCK = { dv: false, cw: false };
   REPORT_PERIODS.rep = { k: 'day', a: null };
   REPORT_PERIODS.pst = { k: 'all', a: null };
-  TX_SEARCH_FILTER = { name: '', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+  TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
 
   ACTIVE_SHOP_ID = id;
   SHOPS_REGISTRY.activeId = id;
@@ -193,45 +193,52 @@ async function renameShop(id, rawName) {
   renderApp();
 }
 
+let SHOP_DELETE_LOCK = 0;
 async function deleteShop(id) {
-  if (SHOPS_REGISTRY.shops.length <= 1) return showAlert('حداقل یک مغازه باید باقی بماند.');
-  const s = SHOPS_REGISTRY.shops.find(x => x.id === id);
-  if (!s) return;
-  if (!await showConfirm(`مغازه «${s.name}» و تمامی حساب‌ها، اشخاص و تراکنش‌های آن برای همیشه حذف شود؟\nاین عمل بر مغازه‌های دیگر هیچ اثری ندارد.`)) return;
-  const check = ((await showPrompt(`برای تأیید حذف، نام مغازه را دقیقاً بنویسید:\n(${s.name})`, '')) || '').trim();
-  if (check !== s.name) return showAlert('نام مطابقت نداشت؛ حذف انجام نشد.');
-
-  const wasActive = id === ACTIVE_SHOP_ID;
-  if (wasActive) {
-    await flushLedgerSaves();
-    stopSyncListeners();
-    if (ACTIVE_IDB) { try { ACTIVE_IDB.close(); } catch (e) {} ACTIVE_IDB = null; }
-  }
+  if (SHOP_DELETE_LOCK) return;
+  SHOP_DELETE_LOCK = 1;
   try {
-    localStorage.removeItem(getShopStorageKey(id));
-    localStorage.removeItem(getShopBackupKey(id));
-    localStorage.removeItem(getShopPreMigrationKey(id));
-    localStorage.removeItem(getShopPreIdbKey(id));
-    localStorage.removeItem(getShopCorruptKey(id));
-    localStorage.removeItem(getShopShadowKey(id));
-  } catch (e) {}
-  try { if (window.indexedDB) indexedDB.deleteDatabase(getShopDbName(id)); } catch (e) {}
+    if (SHOPS_REGISTRY.shops.length <= 1) return showAlert('حداقل یک مغازه باید باقی بماند.');
+    const s = SHOPS_REGISTRY.shops.find(x => x.id === id);
+    if (!s) return;
+    if (!await showConfirm(`مغازه «${s.name}» و تمامی حساب‌ها، اشخاص و تراکنش‌های آن برای همیشه حذف شود؟\nاین عمل بر مغازه‌های دیگر هیچ اثری ندارد.`)) return;
+    const check = ((await showPrompt(`برای تأیید حذف، نام مغازه را دقیقاً بنویسید:\n(${s.name})`, '')) || '').trim();
+    if (check !== s.name) return showAlert('نام مطابقت نداشت؛ حذف انجام نشد.');
 
-  SHOPS_REGISTRY.shops = SHOPS_REGISTRY.shops.filter(x => x.id !== id);
-  if (wasActive) {
-    const nextId = SHOPS_REGISTRY.shops[0].id;
-    ACTIVE_SHOP_ID = nextId;
-    SHOPS_REGISTRY.activeId = nextId;
-    saveShopsRegistry();
-    LEDGER_STATE = null; RAW_STORAGE_DATA = null; STORAGE_FULL = false; CORRUPT_DATA_FLAG = 0; KNOWN_SAVED_REV = 0; MERGE_NOTICE_PENDING = 0; SAVE_PENDING = 0; ACTIVE_SAVE_LOOP = null;
-    STATE_REV_GEN++;
-    BALANCE_CACHE = { g: -1, m: {} };
-    NAV_STACK = [];
-    ACTIVE_VIEW = 'home'; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40;
-    await bootActiveShop();
-  } else {
-    saveShopsRegistry();
-    renderApp();
+    const wasActive = id === ACTIVE_SHOP_ID;
+    if (wasActive) {
+      await flushLedgerSaves();
+      stopSyncListeners();
+      if (ACTIVE_IDB) { try { ACTIVE_IDB.close(); } catch (e) {} ACTIVE_IDB = null; }
+    }
+    try {
+      localStorage.removeItem(getShopStorageKey(id));
+      localStorage.removeItem(getShopBackupKey(id));
+      localStorage.removeItem(getShopPreMigrationKey(id));
+      localStorage.removeItem(getShopPreIdbKey(id));
+      localStorage.removeItem(getShopCorruptKey(id));
+      localStorage.removeItem(getShopShadowKey(id));
+    } catch (e) {}
+    try { if (window.indexedDB) indexedDB.deleteDatabase(getShopDbName(id)); } catch (e) {}
+
+    SHOPS_REGISTRY.shops = SHOPS_REGISTRY.shops.filter(x => x.id !== id);
+    if (wasActive) {
+      const nextId = SHOPS_REGISTRY.shops[0].id;
+      ACTIVE_SHOP_ID = nextId;
+      SHOPS_REGISTRY.activeId = nextId;
+      saveShopsRegistry();
+      LEDGER_STATE = null; RAW_STORAGE_DATA = null; STORAGE_FULL = false; CORRUPT_DATA_FLAG = 0; KNOWN_SAVED_REV = 0; MERGE_NOTICE_PENDING = 0; SAVE_PENDING = 0; ACTIVE_SAVE_LOOP = null;
+      STATE_REV_GEN++;
+      BALANCE_CACHE = { g: -1, m: {} };
+      NAV_STACK = [];
+      ACTIVE_VIEW = 'home'; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40;
+      await bootActiveShop();
+    } else {
+      saveShopsRegistry();
+      renderApp();
+    }
+  } finally {
+    SHOP_DELETE_LOCK = 0;
   }
 }
 

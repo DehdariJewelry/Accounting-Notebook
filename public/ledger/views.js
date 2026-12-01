@@ -687,6 +687,12 @@ function filterTransactions(q) {
   const roleF = q.role || 'all';
   const tsA = q.from ? parseJalaliDateTime(q.from, '00:00', 0) : 0;
   const tsB = q.to ? parseJalaliDateTime(q.to, '23:59', 1) : Infinity;
+  const badFrom = !!(q.from && !tsA);
+  const badTo = !!(q.to && !tsB);
+  if (badFrom || badTo) {
+    const dateErr = (badFrom && badTo) ? 'تاریخ شروع و پایان نامعتبر است.' : badFrom ? 'تاریخ «از» نامعتبر است.' : 'تاریخ «تا» نامعتبر است.';
+    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0 }, dateErr };
+  }
   const tp = q.type || 'all';
   const showV = !!q.showVoid;
 
@@ -695,7 +701,7 @@ function filterTransactions(q) {
 
   const primaryByG = {};
   LEDGER_STATE.tx.forEach(t => {
-    if ((showV || !t.void) && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+    if ((showV || !t.void) && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
       primaryByG[t.g] = 1;
     }
   });
@@ -703,7 +709,7 @@ function filterTransactions(q) {
   const items = LEDGER_STATE.tx
     .filter(t => {
       if (!showV && t.void) return false;
-      if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return false;
+      if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return false;
       if (tp !== 'all' && t.k !== tp) return false;
       if (ndoc) {
         const docStr = normalizeSearchText(t.doc || String(t.g || t.id));
@@ -751,7 +757,11 @@ function filterTransactions(q) {
 function renderSearchResults() {
   const el = byId('srch-res');
   if (!el) return;
-  const { items, stats } = filterTransactions(TX_SEARCH_FILTER);
+  const { items, stats, dateErr } = filterTransactions(TX_SEARCH_FILTER);
+  if (dateErr) {
+    el.innerHTML = `<div class="card"><small class="c">${escapeHtml(dateErr)} با دکمه تقویم انتخاب کنید یا با فرمت ۱۴۰۰/۰۱/۰۱ بنویسید.</small></div>`;
+    return;
+  }
   const shown = items.slice(0, 120);
   const kpi = `<div class="srch-sum">
     <div class="srch-kpi"><small>تراکنش‌های یافت‌شده</small><b class="num">${formatNum(stats.count)} مورد</b></div>
@@ -873,10 +883,10 @@ function renderMarketRatesFields() {
 function renderPositionReportBody() {
   const posMap = computeShopPosition(), pnlMap = computeRealizedPnl();
   let tv = 0, tn = 0, tp = 0;
-  const sideLabel = v => Math.abs(v) < 1 ? 'سر به سر' : (v > 0 ? 'به نفع ما' : 'به نفع او');
-  const sideCls = v => Math.abs(v) < 1 ? '' : (v > 0 ? 'd' : 'c');
-  const pnlLabel = v => Math.abs(v) < 1 ? 'سر به سر' : (v > 0 ? 'سود' : 'زیان');
-  const pnlCls = v => Math.abs(v) < 1 ? '' : (v > 0 ? 'd' : 'c');
+  const sideLabel = v => !isSignificantMoney(v) ? 'سر به سر' : (v > 0 ? 'به نفع ما' : 'به نفع او');
+  const sideCls = v => !isSignificantMoney(v) ? '' : (v > 0 ? 'd' : 'c');
+  const pnlLabel = v => !isSignificantMoney(v) ? 'سر به سر' : (v > 0 ? 'سود' : 'زیان');
+  const pnlCls = v => !isSignificantMoney(v) ? '' : (v > 0 ? 'd' : 'c');
 
   let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
     (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
@@ -933,10 +943,11 @@ function renderFinancialDonutSvg(rec, pay, unitCode, netBal) {
   const recDash = total > 0 ? (rec / total) * c : 0;
   const recPct = total > 0 ? Math.round((rec / total) * 1000) / 10 : 0;
   const payPct = total > 0 ? Math.round((100 - recPct) * 10) / 10 : 0;
+  const isNetZero = unitCode === 'irr' ? !isSignificantMoney(netBal) : Math.abs(netBal) < 1;
   const netFmt = unitCode === 'irr'
     ? formatUnitAmount(roundMoneyByCurrency(netBal), 'irr')
     : (Math.abs(netBal) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
-  const netSignLbl = Math.abs(netBal) < 1 ? 'سر به سر' : (netBal > 0 ? 'تراز طلب ما' : 'تراز بدهی ما');
+  const netSignLbl = isNetZero ? 'سر به سر' : (netBal > 0 ? 'تراز طلب ما' : 'تراز بدهی ما');
 
   return `<div class="fin-donut-wrap">
     <svg class="fin-donut-svg" viewBox="0 0 144 144" role="img" aria-label="نمودار نسبت بدهکاران و بستانکاران">
@@ -1004,8 +1015,8 @@ function renderFinancialAnalysisBody() {
   <div class="fin-kpi-grid">
     <div class="kpi2-box fin-kpi d"><small>جمع طلب ما (بدهکاران)</small><b class="num d">${fmtAmt(fin.totalReceivable)}</b><small>${toPersianDigits(fin.debtors.length)} شخص</small></div>
     <div class="kpi2-box fin-kpi c"><small>جمع بدهی ما (بستانکاران)</small><b class="num c">${fmtAmt(fin.totalPayable)}</b><small>${toPersianDigits(fin.creditors.length)} شخص</small></div>
-    <div class="kpi2-box fin-kpi"><small>تراز خالص حساب‌ها</small><b class="num ${fin.netBalance > 0 ? 'd' : fin.netBalance < 0 ? 'c' : ''}">${fmtAmt(fin.netBalance)}</b><small>${Math.abs(fin.netBalance) < 1 ? 'سر به سر' : (fin.netBalance > 0 ? 'به نفع مغازه' : 'بدهی خالص مغازه')}</small></div>
-    <div class="kpi2-box fin-kpi"><small>وضعیت تسویه اشخاص</small><b class="num">${toPersianDigits(fin.settledCount)} نفر تسویه</b><small>${toPersianDigits(fin.debtors.length + fin.creditors.length)} حساب باز در این دامنه</small></div>
+    <div class="kpi2-box fin-kpi"><small>تراز خالص حساب‌ها</small><b class="num ${fin.netBalance > 0 ? 'd' : fin.netBalance < 0 ? 'c' : ''}">${fmtAmt(fin.netBalance)}</b><small>${(fin.unit === 'irr' ? !isSignificantMoney(fin.netBalance) : Math.abs(fin.netBalance) < 1) ? 'سر به سر' : (fin.netBalance > 0 ? 'به نفع مغازه' : 'بدهی خالص مغازه')}</small></div>
+    <div class="kpi2-box fin-kpi"><small>وضعیت تسویه اشخاص</small><b class="num">${toPersianDigits(fin.settledCount)} نفر تسویه</b><small>${toPersianDigits(fin.debtors.length + fin.creditors.length)} حساب باز${fin.unpricedCount ? ` · ${toPersianDigits(fin.unpricedCount)} بدون نرخ` : ''}</small></div>
   </div>
 
   <div class="fin-charts-grid">

@@ -1,0 +1,661 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LEDGER_DIR = path.resolve(__dirname, '../public/ledger');
+
+function createLedgerHarness() {
+  const makeEl = id => ({
+    id,
+    value: '',
+    innerHTML: '',
+    textContent: '',
+    className: '',
+    checked: false,
+    disabled: false,
+    open: false,
+    readOnly: false,
+    style: {},
+    dataset: {},
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      remove(c) { this._s.delete(c); },
+      toggle(c, f) {
+        if (f === undefined) this._s.has(c) ? this._s.delete(c) : this._s.add(c);
+        else if (f) this._s.add(c);
+        else this._s.delete(c);
+      },
+      contains(c) { return this._s.has(c); }
+    },
+    children: [],
+    appendChild(c) { this.children.push(c); return c; },
+    remove() {},
+    focus() {},
+    select() {},
+    scrollIntoView() {},
+    click() {},
+    addEventListener() {},
+    removeEventListener() {},
+    setAttribute() {},
+    removeAttribute() {},
+    hasAttribute() { return false; },
+    getAttribute() { return ''; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    closest() { return null; }
+  });
+
+  const domMap = new Map();
+  [
+    't-home', 't-people', 't-stmt', 't-rep', 't-bak', 't-set',
+    'm', 'bn', 'shop-label', 'host_ver_box', 'toast', 'fab', 'bd', 'sh', 'cdlg'
+  ].forEach(id => domMap.set(id, makeEl(id)));
+
+  const ls = new Map();
+  const sandbox = {
+    console, Math, Date, JSON, Number, String, Array, Object, Set, Map, RegExp, Error, Promise,
+    parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: () => 0,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    URL: { createObjectURL: () => 'blob:1', revokeObjectURL: () => {} },
+    Blob: class { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
+    crypto: {
+      subtle: {
+        digest: async (_alg, buf) => crypto.createHash('sha256').update(Buffer.from(buf)).digest()
+      }
+    },
+    TextEncoder: class { encode(s) { return Buffer.from(s, 'utf8'); } },
+    localStorage: {
+      getItem: k => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: k => ls.delete(k)
+    },
+    document: {
+      getElementById: id => {
+        if (!domMap.has(id)) domMap.set(id, makeEl(id));
+        return domMap.get(id);
+      },
+      querySelector: () => null,
+      querySelectorAll: sel => {
+        if (sel === '.mny') {
+          return Array.from(domMap.values()).filter(el => el.dataset && ('r' in el.dataset || 'overMax' in el.dataset));
+        }
+        return [];
+      },
+      createElement: tag => makeEl(tag),
+      body: makeEl('body'),
+      documentElement: makeEl('html'),
+      addEventListener: () => {}
+    },
+    navigator: { clipboard: { writeText: async () => {} } },
+    BroadcastChannel: class { postMessage() {} close() {} addEventListener() {} },
+    indexedDB: null,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    scrollTo: () => {}
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.parent = sandbox;
+  sandbox.top = sandbox;
+  sandbox.history = { replaceState() {}, pushState() {} };
+  sandbox.location = { href: 'http://localhost:3000/ledger/app.html', origin: 'http://localhost:3000', search: '', hash: '' };
+  sandbox.matchMedia = () => ({ matches: false, addEventListener() {} });
+
+  vm.createContext(sandbox);
+  const files = [
+    'config.js', 'storage.js', 'calendar-balance.js', 'ui-dialogs.js',
+    'form-calculator.js', 'opening-balance.js', 'transaction-form.js',
+    'transaction-actions.js', 'people-checks.js', 'analytics.js',
+    'reports-export.js', 'shops.js', 'views.js', 'app-init.js'
+  ];
+  for (const f of files) {
+    vm.runInContext(fs.readFileSync(path.join(LEDGER_DIR, f), 'utf8'), sandbox, { filename: f });
+  }
+
+  return {
+    run: code => vm.runInContext(code, sandbox),
+    domMap
+  };
+}
+
+test('T1: Weighted average realized PnL on partial closes', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.cur = 'irt';
+    LEDGER_STATE.people = [
+      { id: 1, name: 'فروشنده', ob: { st: 'ok' } },
+      { id: 2, name: 'خریدار ۱', ob: { st: 'ok' } },
+      { id: 3, name: 'خریدار ۲', ob: { st: 'ok' } }
+    ];
+    sanitizeLedgerState(LEDGER_STATE);
+    LEDGER_STATE.tx = [
+      { id: 1, g: 1, t: 1000, k: 'buy', p: 1, u: 'irr', v: -300000000, d: { it: 'cb1', q: 3, r: 100000000 } },
+      { id: 2, g: 1, t: 1001, k: 'buy', p: 1, u: 'cb1', v: 3, d: {} },
+      { id: 3, g: 2, t: 2000, k: 'sell', p: 2, u: 'irr', v: 240000000, d: { it: 'cb1', q: 2, r: 120000000 } },
+      { id: 4, g: 2, t: 2001, k: 'sell', p: 2, u: 'cb1', v: -2, d: {} },
+      { id: 5, g: 3, t: 3000, k: 'sell', p: 3, u: 'irr', v: 150000000, d: { it: 'cb1', q: 1, r: 150000000 } },
+      { id: 6, g: 3, t: 3001, k: 'sell', p: 3, u: 'cb1', v: -1, d: {} }
+    ];
+    computeRealizedPnl();
+  `);
+  assert.equal(res.cb1.q, 0);
+  assert.equal(res.cb1.p, 90000000);
+});
+
+test('T2: Toman mode rounds form & two-sided totals to multiples of 10 Rials (no 1-9 Rial dust)', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.cur = 'irt';
+    LEDGER_STATE.people = [
+      { id: 1, name: 'الف', ob: { st: 'ok' } },
+      { id: 2, name: 'ب', ob: { st: 'ok' } }
+    ];
+    sanitizeLedgerState(LEDGER_STATE);
+    openTransactionForm('sell', 1);
+    FORM_STATE.step = 2;
+    FORM_STATE.pid = 1;
+    FORM_STATE.pid2 = 2;
+    FORM_STATE.u = 'g';
+    FORM_STATE.gm = 'w';
+    FORM_STATE.duo = 1;
+    FORM_STATE.pfMode = 'pct';
+    byId('fw').value = '10';
+    byId('mz').dataset.r = '206000000';
+    byId('mz').value = '20,600,000';
+    byId('tot').dataset.r = '0';
+    byId('cw') && (byId('cw').textContent = '');
+    byId('eq') && (byId('eq').textContent = '');
+    byId('duo_pf_pct').value = '3';
+    recalculateFormTotals();
+    const dc = computeTwoSidedTrade();
+    ({ mainTot: +byId('tot').dataset.r, buyTot: dc.buyTot, sellTot: dc.sellTot, profit: dc.profit });
+  `);
+  assert.equal(res.mainTot % 10, 0);
+  assert.equal(res.buyTot % 10, 0);
+  assert.equal(res.sellTot % 10, 0);
+  assert.equal(res.profit % 10, 0);
+  assert.equal(res.sellTot - res.buyTot, res.profit);
+});
+
+test('T3: Editing two-sided trade in tot mode from second party loads counterparty total accurately', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.cur = 'irt';
+    LEDGER_STATE.people = [
+      { id: 1, name: 'فروشنده', ob: { st: 'ok' } },
+      { id: 2, name: 'خریدار', ob: { st: 'ok' } }
+    ];
+    sanitizeLedgerState(LEDGER_STATE);
+    LEDGER_STATE.tx = [
+      { id: 10, g: 10, t: 1000, k: 'buy', p: 1, u: 'irr', v: -500000000, d: { it: 'g', q: 10, r: 216590000, duo: 1, linkP: 2, linkG: 11, pft: 'tot', pfv: 550000000 } },
+      { id: 11, g: 10, t: 1001, k: 'buy', p: 1, u: 'g', v: 10, d: { lg: 1, duo: 1 } },
+      { id: 12, g: 11, t: 1002, k: 'sell', p: 2, u: 'irr', v: 550000000, d: { it: 'g', q: 10, r: 238249000, duo: 1, linkP: 1, linkG: 10, pft: 'tot', pfv: 550000000 } },
+      { id: 13, g: 11, t: 1003, k: 'sell', p: 2, u: 'g', v: -10, d: { lg: 1, duo: 1 } }
+    ];
+    ACTIVE_PERSON_ID = 2;
+    editTransaction(12);
+    const dc = computeTwoSidedTrade();
+    ({ mode: FORM_STATE.mode, pfMode: FORM_STATE.pfMode, duoTotR: FORM_STATE.duoTotR, buyTot: dc.buyTot, sellTot: dc.sellTot, profit: dc.profit });
+  `);
+  assert.equal(res.mode, 'sell');
+  assert.equal(res.pfMode, 'tot');
+  assert.equal(res.duoTotR, 500000000);
+  assert.equal(res.buyTot, 500000000);
+  assert.equal(res.sellTot, 550000000);
+  assert.equal(res.profit, 50000000);
+});
+
+test('T4: Deleting counterparty referenced by two-sided linkP is blocked cleanly', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = () => Promise.resolve('خریدار');
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.people = [
+        { id: 1, name: 'فروشنده', ob: { st: 'ok' } },
+        { id: 2, name: 'خریدار', ob: { st: 'ok' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [
+        { id: 10, g: 10, t: 1000, k: 'buy', p: 1, u: 'irr', v: -500000000, d: { it: 'g', q: 10, duo: 1, linkP: 2, linkG: 11 } },
+        { id: 11, g: 10, t: 1001, k: 'buy', p: 1, u: 'g', v: 10, d: { lg: 1, duo: 1 } },
+        { id: 12, g: 11, t: 1002, k: 'sell', p: 2, u: 'irr', v: 550000000, d: { it: 'g', q: 10, duo: 1, linkP: 1, linkG: 10 } },
+        { id: 13, g: 11, t: 1003, k: 'sell', p: 2, u: 'g', v: -10, d: { lg: 1, duo: 1 } },
+        { id: 14, g: 14, t: 2000, k: 'recv', p: 2, u: 'irr', v: -550000000, d: { m: 'نقد' } },
+        { id: 15, g: 15, t: 2001, k: 'pay', p: 2, u: 'g', v: 10, d: { m: 'نقد' } }
+      ];
+      ACTIVE_PERSON_ID = 2;
+      await deleteActivePerson();
+      return { stillExists: LEDGER_STATE.people.some(x => x.id === 2), alerts };
+    })();
+  `);
+  assert.equal(res.stillExists, true);
+  assert.equal(res.alerts.length, 1);
+});
+
+test('T5: Instant balance CSV export preserves gold unit, Toman cash, and open kind on re-import', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.cur = 'irt';
+    LEDGER_STATE.people = [{ id: 1, name: 'علی رضایی', ob: { st: 'ok' } }];
+    sanitizeLedgerState(LEDGER_STATE);
+    LEDGER_STATE.tx = [
+      { id: 1, g: 1, t: 5000, k: 'buy', p: 1, u: 'g', v: 15000, d: {} },
+      { id: 2, g: 1, t: 5001, k: 'buy', p: 1, u: 'irr', v: -100000000, d: {} }
+    ];
+    const rep = buildPersonInstantBalanceReport(1);
+    const csvTxt = rowsToCsv(extractReportRows(rep));
+    buildCsvImportPlan(csvTxt);
+  `);
+  assert.equal(res.err, undefined);
+  const goldItem = res.txs.find(x => x.u === 'g');
+  const cashItem = res.txs.find(x => x.u === 'irr');
+  assert.ok(goldItem, 'Gold row should resolve to unit g');
+  assert.equal(goldItem.v, 15000);
+  assert.equal(goldItem.k, 'open');
+  assert.ok(cashItem, 'Cash row should resolve to unit irr');
+  assert.equal(cashItem.v, -100000000);
+  assert.equal(cashItem.k, 'open');
+});
+
+test('T6: Transfers deduplicate in search results, gold KPI, and financial analysis', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.people = [{ id: 1, name: 'الف', ob: { st: 'ok' } }, { id: 2, name: 'ب', ob: { st: 'ok' } }];
+    sanitizeLedgerState(LEDGER_STATE);
+    LEDGER_STATE.tx = [
+      { id: 1, g: 1, t: 6000, k: 'tr', p: 1, u: 'g', v: -10000, d: { to: 2 } },
+      { id: 2, g: 1, t: 6001, k: 'tr', p: 2, u: 'g', v: 10000, d: { from: 1 } }
+    ];
+    TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+    const f = filterTransactions();
+    const fin = computeFinancialAnalysis('all');
+    ({ searchCount: f.items.length, goldG: f.stats.goldG, finTr: fin.txMix.tr, finActiveTx: fin.activeTxCount });
+  `);
+  assert.equal(res.searchCount, 1);
+  assert.equal(res.goldG, 10000);
+  assert.equal(res.finTr, 1);
+  assert.equal(res.finActiveTx, 1);
+});
+
+test('T7: Invalid search date returns explicit dateErr instead of silent empty results', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    sanitizeLedgerState(LEDGER_STATE);
+    TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '1405/13/01', type: 'all', showVoid: false };
+    filterTransactions();
+  `);
+  assert.ok(res.dateErr);
+  assert.equal(res.items.length, 0);
+});
+
+test('T8: Same-day opening balance is allowed when person already has tx today, and edits preserve audit trail', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      showConfirmHtml = () => Promise.resolve(true);
+      showPrompt = (_msg) => Promise.resolve('تایید');
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.people = [{ id: 1, name: 'شخص تست', ob: { st: 'pending' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [{ id: 1, g: 1, t: Date.now(), k: 'recv', p: 1, u: 'irr', v: 1000000, d: {} }];
+
+      const today = getTodayJalali();
+      const safety = validateOpeningBalanceSafety(1, { g: 5000 }, startOfDayTs(parseJalaliDate(today, 0)));
+      openOpeningBalanceView(1, 'people');
+      OPENING_BAL_FORM.items = [{ u: 'g', v: 5000 }];
+      byId('ob_fd').value = today;
+      byId('ob_nt').value = 'اول دوره';
+      await submitOpeningBalance();
+      const firstOpen = LEDGER_STATE.tx.filter(t => t.k === 'open' && !t.void);
+
+      // Edit note on existing opening balance -> must void old leg and insert replacement with edOf
+      openOpeningBalanceView(1, 'people');
+      byId('ob_fd').value = today;
+      byId('ob_nt').value = 'توضیح اصلاحی';
+      await submitOpeningBalance();
+      const voidOpen = LEDGER_STATE.tx.filter(t => t.k === 'open' && t.void);
+      const activeOpen = LEDGER_STATE.tx.filter(t => t.k === 'open' && !t.void);
+      return { safetyOk: safety.ok, firstCount: firstOpen.length, voidCount: voidOpen.length, activeCount: activeOpen.length, activeEdOf: activeOpen[0] && activeOpen[0].d && activeOpen[0].d.edOf, alerts };
+    })();
+  `);
+  assert.equal(res.safetyOk, true);
+  assert.equal(res.firstCount, 1);
+  assert.equal(res.voidCount, 1);
+  assert.equal(res.activeCount, 1);
+  assert.ok(res.activeEdOf);
+});
+
+test('T9: Financial analysis accounts for unpriced assets in unpricedCount so category sums equal activePeopleCount', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.people = [{ id: 1, name: 'طلا دار', ob: { st: 'ok' } }, { id: 2, name: 'بی حساب', ob: { st: 'ok' } }];
+    sanitizeLedgerState(LEDGER_STATE);
+    LEDGER_STATE.tx = [{ id: 1, g: 1, t: 1000, k: 'recv', p: 1, u: 'g', v: 5000, d: {} }];
+    computeFinancialAnalysis('all');
+  `);
+  assert.equal(res.activePeopleCount, 2);
+  assert.equal(res.settledCount, 1);
+  assert.equal(res.unpricedCount, 1);
+  assert.equal(res.debtors.length + res.creditors.length + res.settledCount + res.unpricedCount, res.activePeopleCount);
+});
+
+test('T10: CSV injection neutralizes leading whitespace + formula and money input rejects unsafe precision overflow', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    LEDGER_STATE = createEmptyLedger();
+    LEDGER_STATE.cur = 'irt';
+    sanitizeLedgerState(LEDGER_STATE);
+    const csvOut = rowsToCsv([[' =CMD()'], ['\\t+1+1']]);
+    const el = byId('fq');
+    el.value = '900719925474099312';
+    onMoneyInput(el);
+    const wordsOver = numberToPersianWords(1e21);
+    ({ csvOut, overMax: el.dataset.overMax, rVal: el.dataset.r, wordsOver });
+  `);
+  assert.ok(res.csvOut.includes('"\' =CMD()"'));
+  assert.ok(res.csvOut.includes('"\'\t+1+1"'));
+  assert.equal(res.overMax, '1');
+  assert.equal(res.rVal, '0');
+  assert.ok(res.wordsOver.length > 0);
+});
+
+test('T11: Backup SHA-256 verification detects tampering and check bounce restores balance', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = () => Promise.resolve();
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, name: 'مشتری چک', ob: { st: 'ok' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      ACTIVE_PERSON_ID = 1;
+      openTransactionForm('recv', 1);
+      FORM_STATE.step = 2;
+      FORM_STATE.pid = 1;
+      FORM_STATE.u = 'irr';
+      FORM_STATE.pm = 'چک';
+      byId('fd').value = '1405/08/10';
+      byId('fq').dataset.r = '50000000';
+      byId('fq').value = '5,000,000';
+      byId('fb').value = 'بابت چک';
+      byId('fcn').value = '12345';
+      byId('fcd').value = '1405/10/10';
+      byId('fcb').value = 'ملی';
+      byId('nt').value = '';
+      await submitTransaction();
+      const chkId = LEDGER_STATE.tx[0].id;
+      const balBefore = getPersonBalance(1).irr;
+      await markCheckBounced(chkId);
+      const balAfterBounce = getPersonBalance(1).irr;
+
+      const bak = await createShopBackup();
+      const obj = JSON.parse(bak.text);
+      obj.data.cur = 'irr';
+      const parsedTampered = await parseBackupFile(JSON.stringify(obj));
+      const tamperDetected = Boolean(parsedTampered && parsedTampered.err);
+      return { balBefore, balAfterBounce, tamperDetected };
+    })();
+  `);
+  assert.equal(res.balBefore, -50000000);
+  assert.equal(res.balAfterBounce, 0);
+  assert.equal(res.tamperDetected, true);
+});
+
+test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at current mazaneh zeroes cash and owes exact gold', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      let confirmCount = 0;
+      showAlert = m => { throw new Error('Unexpected alert: ' + m); };
+      showConfirm = () => { confirmCount++; return Promise.resolve(true); };
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, name: 'شخص یک', ob: { st: 'ok' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) خرید ۱۰ عدد سکه تمام بانکی به ارزش هر عدد ۱,۰۰۰,۰۰۰,۰۰۰ ریال
+      ACTIVE_PERSON_ID = 1;
+      openTransactionForm('buy', 1);
+      FORM_STATE.step = 2;
+      FORM_STATE.pid = 1;
+      FORM_STATE.u = 'cb1';
+      byId('fd').value = getTodayJalali();
+      byId('fq').value = '10';
+      byId('rt').dataset.r = '1000000000';
+      byId('rt').value = '100,000,000';
+      recalculateFormTotals();
+      byId('nt').value = 'خرید سکه';
+      await submitTransaction();
+
+      const balAfterBuy = getPersonBalance(1);
+
+      // 2) ورود به تبدیل/تسویه از مسیر پرداخت -> باید خودکار بدهی ریالی (-۱۰,۰۰۰,۰۰۰,۰۰۰) را انتخاب کند
+      openTransactionForm('pay', 1);
+      switchTransactionMode('cv');
+      const autoPickedU = FORM_STATE.u;
+      const autoPickedTu = FORM_STATE.tu;
+
+      byId('fd').value = getTodayJalali();
+      byId('mz').dataset.r = '200000000';
+      byId('mz').value = '20,000,000';
+      recalculateFormTotals('mz');
+      const calcWeightG = +byId('fw').value;
+      await submitTransaction();
+
+      const balAfterCv = getPersonBalance(1);
+      return { balAfterBuy, autoPickedU, autoPickedTu, calcWeightG, balAfterCv, confirmCount };
+    })();
+  `);
+  assert.equal(res.balAfterBuy.cb1, 10);
+  assert.equal(res.balAfterBuy.irr, -10000000000);
+  assert.equal(res.autoPickedU, 'irr');
+  assert.equal(res.autoPickedTu, 'g');
+  assert.equal(res.calcWeightG, 216.59);
+  assert.equal(res.balAfterCv.irr || 0, 0);
+  assert.equal(res.balAfterCv.cb1, 10);
+  assert.equal(res.balAfterCv.g, -216590);
+  assert.equal(res.confirmCount, 1);
+});
+
+test('T13: Value-based commodity-to-gold conversion (cb1 -> g) uses coin rate & gold mazaneh instead of melt weight', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = m => { throw new Error('Unexpected alert: ' + m); };
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, name: 'طرف معامله', ob: { st: 'ok' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [{ id: 1, g: 1, t: Date.now() - 1000, k: 'open', p: 1, u: 'cb1', v: 10, d: {} }];
+
+      ACTIVE_PERSON_ID = 1;
+      openTransactionForm('cv', 1);
+      FORM_STATE.u = 'cb1';
+      FORM_STATE.tu = 'g';
+      FORM_STATE.cvMode = 'val';
+      renderTransactionFields();
+      byId('fd').value = getTodayJalali();
+      byId('fq').value = '10';
+      byId('rt').dataset.r = '1000000000';
+      byId('rt').value = '100,000,000';
+      byId('mz').dataset.r = '200000000';
+      byId('mz').value = '20,000,000';
+      recalculateFormTotals('mz');
+      const eqGoldVal = +byId('fw').value;
+      await submitTransaction();
+
+      const bal = getPersonBalance(1);
+      const cvPrimary = LEDGER_STATE.tx.find(t => t.k === 'cv' && !(t.d && t.d.lg));
+      return { eqGoldVal, bal, desc: formatTxDescription(cvPrimary) };
+    })();
+  `);
+  assert.equal(res.eqGoldVal, 216.59);
+  assert.equal(res.bal.cb1 || 0, 0);
+  assert.equal(res.bal.g, 216590);
+  assert.ok(res.desc.includes('ارزش لحظه‌ای'));
+});
+
+test('T14: Gold-to-coin and coin-to-coin value conversions preserve exact integer coin accounting', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص طلا', ob: { st: 'ok' } },
+        { id: 2, name: 'شخص سکه', ob: { st: 'ok' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: Date.now() - 2000, k: 'open', p: 1, u: 'g', v: 216590, d: {} },
+        { id: 2, g: 2, t: Date.now() - 1000, k: 'open', p: 2, u: 'cb1', v: 2, d: {} }
+      ];
+
+      // 1) تبدیل طلا به تمام بانکی بر اساس مظنه و نرخ سکه
+      ACTIVE_PERSON_ID = 1;
+      openTransactionForm('cv', 1);
+      FORM_STATE.u = 'g';
+      FORM_STATE.tu = 'cb1';
+      FORM_STATE.cvMode = 'val';
+      renderTransactionFields();
+      byId('fd').value = getTodayJalali();
+      byId('mz').dataset.r = '200000000';
+      byId('rt2').dataset.r = '1000000000';
+      fillConvertFullBalance();
+      const maxCoins = +byId('fq2').value;
+      await submitTransaction();
+      const bal1 = getPersonBalance(1);
+
+      // 2) تبدیل تمام بانکی به نیم بانکی: حالت غیرصحیح مسدود شود، حالت صحیح ثبت شود
+      ACTIVE_PERSON_ID = 2;
+      openTransactionForm('cv', 2);
+      FORM_STATE.u = 'cb1';
+      FORM_STATE.tu = 'cb2';
+      FORM_STATE.cvMode = 'val';
+      renderTransactionFields();
+      byId('fd').value = getTodayJalali();
+      byId('fq').value = '2';
+      byId('rt').dataset.r = '1000000000';
+      byId('rt2').dataset.r = '550000000';
+      recalculateFormTotals('rt2');
+      const badPrev = computeConvertPreviewData();
+      await submitTransaction(); // باید مسدود شود
+
+      byId('rt2').dataset.r = '500000000';
+      recalculateFormTotals('rt2');
+      await submitTransaction(); // ۲ * ۱,۰۰۰,۰۰۰,۰۰۰ / ۵۰۰,۰۰۰,۰۰۰ = ۴ عدد صحیح
+      const bal2 = getPersonBalance(2);
+      return { maxCoins, bal1, badErr: badPrev.coinExactErr, alertCnt: alerts.length, bal2 };
+    })();
+  `);
+  assert.equal(res.maxCoins, 10);
+  assert.equal(res.bal1.g || 0, 0);
+  assert.equal(res.bal1.cb1, 10);
+  assert.equal(res.badErr, 1);
+  assert.equal(res.alertCnt, 1);
+  assert.equal(res.bal2.cb1 || 0, 0);
+  assert.equal(res.bal2.cb2, 4);
+});
+
+test('T15: Editing a value-based commodity-to-gold cv transaction restores fields and preserves void audit trail', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = m => { throw new Error('Unexpected alert: ' + m); };
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = () => Promise.resolve('اصلاح مظنه');
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, name: 'شخص ویرایش', ob: { st: 'ok' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [{ id: 1, g: 1, t: Date.now() - 2000, k: 'open', p: 1, u: 'cb1', v: 10, d: {} }];
+
+      ACTIVE_PERSON_ID = 1;
+      openTransactionForm('cv', 1);
+      FORM_STATE.u = 'cb1';
+      FORM_STATE.tu = 'g';
+      FORM_STATE.cvMode = 'val';
+      renderTransactionFields();
+      byId('fd').value = getTodayJalali();
+      byId('fq').value = '5';
+      byId('rt').dataset.r = '1000000000';
+      byId('mz').dataset.r = '200000000';
+      recalculateFormTotals('mz');
+      await submitTransaction();
+
+      const origPrimary = LEDGER_STATE.tx.find(t => t.k === 'cv' && !(t.d && t.d.lg));
+      editTransaction(origPrimary.id);
+      const loadedMode = FORM_STATE.cvMode;
+      const loadedRt = +byId('rt').dataset.r;
+      const loadedMz = +byId('mz').dataset.r;
+      const loadedFq = +byId('fq').value;
+
+      // تغییر مظنه در ویرایش به ۲۵۰,۰۰۰,۰۰۰ ریال
+      byId('mz').dataset.r = '250000000';
+      recalculateFormTotals('mz');
+      await submitTransaction();
+
+      const bal = getPersonBalance(1);
+      const activePrimary = LEDGER_STATE.tx.find(t => !t.void && t.k === 'cv' && !(t.d && t.d.lg));
+      const voidedCount = LEDGER_STATE.tx.filter(t => t.k === 'cv' && t.void).length;
+      return {
+        loadedMode, loadedRt, loadedMz, loadedFq,
+        bal,
+        voidedCount,
+        edOf: activePrimary && activePrimary.d && activePrimary.d.edOf,
+        origId: origPrimary.id
+      };
+    })();
+  `);
+  assert.equal(res.loadedMode, 'val');
+  assert.equal(res.loadedRt, 1000000000);
+  assert.equal(res.loadedMz, 200000000);
+  assert.equal(res.loadedFq, 5);
+  assert.equal(res.bal.cb1, 5);
+  assert.equal(res.bal.g, 86636);
+  assert.equal(res.voidedCount, 2);
+  assert.equal(res.edOf, res.origId);
+});
+

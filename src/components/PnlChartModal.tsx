@@ -192,15 +192,21 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
   const series: ChartPoint[] = useMemo(() => {
     if (!data) return [];
     const raw = granularity === 'month' ? data.monthly : data.daily;
-    return raw.map((b) => ({
-      key: b.key,
-      label: b.label,
-      pnl: Math.round(b.pnlIrr / div),
-      cumPnl: Math.round(b.cumPnlIrr / div),
-      trades: b.trades,
-      buy: Math.round(b.buyIrr / div),
-      sell: Math.round(b.sellIrr / div),
-    }));
+    let prevCum = 0;
+    return raw.map((b) => {
+      const cumPnl = Math.round(b.cumPnlIrr / div);
+      const pnl = cumPnl - prevCum;
+      prevCum = cumPnl;
+      return {
+        key: b.key,
+        label: b.label,
+        pnl,
+        cumPnl,
+        trades: b.trades,
+        buy: Math.round(b.buyIrr / div),
+        sell: Math.round(b.sellIrr / div),
+      };
+    });
   }, [data, granularity, div]);
 
   const stats = useMemo(() => {
