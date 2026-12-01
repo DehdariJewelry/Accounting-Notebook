@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import type { ReleaseNoteEntry } from '../types/releaseNotes';
+import {
+  JUST_UPDATED_KEY,
+  SEEN_VERSION_KEY,
+  VERSION_FETCH_TIMEOUT_MS,
+  fetchVersionManifest,
+  isNewerVersion,
+  normalizeReleaseNote,
+  normalizeVersionTag,
+  performSafeUpdateActivation,
+  type UpdateApplyResult,
+  type UpdateCheckResult,
+  type UpdateCheckStatus,
+} from '../utils/appUpdateCore';
 
-export type UpdateCheckOutcome =
-  | 'update-available'
-  | 'up-to-date'
-  | 'offline'
-  | 'error';
-
-interface VersionManifest {
-  version?: string;
-  buildId?: string;
-  buildTime?: string;
-  releaseNotes?: Partial<ReleaseNoteEntry> | null;
-}
-
-export interface UpdateCheckResult {
-  status: UpdateCheckOutcome;
-  remoteVersion: string | null;
-  remoteReleaseNotes: ReleaseNoteEntry | null;
-}
+export type {
+  UpdateApplyResult,
+  UpdateCheckOutcome,
+  UpdateCheckResult,
+  UpdateCheckStatus,
+} from '../utils/appUpdateCore';
 
 export type CheckForUpdatesOptions =
   | boolean
@@ -31,95 +32,13 @@ export type CheckForUpdatesOptions =
 
 const AUTO_CHECK_COOLDOWN_MS = 10_000;
 const PERIODIC_CHECK_MS = 15 * 60 * 1000;
-const SEEN_VERSION_KEY = 'goldledger.seenVersion';
-const JUST_UPDATED_KEY = 'goldledger.justUpdatedFrom';
-
-function normalizeVersionTag(version: string | null | undefined): string {
-  const cleaned = String(version ?? '').trim().replace(/^v/i, '');
-  return cleaned ? `v${cleaned}` : '';
-}
-
-function sanitizeNoteList(list: unknown): string[] {
-  if (!Array.isArray(list)) return [];
-  return list
-    .map((item) => String(item ?? '').trim())
-    .filter(Boolean);
-}
-
-function normalizeReleaseNote(
-  raw: Partial<ReleaseNoteEntry> | null | undefined,
-  fallbackVersion?: string | null
-): ReleaseNoteEntry | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const version = normalizeVersionTag(raw.version || fallbackVersion);
-  const changed = sanitizeNoteList(raw.changed);
-  const added = sanitizeNoteList(raw.added);
-  const summary = typeof raw.summary === 'string' ? raw.summary.trim() : undefined;
-  const date = typeof raw.date === 'string' ? raw.date.trim() : undefined;
-  if (!version || (!changed.length && !added.length && !summary)) return null;
-  return { version, date, summary, changed, added };
-}
-
-function parseVersionParts(version: string | null | undefined): number[] | null {
-  if (!version) return null;
-  const cleaned = version.trim().replace(/^v/i, '').split('-')[0];
-  if (!cleaned) return null;
-  const parts = cleaned.split('.').map((part) => Number.parseInt(part, 10));
-  if (parts.length < 2 || parts.some((n) => Number.isNaN(n) || n < 0)) {
-    return null;
-  }
-  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, ...parts.slice(3)];
-}
-
-function isZeroEpochScheme(parts: number[] | null): boolean {
-  return Boolean(parts && parts[0] === 0 && (parts[1] ?? 0) >= 100_000);
-}
-
-function isNewerVersion(
-  remote: string | null | undefined,
-  current: string | null | undefined,
-  remoteBuildTime?: string | null,
-  currentBuildTime?: string | null
-): boolean {
-  const remoteNorm = normalizeVersionTag(remote);
-  const currentNorm = normalizeVersionTag(current);
-  if (!remoteNorm) return false;
-  if (remoteNorm === currentNorm) return false;
-
-  const remoteParts = parseVersionParts(remoteNorm);
-  const currentParts = parseVersionParts(currentNorm);
-
-  if (remoteParts && currentParts) {
-    const remoteIsNewEpoch = isZeroEpochScheme(remoteParts);
-    const currentIsNewEpoch = isZeroEpochScheme(currentParts);
-    if (remoteIsNewEpoch && !currentIsNewEpoch) return true;
-    if (!remoteIsNewEpoch && currentIsNewEpoch) return false;
-
-    const len = Math.max(remoteParts.length, currentParts.length);
-    for (let i = 0; i < len; i += 1) {
-      const r = remoteParts[i] ?? 0;
-      const c = currentParts[i] ?? 0;
-      if (r > c) return true;
-      if (r < c) return false;
-    }
-    return false;
-  }
-
-  if (remoteBuildTime && currentBuildTime) {
-    const rMs = Date.parse(remoteBuildTime);
-    const cMs = Date.parse(currentBuildTime);
-    if (Number.isFinite(rMs) && Number.isFinite(cMs) && rMs !== cMs) {
-      return rMs > cMs;
-    }
-  }
-  return Boolean(currentNorm && remoteNorm !== currentNorm);
-}
 
 export function useAppUpdate() {
   const allReleaseNotes = useMemo<ReleaseNoteEntry[]>(() => {
-    const rawList = typeof __APP_RELEASE_NOTES__ !== 'undefined' && Array.isArray(__APP_RELEASE_NOTES__)
-      ? __APP_RELEASE_NOTES__
-      : [];
+    const rawList =
+      typeof __APP_RELEASE_NOTES__ !== 'undefined' && Array.isArray(__APP_RELEASE_NOTES__)
+        ? __APP_RELEASE_NOTES__
+        : [];
     return rawList
       .map((entry) => normalizeReleaseNote(entry))
       .filter((entry): entry is ReleaseNoteEntry => entry !== null);
@@ -138,7 +57,9 @@ export function useAppUpdate() {
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
   const [remoteReleaseNotes, setRemoteReleaseNotes] = useState<ReleaseNoteEntry | null>(null);
   const [checking, setChecking] = useState(false);
+  const [checkStatus, setCheckStatus] = useState<UpdateCheckStatus>('idle');
   const [updating, setUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewIsPostUpdate, setWhatsNewIsPostUpdate] = useState(false);
@@ -151,6 +72,7 @@ export function useAppUpdate() {
   const needRefreshRef = useRef(false);
   const remoteVersionRef = useRef<string | null>(null);
   const remoteReleaseNotesRef = useRef<ReleaseNoteEntry | null>(null);
+  const updatingRef = useRef(false);
 
   needRefreshRef.current = needRefresh;
   remoteVersionRef.current = remoteVersion;
@@ -181,7 +103,9 @@ export function useAppUpdate() {
 
       if (wasUpdated && currentReleaseNotes) {
         const prev = justUpdatedFrom || seenVersion;
-        setPreviousVersion(prev && normalizeVersionTag(prev) !== currentVer ? normalizeVersionTag(prev) : null);
+        setPreviousVersion(
+          prev && normalizeVersionTag(prev) !== currentVer ? normalizeVersionTag(prev) : null
+        );
         setWhatsNewIsPostUpdate(true);
         setWhatsNewOpen(true);
       }
@@ -203,7 +127,9 @@ export function useAppUpdate() {
           remoteReleaseNotes: remoteReleaseNotesRef.current,
         };
       }
-      if (!navigator.onLine) {
+      if (navigator.onLine === false) {
+        setCheckStatus('offline');
+        if (manual) setUpdateError(null);
         return {
           status: 'offline',
           remoteVersion: remoteVersionRef.current,
@@ -230,8 +156,11 @@ export function useAppUpdate() {
       }
 
       const run = (async (): Promise<UpdateCheckResult> => {
-        lastCheckAtRef.current = now;
-        if (manual) setChecking(true);
+        if (manual) {
+          setChecking(true);
+          setUpdateError(null);
+        }
+        setCheckStatus('checking');
 
         let latestRemoteVersion = remoteVersionRef.current;
         let latestRemoteNotes = remoteReleaseNotesRef.current;
@@ -243,35 +172,35 @@ export function useAppUpdate() {
             });
           }
 
-          const versionUrl = `${import.meta.env.BASE_URL}version.json?t=${Date.now()}`;
-          const response = await fetch(versionUrl, {
-            cache: 'no-store',
-            headers: {
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              Pragma: 'no-cache',
-            },
-          });
+          const manifestRes = await fetchVersionManifest(
+            window.fetch.bind(window),
+            import.meta.env.BASE_URL,
+            VERSION_FETCH_TIMEOUT_MS
+          );
 
-          if (!response.ok) {
+          if (!manifestRes.ok) {
+            const nextStatus =
+              navigator.onLine === false
+                ? 'offline'
+                : manual || latestRemoteVersion === null
+                  ? 'error'
+                  : needRefreshRef.current
+                    ? 'update-available'
+                    : 'up-to-date';
+            setCheckStatus(nextStatus);
             return {
-              status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
+              status: manual ? (navigator.onLine === false ? 'offline' : 'error') : nextStatus,
               remoteVersion: latestRemoteVersion,
               remoteReleaseNotes: latestRemoteNotes,
             };
           }
 
-          const data = (await response.json()) as VersionManifest;
-          if (!data.version) {
-            return {
-              status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
-              remoteVersion: latestRemoteVersion,
-              remoteReleaseNotes: latestRemoteNotes,
-            };
-          }
+          const data = manifestRes.data;
+          lastCheckAtRef.current = Date.now();
 
-          latestRemoteVersion = data.version;
-          remoteVersionRef.current = data.version;
-          setRemoteVersion(data.version);
+          latestRemoteVersion = data.version ?? null;
+          remoteVersionRef.current = latestRemoteVersion;
+          setRemoteVersion(latestRemoteVersion);
 
           latestRemoteNotes = normalizeReleaseNote(data.releaseNotes, data.version);
           remoteReleaseNotesRef.current = latestRemoteNotes;
@@ -286,26 +215,37 @@ export function useAppUpdate() {
           needRefreshRef.current = hasUpdate;
           setNeedRefresh(hasUpdate);
           if (hasUpdate) {
-            if (suppressPrompt) {
+            if (suppressPrompt && data.version) {
               setDismissedVersion(normalizeVersionTag(data.version));
             } else if (manual) {
               setDismissedVersion(null);
             }
+            setCheckStatus('update-available');
             return {
               status: 'update-available',
-              remoteVersion: data.version,
+              remoteVersion: latestRemoteVersion,
               remoteReleaseNotes: latestRemoteNotes,
             };
           }
 
+          setCheckStatus('up-to-date');
           return {
             status: 'up-to-date',
-            remoteVersion: data.version,
+            remoteVersion: latestRemoteVersion,
             remoteReleaseNotes: latestRemoteNotes,
           };
         } catch {
+          const fallbackStatus =
+            navigator.onLine === false
+              ? 'offline'
+              : manual || latestRemoteVersion === null
+                ? 'error'
+                : needRefreshRef.current
+                  ? 'update-available'
+                  : 'up-to-date';
+          setCheckStatus(fallbackStatus);
           return {
-            status: manual ? 'error' : needRefreshRef.current ? 'update-available' : 'up-to-date',
+            status: manual ? (navigator.onLine === false ? 'offline' : 'error') : fallbackStatus,
             remoteVersion: latestRemoteVersion,
             remoteReleaseNotes: latestRemoteNotes,
           };
@@ -321,23 +261,20 @@ export function useAppUpdate() {
     []
   );
 
-  const applyUpdate = useCallback(async (): Promise<boolean> => {
-    if (updating) return false;
-    if (typeof window === 'undefined') return false;
-    if (navigator.onLine === false) {
-      return false;
+  const applyUpdate = useCallback(async (): Promise<UpdateApplyResult> => {
+    if (updatingRef.current) {
+      return { ok: false, error: 'فرآیند به‌روزرسانی در حال اجرا است.' };
+    }
+    if (typeof window === 'undefined') {
+      return { ok: false, error: 'محیط مرورگر در دسترس نیست.' };
     }
 
+    updatingRef.current = true;
     setUpdating(true);
-
-    try {
-      window.localStorage.setItem(JUST_UPDATED_KEY, normalizeVersionTag(__APP_VERSION__));
-    } catch {
-      // Ignore storage errors
-    }
+    setUpdateError(null);
 
     let reloaded = false;
-    const triggerHardReload = () => {
+    const reloadPage = () => {
       if (reloaded) return;
       reloaded = true;
       try {
@@ -350,105 +287,36 @@ export function useAppUpdate() {
     };
 
     try {
-      // 1. Delete ALL CacheStorage entries (precache + runtime HTML/static caches)
-      if ('caches' in window) {
-        try {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
-        } catch {
-          // Proceed even if cache deletion fails partially
-        }
+      const result = await performSafeUpdateActivation({
+        fetchFn: window.fetch.bind(window),
+        baseUrl: import.meta.env.BASE_URL,
+        currentVersion: __APP_VERSION__,
+        remoteVersion: remoteVersionRef.current,
+        isOnline: () => navigator.onLine !== false,
+        cachesApi: 'caches' in window ? window.caches : null,
+        swApi: 'serviceWorker' in navigator ? navigator.serviceWorker : null,
+        extraRegistrations: registrationRef.current ? [registrationRef.current] : [],
+        storage: window.localStorage,
+        reloadPage,
+      });
+
+      if (!result.ok) {
+        updatingRef.current = false;
+        setUpdating(false);
+        setUpdateError(result.error ?? 'به‌روزرسانی انجام نشد.');
       }
-
-      // 2. Ask service workers to update, wait briefly if installing, then unregister stale SWs
-      if ('serviceWorker' in navigator) {
-        try {
-          const regs = [...(await navigator.serviceWorker.getRegistrations())];
-          if (registrationRef.current && !regs.includes(registrationRef.current)) {
-            regs.push(registrationRef.current);
-          }
-
-          await Promise.all(
-            regs.map((reg) =>
-              reg.update().catch(() => {
-                // Ignore transient SW update error
-              })
-            )
-          );
-
-          await Promise.all(
-            regs.map((reg) => {
-              const installing = reg.installing;
-              if (!installing || reg.waiting) return Promise.resolve();
-              return new Promise<void>((resolve) => {
-                const timer = window.setTimeout(resolve, 1800);
-                const onStateChange = () => {
-                  if (installing.state === 'installed' || installing.state === 'redundant') {
-                    window.clearTimeout(timer);
-                    installing.removeEventListener('statechange', onStateChange);
-                    resolve();
-                  }
-                };
-                installing.addEventListener('statechange', onStateChange);
-              });
-            })
-          );
-
-          await Promise.all(
-            regs.map((reg) => reg.unregister().catch(() => false))
-          );
-        } catch {
-          // Proceed with cache-busted reload
-        }
-      }
-
-      // 3. Re-delete caches in case an activating worker re-populated anything
-      if ('caches' in window) {
-        try {
-          const keys = await caches.keys();
-          await Promise.all(keys.map((k) => caches.delete(k)));
-        } catch {
-          // Ignore
-        }
-      }
-
-      // 4. Prime browser HTTP cache for both host entry and ledger iframe HTML
-      const fetchReload = async (url: string) => {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = window.setTimeout(() => ctrl?.abort(), 2500);
-        try {
-          await fetch(url, {
-            cache: 'reload',
-            signal: ctrl?.signal,
-            headers: {
-              'Cache-Control': 'no-cache, no-store, must-revalidate',
-              Pragma: 'no-cache',
-            },
-          });
-        } catch {
-          // Best effort
-        } finally {
-          window.clearTimeout(timer);
-        }
-      };
-
-      const targetVer = remoteVersionRef.current || __APP_VERSION__;
-      await Promise.all([
-        fetchReload(`${import.meta.env.BASE_URL}`),
-        fetchReload(
-          `${import.meta.env.BASE_URL}ledger/app.html?v=${encodeURIComponent(targetVer)}`
-        ),
-      ]);
-
-      triggerHardReload();
-      return true;
+      return result;
     } catch {
-      triggerHardReload();
-      return true;
+      const msg = 'به‌روزرسانی ناموفق بود؛ اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.';
+      updatingRef.current = false;
+      setUpdating(false);
+      setUpdateError(msg);
+      return { ok: false, error: msg };
     }
-  }, [updating]);
+  }, []);
 
   const dismissBanner = useCallback(() => {
+    setUpdateError(null);
     const tag = normalizeVersionTag(remoteVersionRef.current) || '__dismissed__';
     setDismissedVersion(tag);
   }, []);
@@ -493,6 +361,8 @@ export function useAppUpdate() {
         });
     }
 
+    // Notice: registerType is 'prompt'. Neither onNeedRefresh nor any background check
+    // ever calls updateSW(true) or reloads automatically without explicit user confirmation.
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
@@ -574,7 +444,9 @@ export function useAppUpdate() {
     allReleaseNotes,
     needRefresh,
     checking,
+    checkStatus,
     updating,
+    updateError,
     showBanner: needRefresh && !isDismissedForCurrentRemote,
     whatsNewOpen,
     whatsNewIsPostUpdate,

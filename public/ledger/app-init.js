@@ -65,7 +65,7 @@ function renderApp() {
       if (e && LEDGER_STATE.rt[u[0]]) setMoneyInputRial(e, LEDGER_STATE.rt[u[0]]);
     });
   }
-  if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'update' && (!HOST_VERSION || !HOST_REMOTE_VERSION)) {
+  if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'update') {
     requestHostUpdateInfo();
   }
   syncWithHost();

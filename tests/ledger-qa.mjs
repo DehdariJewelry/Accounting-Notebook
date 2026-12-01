@@ -58,6 +58,8 @@ function createLedgerHarness() {
   ].forEach(id => domMap.set(id, makeEl(id)));
 
   const ls = new Map();
+  const listeners = new Map();
+  const postedMessages = [];
   const sandbox = {
     console, Math, Date, JSON, Number, String, Array, Object, Set, Map, RegExp, Error, Promise,
     parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
@@ -66,8 +68,18 @@ function createLedgerHarness() {
     setInterval: () => 0,
     clearInterval: () => {},
     requestAnimationFrame: () => 0,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    removeEventListener: (ev, fn) => {
+      const arr = listeners.get(ev);
+      if (arr) listeners.set(ev, arr.filter(x => x !== fn));
+    },
+    _dispatchWindowEvent: (ev, payload) => {
+      for (const fn of (listeners.get(ev) || [])) fn(payload);
+    },
+    _postedMessages: postedMessages,
     URL: { createObjectURL: () => 'blob:1', revokeObjectURL: () => {} },
     Blob: class { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
     crypto: {
@@ -658,4 +670,263 @@ test('T15: Editing a value-based commodity-to-gold cv transaction restores field
   assert.equal(res.voidedCount, 2);
   assert.equal(res.edOf, res.origId);
 });
+
+async function loadAppUpdateCore() {
+  const esbuild = await import('esbuild');
+  const corePath = path.resolve(__dirname, '../src/utils/appUpdateCore.ts');
+  const src = fs.readFileSync(corePath, 'utf8');
+  const { code } = esbuild.transformSync(src, { loader: 'ts', format: 'esm' });
+  const dataUrl = 'data:text/javascript;base64,' + Buffer.from(code, 'utf8').toString('base64');
+  return import(dataUrl);
+}
+
+test('T16: appUpdateCore version comparison prevents downgrades and validates version segments', async () => {
+  const core = await loadAppUpdateCore();
+  assert.equal(core.isNewerVersion('v0.258509.20', 'v0.258509.19'), true);
+  assert.equal(core.isNewerVersion('0.258510.01', 'v0.258509.19'), true);
+  assert.equal(core.isNewerVersion('v0.258509.19', 'v0.258509.19'), false);
+  assert.equal(core.isNewerVersion('v0.258509.18', 'v0.258509.19'), false);
+  assert.equal(core.isNewerVersion('v2.585.1', 'v0.258509.19'), false); // zero-epoch beats legacy scheme
+  assert.equal(core.isNewerVersion('v0.258509.19', 'v2.585.1'), true);
+  assert.equal(core.parseVersionParts('1.2.3a'), null);
+  assert.deepEqual(core.parseVersionParts('v0.258509.19'), [0, 258509, 19]);
+  assert.equal(core.normalizeReleaseNote({ version: '0.258509.20', added: ['  مورد جدید  ', ''] })?.added.length, 1);
+});
+
+test('T17: performSafeUpdateActivation preserves offline caches and SW when offline or server fails', async () => {
+  const core = await loadAppUpdateCore();
+
+  const makeMockEnv = (fetchImpl, online = true) => {
+    const deletedCaches = [];
+    const unregistered = [];
+    const stored = new Map();
+    let reloaded = 0;
+    return {
+      deletedCaches,
+      unregistered,
+      stored,
+      get reloaded() { return reloaded; },
+      opts: {
+        fetchFn: fetchImpl,
+        baseUrl: '/',
+        currentVersion: 'v0.258509.19',
+        remoteVersion: 'v0.258509.20',
+        isOnline: () => online,
+        cachesApi: {
+          keys: async () => ['workbox-precache-v1', 'gold-ledger-html-cache'],
+          delete: async k => { deletedCaches.push(k); return true; }
+        },
+        swApi: {
+          getRegistrations: async () => [{
+            installing: null,
+            waiting: null,
+            update: async () => {},
+            unregister: async () => { unregistered.push('sw'); return true; }
+          }]
+        },
+        storage: {
+          setItem: (k, v) => stored.set(k, v),
+          removeItem: k => stored.delete(k)
+        },
+        reloadPage: () => { reloaded += 1; },
+        timeoutMs: 200
+      }
+    };
+  };
+
+  // Case 1: Offline
+  const envOffline = makeMockEnv(async () => { throw new Error('should not fetch'); }, false);
+  const resOffline = await core.performSafeUpdateActivation(envOffline.opts);
+  assert.equal(resOffline.ok, false);
+  assert.equal(envOffline.deletedCaches.length, 0);
+  assert.equal(envOffline.unregistered.length, 0);
+  assert.equal(envOffline.reloaded, 0);
+  assert.equal(envOffline.stored.has(core.JUST_UPDATED_KEY), false);
+
+  // Case 2: version.json returns 503
+  const env503 = makeMockEnv(async () => ({ ok: false, status: 503, json: async () => ({}) }), true);
+  const res503 = await core.performSafeUpdateActivation(env503.opts);
+  assert.equal(res503.ok, false);
+  assert.equal(env503.deletedCaches.length, 0);
+  assert.equal(env503.unregistered.length, 0);
+  assert.equal(env503.reloaded, 0);
+
+  // Case 3: version.json ok, but /ledger/app.html fails with 502
+  const envLedgerFail = makeMockEnv(async url => {
+    if (String(url).includes('version.json')) {
+      return { ok: true, status: 200, json: async () => ({ version: 'v0.258509.20' }) };
+    }
+    if (String(url).includes('ledger/app.html')) {
+      return { ok: false, status: 502 };
+    }
+    return { ok: true, status: 200 };
+  }, true);
+  const resLedgerFail = await core.performSafeUpdateActivation(envLedgerFail.opts);
+  assert.equal(resLedgerFail.ok, false);
+  assert.equal(envLedgerFail.deletedCaches.length, 0);
+  assert.equal(envLedgerFail.unregistered.length, 0);
+  assert.equal(envLedgerFail.reloaded, 0);
+});
+
+test('T18: performSafeUpdateActivation clears caches, unregisters old SW, records marker, and reloads only after preflight succeeds', async () => {
+  const core = await loadAppUpdateCore();
+  const callOrder = [];
+  const deletedCaches = [];
+  const stored = new Map();
+  let unregisteredCount = 0;
+  let reloadedCount = 0;
+
+  const res = await core.performSafeUpdateActivation({
+    fetchFn: async (url, init) => {
+      callOrder.push(`${init?.cache || 'default'}:${String(url).split('?')[0]}`);
+      return { ok: true, status: 200, json: async () => ({ version: 'v0.258509.20' }) };
+    },
+    baseUrl: '/',
+    currentVersion: 'v0.258509.19',
+    remoteVersion: 'v0.258509.20',
+    isOnline: () => true,
+    cachesApi: {
+      keys: async () => ['workbox-precache-v1'],
+      delete: async k => { callOrder.push(`cache-del:${k}`); deletedCaches.push(k); return true; }
+    },
+    swApi: {
+      getRegistrations: async () => [{
+        installing: null,
+        waiting: null,
+        update: async () => { callOrder.push('sw-update'); },
+        unregister: async () => { callOrder.push('sw-unreg'); unregisteredCount += 1; return true; }
+      }]
+    },
+    storage: {
+      setItem: (k, v) => { callOrder.push(`storage:${k}`); stored.set(k, v); },
+      removeItem: k => stored.delete(k)
+    },
+    reloadPage: () => { callOrder.push('reload'); reloadedCount += 1; },
+    installWaitMs: 50
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(stored.get(core.JUST_UPDATED_KEY), 'v0.258509.19');
+  assert.ok(deletedCaches.includes('workbox-precache-v1'));
+  assert.equal(unregisteredCount, 1);
+  assert.equal(reloadedCount, 1);
+  // Preflight probes must execute BEFORE cache deletion and SW unregister
+  const firstDelIdx = callOrder.findIndex(x => x.startsWith('cache-del:'));
+  const preflightIdx = callOrder.indexOf('no-store:/ledger/app.html');
+  assert.ok(preflightIdx >= 0 && firstDelIdx > preflightIdx);
+});
+
+test('T19: Consent-only update policy and manual Settings update buttons sync cleanly without auto-reloading', async () => {
+  const viteCfg = fs.readFileSync(path.resolve(__dirname, '../vite.config.ts'), 'utf8');
+  const hookSrc = fs.readFileSync(path.resolve(__dirname, '../src/hooks/useAppUpdate.ts'), 'utf8');
+  const hookCodeNoComments = hookSrc.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.match(viteCfg, /registerType:\s*['"]prompt['"]/);
+  assert.doesNotMatch(hookCodeNoComments, /updateSW(?:Ref\.current)?\s*\(\s*true\s*\)/);
+
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const sent = [];
+      const alerts = [];
+      let confirmAnswer = false;
+      window.parent = {
+        postMessage(msg, origin) { sent.push({ msg, origin }); }
+      };
+      navigator.onLine = true;
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirmHtml = () => Promise.resolve(confirmAnswer);
+
+      // Simulate receiving gl:host-info with update available -> must NOT apply or reload automatically
+      window._dispatchWindowEvent('message', {
+        origin: 'http://localhost:3000',
+        data: {
+          type: 'gl:host-info',
+          version: 'v0.258509.19',
+          remoteVersion: 'v0.258509.20',
+          updateAvailable: true,
+          updateApplying: false,
+          checking: false,
+          checkStatus: 'update-available',
+          currentReleaseNotes: { version: 'v0.258509.19', added: ['a'], changed: [] },
+          remoteReleaseNotes: { version: 'v0.258509.20', added: ['b'], changed: [] }
+        }
+      });
+      const autoAppliedCount = sent.filter(x => x.msg.type === 'gl:apply-update').length;
+      const cardBefore = buildHostUpdateCardHtml();
+
+      // Manual check -> update-available -> user clicks Cancel (later) -> must NOT apply
+      confirmAnswer = false;
+      checkAppUpdate();
+      const checkDispatched = sent.some(x => x.msg.type === 'gl:check-update');
+      const cardWhileChecking = buildHostUpdateCardHtml();
+      window._dispatchWindowEvent('message', {
+        origin: 'http://localhost:3000',
+        data: {
+          type: 'gl:update-status',
+          status: 'update-available',
+          version: 'v0.258509.19',
+          remoteVersion: 'v0.258509.20',
+          remoteReleaseNotes: { version: 'v0.258509.20', added: ['b'], changed: [] }
+        }
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      const appliedAfterCancel = sent.filter(x => x.msg.type === 'gl:apply-update').length;
+
+      // User explicitly clicks Install button -> sends gl:apply-update -> failure resets button and alerts user
+      await applyAppUpdate();
+      const appliedAfterClick = sent.filter(x => x.msg.type === 'gl:apply-update').length;
+      const applyingFlagDuring = HOST_UPDATE_APPLYING;
+      window._dispatchWindowEvent('message', {
+        origin: 'http://localhost:3000',
+        data: {
+          type: 'gl:apply-update-result',
+          ok: false,
+          error: 'اتصال برقرار نیست'
+        }
+      });
+
+      // Manual check -> up-to-date
+      checkAppUpdate();
+      window._dispatchWindowEvent('message', {
+        origin: 'http://localhost:3000',
+        data: {
+          type: 'gl:update-status',
+          status: 'up-to-date',
+          version: 'v0.258509.19',
+          remoteVersion: 'v0.258509.19'
+        }
+      });
+
+      return {
+        autoAppliedCount,
+        hasInstallBtn: cardBefore.includes('تأیید و نصب نسخه جدید'),
+        hasCheckBtn: cardBefore.includes('بررسی دستی نسخه جدید'),
+        hasNotesBtn: cardBefore.includes('تغییرات این نسخه'),
+        checkDispatched,
+        checkingDisabled: cardWhileChecking.includes('در حال بررسی نسخه جدید…'),
+        appliedAfterCancel,
+        appliedAfterClick,
+        applyingFlagDuring,
+        applyingFlagAfterFail: HOST_UPDATE_APPLYING,
+        alerts
+      };
+    })();
+  `);
+
+  assert.equal(res.autoAppliedCount, 0);
+  assert.equal(res.hasInstallBtn, true);
+  assert.equal(res.hasCheckBtn, true);
+  assert.equal(res.hasNotesBtn, true);
+  assert.equal(res.checkDispatched, true);
+  assert.equal(res.checkingDisabled, true);
+  assert.equal(res.appliedAfterCancel, 0);
+  assert.equal(res.appliedAfterClick, 1);
+  assert.equal(res.applyingFlagDuring, true);
+  assert.equal(res.applyingFlagAfterFail, false);
+  assert.equal(res.alerts.length, 2);
+  assert.match(res.alerts[0], /اتصال برقرار نیست/);
+  assert.match(res.alerts[1], /آخرین نسخه برنامه هستید/);
+});
+
 

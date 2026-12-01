@@ -378,6 +378,23 @@ let HOST_REMOTE_VERSION = '';
 let HOST_REMOTE_NOTES = null;
 let HOST_CURRENT_NOTES = null;
 let HOST_CHECKING_UPDATE = false;
+let HOST_CHECK_STATUS = 'idle';
+let HOST_CHECK_TIMER = 0;
+let HOST_APPLY_TIMER = 0;
+
+function clearHostCheckTimer() {
+  if (HOST_CHECK_TIMER) {
+    clearTimeout(HOST_CHECK_TIMER);
+    HOST_CHECK_TIMER = 0;
+  }
+}
+
+function clearHostApplyTimer() {
+  if (HOST_APPLY_TIMER) {
+    clearTimeout(HOST_APPLY_TIMER);
+    HOST_APPLY_TIMER = 0;
+  }
+}
 
 function formatReleaseNotesText(notes) {
   if (!notes || typeof notes !== 'object') return '';
@@ -414,21 +431,40 @@ function formatReleaseNotesHtml(notes) {
 
 function buildHostUpdateCardHtml() {
   if (!window.parent || window.parent === window) return '';
+  const isOffline = navigator.onLine === false || HOST_CHECK_STATUS === 'offline';
   const curTxt = HOST_VERSION ? `<span dir="ltr">${escapeHtml(HOST_VERSION)}</span>` : '—';
-  const latestTxt = HOST_REMOTE_VERSION
-    ? `<span dir="ltr">${escapeHtml(HOST_REMOTE_VERSION)}</span>`
-    : (navigator.onLine === false ? 'آفلاین' : 'در حال بررسی…');
+  let latestTxt = 'در حال بررسی…';
+  if (HOST_REMOTE_VERSION) {
+    latestTxt = `<span dir="ltr">${escapeHtml(HOST_REMOTE_VERSION)}</span>`;
+  } else if (HOST_CHECKING_UPDATE || HOST_CHECK_STATUS === 'checking') {
+    latestTxt = 'در حال بررسی…';
+  } else if (isOffline) {
+    latestTxt = 'آفلاین';
+  } else if (HOST_CHECK_STATUS === 'error') {
+    latestTxt = 'خطای ارتباط';
+  }
   const latestCls = HOST_UPDATE_AVAILABLE ? 'w' : (HOST_REMOTE_VERSION ? 'd' : '');
-  const st = HOST_UPDATE_APPLYING
-    ? '<small class="w">● در حال نصب نسخه جدید…</small>'
-    : (HOST_UPDATE_AVAILABLE
-      ? '<small class="w">● نسخه جدید آماده نصب</small>'
-      : (HOST_REMOTE_VERSION ? '<small class="d">✔ به‌روز است</small>' : (navigator.onLine === false ? '<small>آفلاین</small>' : '<small>در حال استعلام…</small>')));
+
+  let st = '<small>در حال استعلام…</small>';
+  if (HOST_UPDATE_APPLYING) {
+    st = '<small class="w">● در حال نصب نسخه جدید…</small>';
+  } else if (HOST_CHECKING_UPDATE || HOST_CHECK_STATUS === 'checking') {
+    st = '<small>در حال استعلام از سرور…</small>';
+  } else if (HOST_UPDATE_AVAILABLE) {
+    st = '<small class="w">● نسخه جدید آماده نصب</small>';
+  } else if (isOffline) {
+    st = '<small>آفلاین (بدون اینترنت)</small>';
+  } else if (HOST_CHECK_STATUS === 'error') {
+    st = '<small class="c">بررسی ناموفق بود</small>';
+  } else if (HOST_REMOTE_VERSION) {
+    st = '<small class="d">✔ به‌روز است</small>';
+  }
+
   const remDetails = HOST_UPDATE_AVAILABLE && HOST_REMOTE_NOTES
     ? `<div style="margin:8px 0">${formatReleaseNotesHtml(HOST_REMOTE_NOTES)}</div>`
     : '';
   const installBtn = HOST_UPDATE_AVAILABLE
-    ? `<button type="button" class="pri wide" onclick="applyAppUpdate()"${HOST_UPDATE_APPLYING ? ' disabled' : ''}>${HOST_UPDATE_APPLYING ? 'در حال نصب و بارگذاری مجدد…' : `تأیید و نصب نسخه جدید (${HOST_REMOTE_VERSION ? `<span dir="ltr">${escapeHtml(HOST_REMOTE_VERSION)}</span>` : 'به‌روزرسانی'})`}</button>`
+    ? `<button type="button" class="pri wide" onclick="applyAppUpdate()"${HOST_UPDATE_APPLYING || HOST_CHECKING_UPDATE ? ' disabled' : ''}>${HOST_UPDATE_APPLYING ? 'در حال نصب و بارگذاری مجدد…' : `تأیید و نصب نسخه جدید (${HOST_REMOTE_VERSION ? `<span dir="ltr">${escapeHtml(HOST_REMOTE_VERSION)}</span>` : 'به‌روزرسانی'})`}</button>`
     : '';
   const checkBtn = `<button type="button" class="wide" style="${HOST_UPDATE_AVAILABLE ? 'margin-top:6px' : ''}" onclick="checkAppUpdate()"${HOST_CHECKING_UPDATE || HOST_UPDATE_APPLYING ? ' disabled' : ''}>${HOST_CHECKING_UPDATE ? 'در حال بررسی نسخه جدید…' : 'بررسی دستی نسخه جدید'}</button>`;
   const notesBtn = HOST_CURRENT_NOTES
@@ -464,29 +500,52 @@ function refreshHostUpdateUI() {
 
 function checkAppUpdate() {
   if (!window.parent || window.parent === window) return;
-  if (HOST_CHECKING_UPDATE) return;
+  if (HOST_CHECKING_UPDATE || HOST_UPDATE_APPLYING) return;
   HOST_CHECKING_UPDATE = true;
+  HOST_CHECK_STATUS = 'checking';
   refreshHostUpdateUI();
+  clearHostCheckTimer();
+  HOST_CHECK_TIMER = setTimeout(() => {
+    if (!HOST_CHECKING_UPDATE) return;
+    HOST_CHECKING_UPDATE = false;
+    HOST_CHECK_STATUS = navigator.onLine === false ? 'offline' : 'error';
+    refreshHostUpdateUI();
+    showAlert('پاسخی از سرور دریافت نشد؛ اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
+  }, 12000);
   try {
     window.parent.postMessage({ type: 'gl:check-update' }, window.location.origin);
   } catch (e) {
+    clearHostCheckTimer();
     HOST_CHECKING_UPDATE = false;
+    HOST_CHECK_STATUS = 'error';
     refreshHostUpdateUI();
   }
 }
 
-function applyAppUpdate() {
+async function applyAppUpdate(skipConfirmDirty) {
   if (!window.parent || window.parent === window) return;
-  if (HOST_UPDATE_APPLYING) return;
+  if (HOST_UPDATE_APPLYING || HOST_CHECKING_UPDATE) return;
   if (navigator.onLine === false) {
     showAlert('برای دریافت و نصب نسخه جدید، اتصال اینترنت مورد نیاز است.');
     return;
   }
+  if (!skipConfirmDirty && typeof hasUnsavedFormChanges === 'function' && hasUnsavedFormChanges()) {
+    const ok = await showConfirm('فرم ثبت‌نشده‌ای در برنامه باز است؛ با به‌روزرسانی، مقادیر تایپ‌شده آن فرم پاک می‌شوند. ادامه می‌دهید؟');
+    if (!ok) return;
+  }
   HOST_UPDATE_APPLYING = true;
   refreshHostUpdateUI();
+  clearHostApplyTimer();
+  HOST_APPLY_TIMER = setTimeout(() => {
+    if (!HOST_UPDATE_APPLYING) return;
+    HOST_UPDATE_APPLYING = false;
+    refreshHostUpdateUI();
+    showAlert('به‌روزرسانی انجام نشد؛ اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
+  }, 15000);
   try {
     window.parent.postMessage({ type: 'gl:apply-update' }, window.location.origin);
   } catch (e) {
+    clearHostApplyTimer();
     HOST_UPDATE_APPLYING = false;
     refreshHostUpdateUI();
   }
@@ -506,13 +565,27 @@ try {
       HOST_VERSION = d.version || HOST_VERSION;
       HOST_BUILD_TIME = d.buildTime || HOST_BUILD_TIME;
       HOST_UPDATE_AVAILABLE = !!d.updateAvailable;
-      if (typeof d.updateApplying === 'boolean') HOST_UPDATE_APPLYING = d.updateApplying;
-      HOST_REMOTE_VERSION = d.remoteVersion || HOST_REMOTE_VERSION;
+      if (typeof d.checking === 'boolean') HOST_CHECKING_UPDATE = d.checking;
+      if (typeof d.checkStatus === 'string') HOST_CHECK_STATUS = d.checkStatus;
+      if (typeof d.updateApplying === 'boolean') {
+        HOST_UPDATE_APPLYING = d.updateApplying;
+        if (!d.updateApplying) clearHostApplyTimer();
+      }
+      if (d.remoteVersion) HOST_REMOTE_VERSION = d.remoteVersion;
       if (d.remoteReleaseNotes !== undefined) HOST_REMOTE_NOTES = d.remoteReleaseNotes;
       if (d.currentReleaseNotes !== undefined) HOST_CURRENT_NOTES = d.currentReleaseNotes;
       refreshHostUpdateUI();
+    } else if (d.type === 'gl:apply-update-result') {
+      clearHostApplyTimer();
+      HOST_UPDATE_APPLYING = false;
+      refreshHostUpdateUI();
+      if (!d.ok) {
+        showAlert(d.error || 'نصب نسخه جدید ناموفق بود؛ لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
+      }
     } else if (d.type === 'gl:update-status') {
+      clearHostCheckTimer();
       HOST_CHECKING_UPDATE = false;
+      HOST_CHECK_STATUS = d.status || 'error';
       if (d.version) HOST_VERSION = d.version;
       if (d.remoteVersion) HOST_REMOTE_VERSION = d.remoteVersion;
       if (d.remoteReleaseNotes !== undefined) HOST_REMOTE_NOTES = d.remoteReleaseNotes;
@@ -530,7 +603,7 @@ try {
         const footerNote = '<div class="hint" style="margin:8px 0 0;font-size:11.5px">تمامی حساب‌ها و اطلاعات شما بدون تغییر حفظ می‌شوند و پس از نصب، فهرست تغییرات نمایش داده می‌شود.</div>';
         showConfirmHtml(`${verLine}${curLine}<div style="max-height:52vh;overflow-y:auto;padding-left:2px">${notesHtml}</div>${footerNote}`, 'تأیید و نصب نسخه جدید')
           .then(ok => {
-            if (ok) applyAppUpdate();
+            if (ok) applyAppUpdate(true);
           });
       } else if (d.status === 'up-to-date') {
         HOST_UPDATE_AVAILABLE = false;

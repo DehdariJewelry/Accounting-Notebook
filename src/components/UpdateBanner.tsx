@@ -1,10 +1,12 @@
-import React from 'react';
-import { Download, RefreshCw, Sparkles, Wrench, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Download, RefreshCw, Sparkles, Wrench, X } from 'lucide-react';
 import type { ReleaseNoteEntry } from '../types/releaseNotes';
 
 interface UpdateBannerProps {
   visible: boolean;
   updating: boolean;
+  hasUnsavedChanges?: boolean;
+  updateError?: string | null;
   currentVersion: string;
   remoteVersion: string | null;
   remoteReleaseNotes: ReleaseNoteEntry | null;
@@ -15,18 +17,37 @@ interface UpdateBannerProps {
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   visible,
   updating,
+  hasUnsavedChanges = false,
+  updateError = null,
   currentVersion,
   remoteVersion,
   remoteReleaseNotes,
   onUpdate,
   onDismiss,
 }) => {
+  const [confirmDirtyDiscard, setConfirmDirtyDiscard] = useState(false);
+
+  useEffect(() => {
+    if (!visible || !hasUnsavedChanges) {
+      setConfirmDirtyDiscard(false);
+    }
+  }, [visible, hasUnsavedChanges]);
+
   if (!visible) return null;
 
   const addedList = remoteReleaseNotes?.added ?? [];
   const changedList = remoteReleaseNotes?.changed ?? [];
   const summaryText = remoteReleaseNotes?.summary;
   const releaseDate = remoteReleaseNotes?.date;
+
+  const handleConfirmClick = () => {
+    if (updating) return;
+    if (hasUnsavedChanges && !confirmDirtyDiscard) {
+      setConfirmDirtyDiscard(true);
+      return;
+    }
+    onUpdate();
+  };
 
   return (
     <div
@@ -123,20 +144,44 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             </div>
           )}
 
+          {hasUnsavedChanges && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/12 p-3 text-xs leading-6 text-rose-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span>
+                {confirmDirtyDiscard
+                  ? 'در صورت ادامه، فرم ثبت‌نشده فعلی بسته و مقادیر تایپ‌شده آن پاک می‌شوند. برای نصب روی دکمه زیر بزنید یا «بعداً» را انتخاب کنید.'
+                  : 'فرم یا ویرایش ثبت‌نشده‌ای در صفحه باز است؛ بهتر است ابتدا آن را ثبت کنید یا «بعداً» را بزنید تا مقادیر فرم پاک نشوند.'}
+              </span>
+            </div>
+          )}
+
+          {updateError && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-500/45 bg-red-500/15 p-3 text-xs leading-6 text-red-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              <span>{updateError}</span>
+            </div>
+          )}
+
           <p className="text-[11px] leading-5 text-slate-400">
-            تمامی حساب‌ها و اطلاعات شما بدون تغییر حفظ می‌شوند و پس از نصب، خلاصه تغییرات نمایش داده می‌شود.
+            تمامی حساب‌ها و اطلاعات ذخیره شده شما بدون تغییر حفظ می‌شوند و پس از نصب، خلاصه تغییرات نمایش داده می‌شود.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 border-t border-white/10 bg-[#262b33] px-5 py-3.5">
           <button
             type="button"
-            onClick={onUpdate}
+            onClick={handleConfirmClick}
             disabled={updating}
             className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 active:scale-[0.99] disabled:opacity-70"
           >
             <Download className="h-4 w-4 shrink-0" />
-            <span>{updating ? 'در حال نصب و بارگذاری…' : 'تأیید و به‌روزرسانی'}</span>
+            <span>
+              {updating
+                ? 'در حال بررسی و نصب…'
+                : confirmDirtyDiscard
+                  ? 'تأیید نهایی و به‌روزرسانی'
+                  : 'تأیید و به‌روزرسانی'}
+            </span>
           </button>
           <button
             type="button"

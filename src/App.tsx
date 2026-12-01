@@ -40,6 +40,7 @@ export default function App() {
   const [iframeReady, setIframeReady] = useState(false);
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [ledgerDepth, setLedgerDepth] = useState(0);
+  const [ledgerDirty, setLedgerDirty] = useState(false);
 
   const browserDepthRef = useRef(0);
   const ignorePopCountRef = useRef(0);
@@ -60,7 +61,10 @@ export default function App() {
     currentReleaseNotes,
     allReleaseNotes,
     needRefresh,
+    checking,
+    checkStatus,
     updating,
+    updateError,
     showBanner,
     whatsNewOpen,
     whatsNewIsPostUpdate,
@@ -72,8 +76,13 @@ export default function App() {
     closeWhatsNew,
   } = useAppUpdate();
 
-  const handleApplyUpdate = useCallback(() => {
-    return applyUpdate();
+  const handleApplyUpdate = useCallback(async () => {
+    updatingRef.current = true;
+    const res = await applyUpdate();
+    if (!res.ok) {
+      updatingRef.current = false;
+    }
+    return res;
   }, [applyUpdate]);
 
   const postToLedger = useCallback((message: Record<string, unknown>) => {
@@ -91,18 +100,24 @@ export default function App() {
       buildTime,
       updateAvailable: needRefresh,
       updateApplying: updating,
+      checking,
+      checkStatus,
+      updateError,
       remoteVersion,
       remoteReleaseNotes,
       currentReleaseNotes,
     });
   }, [
     buildTime,
+    checkStatus,
+    checking,
     currentReleaseNotes,
     currentVersion,
     needRefresh,
     postToLedger,
     remoteReleaseNotes,
     remoteVersion,
+    updateError,
     updating,
   ]);
 
@@ -243,7 +258,9 @@ export default function App() {
             : 0;
         setLedgerDepth(nextDepth);
       } else if (msg.type === 'gl:dirty-sync') {
-        ledgerDirtyRef.current = !!msg.dirty;
+        const nextDirty = !!msg.dirty;
+        ledgerDirtyRef.current = nextDirty;
+        setLedgerDirty(nextDirty);
       } else if (msg.type === 'gl:sync' && msg.payload) {
         setChartData(msg.payload);
       } else if (msg.type === 'gl:open-chart' && msg.payload) {
@@ -261,14 +278,16 @@ export default function App() {
         });
       } else if (msg.type === 'gl:request-host-info') {
         sendHostInfo();
-        if (!remoteVersion) {
+        if (!remoteVersion || checkStatus === 'error' || checkStatus === 'offline') {
           void checkForUpdates(false).then((result) => {
             postToLedger({
               type: 'gl:host-info',
               version: currentVersion,
               buildTime,
               updateAvailable: result.status === 'update-available',
-              updateApplying: updating,
+              updateApplying: updatingRef.current,
+              checking: false,
+              checkStatus: result.status,
               remoteVersion: result.remoteVersion,
               remoteReleaseNotes: result.remoteReleaseNotes,
               currentReleaseNotes,
@@ -276,17 +295,25 @@ export default function App() {
           });
         }
       } else if (msg.type === 'gl:apply-update') {
-        void handleApplyUpdate().then((started) => {
-          if (!started) {
+        void handleApplyUpdate().then((result) => {
+          if (!result.ok) {
             postToLedger({
               type: 'gl:host-info',
               version: currentVersion,
               buildTime,
               updateAvailable: needRefresh,
               updateApplying: false,
+              checking: false,
+              checkStatus,
+              updateError: result.error,
               remoteVersion,
               remoteReleaseNotes,
               currentReleaseNotes,
+            });
+            postToLedger({
+              type: 'gl:apply-update-result',
+              ok: false,
+              error: result.error,
             });
           }
         });
@@ -300,6 +327,7 @@ export default function App() {
   }, [
     buildTime,
     checkForUpdates,
+    checkStatus,
     currentReleaseNotes,
     currentVersion,
     handleApplyUpdate,
@@ -309,7 +337,6 @@ export default function App() {
     remoteReleaseNotes,
     remoteVersion,
     sendHostInfo,
-    updating,
   ]);
 
   useEffect(() => {
@@ -347,6 +374,8 @@ export default function App() {
       <UpdateBanner
         visible={showBanner && !showSplash && !whatsNewOpen}
         updating={updating}
+        hasUnsavedChanges={ledgerDirty}
+        updateError={updateError}
         currentVersion={currentVersion}
         remoteVersion={remoteVersion}
         remoteReleaseNotes={remoteReleaseNotes}

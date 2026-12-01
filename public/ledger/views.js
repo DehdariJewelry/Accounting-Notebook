@@ -1382,7 +1382,7 @@ function renderSettingsView() {
     body = `<div class="mob-scroll">
       ${window.parent && window.parent !== window
         ? `<div class="card" id="host_ver_box">${buildHostUpdateCardHtml()}</div>`
-        : `<div class="card"><div class="lbl">نسخه و به‌روزرسانی برنامه</div><p class="hint">برای مشاهده و بررسی خودکار آخرین نسخه، برنامه را از آدرس اصلی یا نسخه نصب‌شده PWA باز کنید.</p></div>`}
+        : `<div class="card"><div class="lbl">نسخه و به‌روزرسانی برنامه</div><p class="hint">برای بررسی و نصب آخرین نسخه با تأیید شما، برنامه را از آدرس اصلی یا نسخه نصب‌شده PWA باز کنید.</p></div>`}
     </div>`;
   }
 
