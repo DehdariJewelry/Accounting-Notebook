@@ -393,10 +393,10 @@ function getAllBalances() {
 const getPersonBalance = pid => Object.assign({}, getAllBalances()[pid] || {});
 const formatBalanceDirection = x => x > 0 ? 'او به ما بدهکار است' : 'ما به او بدهکاریم';
 
-function computeOpenObligations(pid) {
+function computeOpenObligations(pid, excludedIds) {
   const byUnit = {}, rem = {}, open = [];
   LEDGER_STATE.tx.forEach(t => {
-    if (t.p === pid && isEffectiveTx(t)) (byUnit[t.u] = byUnit[t.u] || []).push(t);
+    if (t.p === pid && isEffectiveTx(t) && (!excludedIds || excludedIds.indexOf(t.id) < 0)) (byUnit[t.u] = byUnit[t.u] || []).push(t);
   });
   for (const u in byUnit) {
     const posQueue = [], negQueue = [];
@@ -420,7 +420,7 @@ function computeOpenObligations(pid) {
     });
   }
   LEDGER_STATE.tx.forEach(t => {
-    if (t.p === pid && rem[t.id] > 0) open.push({ t, r: rem[t.id] });
+    if (t.p === pid && rem[t.id] > 0 && (!excludedIds || excludedIds.indexOf(t.id) < 0)) open.push({ t, r: rem[t.id] });
   });
   return { rem, open: open.sort((a, b) => a.t.t - b.t.t || a.t.id - b.t.id) };
 }

@@ -42,7 +42,7 @@ function renderHomeView() {
     </div>
     <div class="mob-scroll">
       <div class="home-board">
-        <div class="hc">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+        <div class="hc">${['buy', 'sell', 'recv', 'pay', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
         <div class="home-side">${finQuickCard}${checksCard}</div>
       </div>
     </div>
@@ -51,16 +51,16 @@ function renderHomeView() {
 
 function renderTransactionFormView() {
   const m = FORM_STATE.mode;
-  const themeKey = (m === 'tr' || m === 'cv') ? (FORM_STATE.baseMode === 'pay' ? 'pay' : 'recv') : m;
-  const payGroup = ['recv', 'pay', 'tr', 'cv'].includes(m);
+  const themeKey = m === 'tr' ? (FORM_STATE.baseMode === 'pay' ? 'pay' : 'recv') : m;
+  const payGroup = ['recv', 'pay', 'tr'].includes(m);
   const subOpsBar = payGroup
-    ? `<div class="cards two" id="ops_mode" style="margin-top:6px"><button type="button" class="opt${m === 'tr' ? ' on' : ''}" onclick="toggleSubTransactionMode('tr')">${TX_LABELS.tr}</button><button type="button" class="opt${m === 'cv' ? ' on' : ''}" onclick="toggleSubTransactionMode('cv')">${TX_LABELS.cv}</button></div>`
+    ? `<div class="cards" id="ops_mode" style="margin-top:6px"><button type="button" class="opt${m === 'tr' ? ' on' : ''}" onclick="toggleSubTransactionMode('tr')">${TX_LABELS.tr}</button></div>`
     : '';
   const editModeBar = (FORM_STATE.edit && m !== 'open')
     ? `<div class="card"><div class="lbl">نوع معامله</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(k => {
-        const isOn = (m === 'tr' || m === 'cv') ? (FORM_STATE.baseMode === k) : (m === k);
+        const isOn = m === 'tr' ? (FORM_STATE.baseMode === k) : (m === k);
         return `<button type="button" class="opt${isOn ? ' on ' + TX_BTN_CLASSES[k] : ''}" onclick="switchTransactionMode('${k}')">${TX_LABELS[k]}</button>`;
-      }).join('')}</div></div>`
+      }).join('')}</div><button type="button" class="opt${m === 'cv' ? ' on ' + TX_BTN_CLASSES.cv : ''}" style="margin-top:6px;width:100%" onclick="switchTransactionMode('cv')">${TX_LABELS.cv}</button></div>`
     : '';
   const isStep1 = FORM_STATE.step === 1;
   if (isStep1) {
@@ -83,7 +83,9 @@ function renderTransactionFormView() {
           <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
           ${FORM_STATE.edit ? '<div class="callout"><small>ویرایش کامل معامله: تمام مراحل، طرف حساب، نوع معامله، متغیرها و وضعیت تحویل کالا قابل تغییر است. پس از ثبت، دلیل ویرایش پرسیده می‌شود و ردیف قبلی با حفظ سابقه ابطال می‌گردد.</small></div>' : ''}
           ${editModeBar}
-          <div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>
+          ${m === 'cv'
+            ? '<div class="card"><div class="lbl">تبدیل / تسویه (پول ⇄ طلای ۷۵۰)</div><div id="fl"></div></div>'
+            : `<div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>`}
         </div>
         <div class="form-col-side">
           ${m === 'tr' ? `<div class="card" id="pp2_card"><div class="lbl">${isPayTransferMode() ? 'از شخص (پرداخت‌کننده — کسر از حساب)' : 'به شخص (دریافت‌کننده — افزودن به حساب)'}</div><div id="pp2"></div></div>` : ''}
@@ -437,7 +439,7 @@ function renderPersonView() {
           </div>
           ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button>
         </div>
-        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><small class="hint">حواله و تبدیل مانده داخل «دریافت» و «پرداخت» است.</small></div>
+        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><button class="${TX_BTN_CLASSES.cv} wide" style="margin-top:8px" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button><small class="hint">«حواله» داخل «دریافت» و «پرداخت» است.</small></div>
       </div>
     </div>`;
   } else if (PERSON_TAB === 'ob') {
@@ -815,7 +817,7 @@ function renderSearchPanel() {
     ['sell', 'فروش'],
     ['recv', 'دریافت'],
     ['pay', 'پرداخت'],
-    ['cv', 'تسویه به نرخ'],
+    ['cv', 'تبدیل / تسویه'],
     ['tr', 'حواله'],
     ['open', 'مانده اول دوره']
   ];
@@ -987,7 +989,7 @@ function renderFinancialAnalysisBody() {
   const maxRole = fin.byRole.reduce((mx, r) => Math.max(mx, r.receivable, r.payable), 1);
   const maxPm = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.totalIrr, x.count), 1);
   const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
-  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل', 'var(--w)']];
+  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
 
   const renderPersonBarList = (list, maxVal, sideCls, emptyTxt) => {
     if (!list.length) return `<small>${emptyTxt}</small>`;

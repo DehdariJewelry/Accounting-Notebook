@@ -152,6 +152,10 @@ function onMoneyInput(el) {
     } else if (el.id === 'duo_tot2') {
       onTwoSidedFieldInput('tot');
     } else if (FORM_STATE.mode === 'cv') {
+      if (el.id === 'fq') {
+        FORM_STATE.cvRef = null;
+        if (typeof refreshConvertRefChipsUi === 'function') refreshConvertRefChipsUi();
+      }
       recalculateFormTotals(el.id);
     } else if (el.id !== 'tot' || isGoldAmountMode()) {
       recalculateFormTotals(el.id);

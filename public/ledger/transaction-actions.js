@@ -8,14 +8,19 @@ const formatTxDescription = t => {
     const ls = d.cg.items.map(it => it.c.toLocaleString('fa-IR') + ' ' + it.n).join(' + ');
     parts.push(`طلایی کردن سکه${d.cg.grp === 'cn' ? ' غیربانکی' : ' بانکی'}: ${ls} · وزن کل ${d.cg.w.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() })} گرم · عیار ${formatNum(d.cg.k)} · معادل ۷۵۰: ${d.cg.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم`);
   }
-  if (d.it) {
+  if (t.k === 'cv' && !d.lg && ((d.fromU === 'irr' && d.tu === 'g') || (d.fromU === 'g' && d.tu === 'irr'))) {
+    const gTxt = ((d.q || 0) / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلای ۷۵۰';
+    const mTxt = formatUnitAmount(d.fromU === 'irr' ? (d.fq != null ? d.fq : Math.abs(t.v)) : (d.tq != null ? d.tq : Math.abs(t.v)), 'irr');
+    parts.push(d.fromU === 'irr' ? `تبدیل مانده پولی (${mTxt}) به ${gTxt}` : `تبدیل ${gTxt} به مبلغ پولی (${mTxt})`);
+    if (d.refDoc) parts.push('بابت معامله سند ' + d.refDoc);
+  } else if (d.it) {
     const itemDesc = d.it === 'g'
       ? (d.q / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلا'
       : d.c
         ? (d.c.toLocaleString('fa-IR') + ' عدد ' + getUnitMeta(d.it)[1] + ' · وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم')
         : formatUnitAmount(d.q, d.it);
     parts.push(d.fromU === 'irr' ? ('تبدیل مانده پولی به ' + itemDesc) : ((TX_LABELS[t.k] || '') + ' ' + itemDesc));
-  } else if (t.k === 'cv' && d.tu && !(d.lg)) {
+  } else if (t.k === 'cv' && d.tu && !d.lg) {
     parts.push('تبدیل به ' + formatUnitAmount(d.tq, d.tu) + (d.cvMode === 'val' ? ' (بر اساس ارزش لحظه‌ای)' : '') + (d.ck ? ' · عیار ' + formatNum(d.ck) : '') + (d.eq ? ' · معادل ۷۵۰: ' + d.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''));
     if (d.eqIrr) parts.push('ارزش معادل ' + formatUnitAmount(d.eqIrr, 'irr'));
   }
@@ -95,7 +100,7 @@ function editTransaction(id) {
   } else {
     const m0 = x.k || (x.v > 0 ? 'pay' : 'recv');
     if (['buy', 'sell', 'cv'].includes(m0)) {
-      main = legs.find(t => (t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu)) || x;
+      main = legs.find(t => (t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg))) || x;
     }
   }
 
@@ -109,9 +114,14 @@ function editTransaction(id) {
   let u0 = pmd && md.it ? md.it : main.u;
   let tu0 = 'irr';
   if (m === 'cv') {
-    if (md.fromU === 'irr') { u0 = 'irr'; tu0 = md.tu || md.it; }
+    if (md.fromU === 'irr') { u0 = 'irr'; tu0 = md.tu || md.it || 'g'; }
+    else if (md.fromU === 'g') { u0 = 'g'; tu0 = md.tu || 'irr'; }
     else if (md.tu) { u0 = main.u === 'irr' ? (md.it || 'g') : main.u; tu0 = md.tu; }
     else { u0 = md.it || main.u; tu0 = 'irr'; }
+    const isMoneyGoldCv = (u0 === 'irr' && tu0 === 'g') || (u0 === 'g' && tu0 === 'irr');
+    if (!isMoneyGoldCv) {
+      return showAlert('تبدیل‌های قدیمیِ غیر از «پول ⇄ طلای ۷۵۰» قابل ویرایش مستقیم نیستند؛ در صورت نیاز آن‌ها را ابطال کرده و تبدیل جدید ثبت کنید.');
+    }
   } else if (md.cg && md.cg.items && md.cg.items.length) {
     u0 = md.cg.items[0].u;
   }
@@ -148,7 +158,7 @@ function editTransaction(id) {
     originStep1: false,
     u: u0,
     tu: tu0,
-    cvMode: md.cvMode || ((md.ck || md.cw) && !md.eqIrr && !md.r && !md.tr && !md.m ? 'wt' : 'val'),
+    cvRef: m === 'cv' && md.refDoc ? { id: 0, g: md.refG || 0, doc: md.refDoc } : null,
     dir: main.v < 0 ? 'c' : 'd',
     pm: normalizePaymentMethod(md.pm || 'نقد'),
     cm: md.pend ? 'clear' : 'now',
@@ -176,72 +186,17 @@ function populateEditForm(x, all) {
   const setMoney = (i, r) => { const e = byId(i); if (e) setMoneyInputRial(e, r); };
 
   if (FORM_STATE.mode === 'cv') {
-    const tu = FORM_STATE.tu || 'irr';
     if (u === 'irr') {
-      setMoney('fq', Math.abs(x.v));
-      if (tu === 'g') {
-        setMoney('mz', d.m || 0);
-        recalculateFormTotals('fq');
-      } else {
-        setVal('fq2', String((d.q || 0) / 10 ** (isCoinUnit(tu) ? 0 : getUnitMeta(tu)[3])));
-        formatNumericInput(byId('fq2'));
-        setMoney('rt', d.r || 0);
-        updateConvertPreview('fq2');
-        if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
-      }
-    } else if (tu === 'irr') {
-      const qv = d.q != null ? d.q : Math.abs(x.v);
-      if (u === 'g') {
-        setMoney('mz', d.m || 0);
-        setVal('fw', String(qv / 1000));
-        formatNumericInput(byId('fw'));
-        recalculateFormTotals();
-        if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
-      } else {
-        setVal('fq', String(qv / 10 ** (isCoinUnit(u) ? 0 : dec)));
-        formatNumericInput(byId('fq'));
-        setMoney('rt', d.r || 0);
-        recalculateFormTotals();
-        if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
-      }
-      updateConvertPreview();
-    } else if (FORM_STATE.cvMode === 'wt') {
-      if (u !== 'g' && tu === 'g') {
-        setVal('fq', String(Math.abs(x.v) / 10 ** (isCoinUnit(u) ? 0 : dec)));
-        formatNumericInput(byId('fq'));
-        if (d.cw) setVal('cv_cw', String(d.cw));
-        if (d.ck) setVal('cv_ck', String(d.ck));
-        updateConvertPreview('fq');
-      } else if (u === 'g' && isCoinUnit(tu)) {
-        setVal('fq2', String(d.tq || 0));
-        formatNumericInput(byId('fq2'));
-        if (d.cw) setVal('cv_cw', String(d.cw));
-        if (d.ck) setVal('cv_ck', String(d.ck));
-        updateConvertPreview();
-      } else if (u === 'g') {
-        setVal('fw', String(Math.abs(x.v) / 1000));
-        formatNumericInput(byId('fw'));
-        if (d.ck) setVal('cv_ck', String(d.ck));
-        updateConvertPreview('fw');
-      }
+      setMoney('fq', d.fq != null ? d.fq : Math.abs(x.v));
+      setMoney('mz', d.m || 0);
+      recalculateFormTotals('fq');
     } else {
-      if (u === 'g') setMoney('mz', d.m || 0);
-      else setMoney('rt', d.r || 0);
-      if (tu === 'g') setMoney('mz', d.m || 0);
-      else setMoney('rt2', d.tr || 0);
-      if (!isCoinUnit(u) && isCoinUnit(tu)) {
-        setVal('fq2', String(d.tq || 0));
-        formatNumericInput(byId('fq2'));
-        updateConvertPreview('fq2');
-      } else if (u === 'g') {
-        setVal('fw', String(Math.abs(x.v) / 1000));
-        formatNumericInput(byId('fw'));
-        updateConvertPreview('fw');
-      } else {
-        setVal('fq', String(Math.abs(x.v) / 10 ** (isCoinUnit(u) ? 0 : dec)));
-        formatNumericInput(byId('fq'));
-        updateConvertPreview('fq');
-      }
+      const goldLeg = all.find(t => t.id !== x.id && t.u === 'g');
+      const mg = d.q != null ? d.q : Math.abs((goldLeg && goldLeg.v) || 0);
+      setMoney('mz', d.m || 0);
+      setVal('fw', String(mg / 1000));
+      formatNumericInput(byId('fw'));
+      recalculateFormTotals('fw');
     }
     setVal('fd', formatJalaliIso(x.t));
     updateDateInputPreview('fd');

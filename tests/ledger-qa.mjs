@@ -443,7 +443,7 @@ test('T11: Backup SHA-256 verification detects tampering and check bounce restor
   assert.equal(res.tamperDetected, true);
 });
 
-test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at current mazaneh zeroes cash and owes exact gold', async () => {
+test('T12: Standalone cv placement & buying 10 coins then converting Rial debt to 750 gold leaves 10 coins untouched', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
     (async () => {
@@ -457,8 +457,15 @@ test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at
       LEDGER_STATE.people = [{ id: 1, name: 'شخص یک', ob: { st: 'ok' } }];
       sanitizeLedgerState(LEDGER_STATE);
 
-      // 1) خرید ۱۰ عدد سکه تمام بانکی به ارزش هر عدد ۱,۰۰۰,۰۰۰,۰۰۰ ریال
+      // Verify standalone placement in Home & Person views, and absence from recv/pay subOpsBar
+      const homeHtml = renderHomeView();
       ACTIVE_PERSON_ID = 1;
+      PERSON_TAB = 'ops';
+      const personHtml = renderPersonView();
+      openTransactionForm('recv', 1);
+      const recvFormHtml = renderTransactionFormView();
+
+      // 1) خرید ۱۰ عدد سکه تمام بانکی به ارزش هر عدد ۱,۰۰۰,۰۰۰,۰۰۰ ریال
       openTransactionForm('buy', 1);
       FORM_STATE.step = 2;
       FORM_STATE.pid = 1;
@@ -473,9 +480,9 @@ test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at
 
       const balAfterBuy = getPersonBalance(1);
 
-      // 2) ورود به تبدیل/تسویه از مسیر پرداخت -> باید خودکار بدهی ریالی (-۱۰,۰۰۰,۰۰۰,۰۰۰) را انتخاب کند
-      openTransactionForm('pay', 1);
-      switchTransactionMode('cv');
+      // 2) ورود مستقیم به بخش مستقل «تبدیل / تسویه» -> خودکار جهت پول ← طلا را برمی‌گزیند
+      openTransactionForm('cv', 1);
+      const autoDir = getConvertDirection();
       const autoPickedU = FORM_STATE.u;
       const autoPickedTu = FORM_STATE.tu;
 
@@ -487,11 +494,28 @@ test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at
       await submitTransaction();
 
       const balAfterCv = getPersonBalance(1);
-      return { balAfterBuy, autoPickedU, autoPickedTu, calcWeightG, balAfterCv, confirmCount };
+      return {
+        homeHasCv: homeHtml.includes("openTransactionForm('cv')"),
+        personHasCv: personHtml.includes("openTransactionForm('cv',1,'person')"),
+        recvHasSubCv: recvFormHtml.includes("toggleSubTransactionMode('cv')"),
+        recvHasSubTr: recvFormHtml.includes("toggleSubTransactionMode('tr')"),
+        balAfterBuy,
+        autoDir,
+        autoPickedU,
+        autoPickedTu,
+        calcWeightG,
+        balAfterCv,
+        confirmCount
+      };
     })();
   `);
+  assert.equal(res.homeHasCv, true);
+  assert.equal(res.personHasCv, true);
+  assert.equal(res.recvHasSubCv, false);
+  assert.equal(res.recvHasSubTr, true);
   assert.equal(res.balAfterBuy.cb1, 10);
   assert.equal(res.balAfterBuy.irr, -10000000000);
+  assert.equal(res.autoDir, 'irr2g');
   assert.equal(res.autoPickedU, 'irr');
   assert.equal(res.autoPickedTu, 'g');
   assert.equal(res.calcWeightG, 216.59);
@@ -501,7 +525,7 @@ test('T12: Buying 10 coins on credit then settling Rial debt with melted gold at
   assert.equal(res.confirmCount, 1);
 });
 
-test('T13: Value-based commodity-to-gold conversion (cb1 -> g) uses coin rate & gold mazaneh instead of melt weight', async () => {
+test('T13: Credit sale Rial receivable converted to 750 gold via open trade chip preserves coins and records refDoc', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
     (async () => {
@@ -511,38 +535,51 @@ test('T13: Value-based commodity-to-gold conversion (cb1 -> g) uses coin rate & 
 
       LEDGER_STATE = createEmptyLedger();
       LEDGER_STATE.cur = 'irt';
-      LEDGER_STATE.people = [{ id: 1, name: 'طرف معامله', ob: { st: 'ok' } }];
+      LEDGER_STATE.people = [{ id: 1, name: 'خریدار سکه', ob: { st: 'ok' } }];
       sanitizeLedgerState(LEDGER_STATE);
-      LEDGER_STATE.tx = [{ id: 1, g: 1, t: Date.now() - 1000, k: 'open', p: 1, u: 'cb1', v: 10, d: {} }];
 
+      // فروش نسیه ۱۰ سکه به قیمت هر سکه ۱,۰۰۰,۰۰۰,۰۰۰ ریال -> cb1 = -10 (بدهی ما)، irr = +۱۰,۰۰۰,۰۰۰,۰۰۰ (طلب ما)
       ACTIVE_PERSON_ID = 1;
-      openTransactionForm('cv', 1);
+      openTransactionForm('sell', 1);
+      FORM_STATE.step = 2;
+      FORM_STATE.pid = 1;
       FORM_STATE.u = 'cb1';
-      FORM_STATE.tu = 'g';
-      FORM_STATE.cvMode = 'val';
-      renderTransactionFields();
       byId('fd').value = getTodayJalali();
       byId('fq').value = '10';
       byId('rt').dataset.r = '1000000000';
       byId('rt').value = '100,000,000';
+      recalculateFormTotals();
+      await submitTransaction();
+
+      openTransactionForm('cv', 1);
+      const obs = getConvertOpenObligations(1, 'irr');
+      selectConvertObligation(obs[0].id, obs[0].r, obs[0].g, obs[0].doc);
+
+      byId('fd').value = getTodayJalali();
       byId('mz').dataset.r = '200000000';
-      byId('mz').value = '20,000,000';
       recalculateFormTotals('mz');
-      const eqGoldVal = +byId('fw').value;
       await submitTransaction();
 
       const bal = getPersonBalance(1);
       const cvPrimary = LEDGER_STATE.tx.find(t => t.k === 'cv' && !(t.d && t.d.lg));
-      return { eqGoldVal, bal, desc: formatTxDescription(cvPrimary) };
+      return {
+        obsCount: obs.length,
+        refDocSaved: cvPrimary && cvPrimary.d && cvPrimary.d.refDoc,
+        bal,
+        desc: formatTxDescription(cvPrimary)
+      };
     })();
   `);
-  assert.equal(res.eqGoldVal, 216.59);
-  assert.equal(res.bal.cb1 || 0, 0);
+  assert.equal(res.obsCount, 1);
+  assert.ok(res.refDocSaved);
+  assert.equal(res.bal.irr || 0, 0);
+  assert.equal(res.bal.cb1, -10);
   assert.equal(res.bal.g, 216590);
-  assert.ok(res.desc.includes('ارزش لحظه‌ای'));
+  assert.ok(res.desc.includes('تبدیل مانده پولی'));
+  assert.ok(res.desc.includes('بابت معامله سند'));
 });
 
-test('T14: Gold-to-coin and coin-to-coin value conversions preserve exact integer coin accounting', async () => {
+test('T14: Gold-to-Money (g -> irr) partial & full conversions work symmetrically and block invalid over-balance or missing mazaneh', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
     (async () => {
@@ -554,121 +591,118 @@ test('T14: Gold-to-coin and coin-to-coin value conversions preserve exact intege
       LEDGER_STATE = createEmptyLedger();
       LEDGER_STATE.cur = 'irt';
       LEDGER_STATE.people = [
-        { id: 1, name: 'شخص طلا', ob: { st: 'ok' } },
-        { id: 2, name: 'شخص سکه', ob: { st: 'ok' } }
+        { id: 1, name: 'شخص بستانکار طلا', ob: { st: 'ok' } },
+        { id: 2, name: 'شخص بدهکار طلا', ob: { st: 'ok' } }
       ];
       sanitizeLedgerState(LEDGER_STATE);
       LEDGER_STATE.tx = [
-        { id: 1, g: 1, t: Date.now() - 2000, k: 'open', p: 1, u: 'g', v: 216590, d: {} },
-        { id: 2, g: 2, t: Date.now() - 1000, k: 'open', p: 2, u: 'cb1', v: 2, d: {} }
+        { id: 1, g: 1, t: Date.now() - 2000, k: 'open', p: 1, u: 'g', v: -216590, d: {} },
+        { id: 2, g: 2, t: Date.now() - 1000, k: 'open', p: 2, u: 'g', v: 100000, d: {} }
       ];
 
-      // 1) تبدیل طلا به تمام بانکی بر اساس مظنه و نرخ سکه
+      // 1) شخص ۱: بدهی طلایی به مغازه (-۲۱۶.۵۹ گرم)؛ تبدیل جزئی با باقی‌ماندن ۱۰۰ گرم و مسدودکردن خطاها
       ACTIVE_PERSON_ID = 1;
       openTransactionForm('cv', 1);
-      FORM_STATE.u = 'g';
-      FORM_STATE.tu = 'cb1';
-      FORM_STATE.cvMode = 'val';
-      renderTransactionFields();
+      const dir1 = getConvertDirection();
       byId('fd').value = getTodayJalali();
+      await submitTransaction(); // بدون مظنه -> خطا (۱)
+
       byId('mz').dataset.r = '200000000';
-      byId('rt2').dataset.r = '1000000000';
-      fillConvertFullBalance();
-      const maxCoins = +byId('fq2').value;
+      byId('fw').value = '300'; // بیشتر از مانده -> خطا (۲)
+      recalculateFormTotals('fw');
+      await submitTransaction();
+
+      byId('cv_rem').value = '100';
+      applyConvertDesiredRemaining(); // تبدیل ۱۱۶.۵۹ گرم
       await submitTransaction();
       const bal1 = getPersonBalance(1);
 
-      // 2) تبدیل تمام بانکی به نیم بانکی: حالت غیرصحیح مسدود شود، حالت صحیح ثبت شود
+      // 2) شخص ۲: طلب طلایی مغازه (+۱۰۰ گرم) -> تبدیل کامل به پول
       ACTIVE_PERSON_ID = 2;
       openTransactionForm('cv', 2);
-      FORM_STATE.u = 'cb1';
-      FORM_STATE.tu = 'cb2';
-      FORM_STATE.cvMode = 'val';
-      renderTransactionFields();
       byId('fd').value = getTodayJalali();
-      byId('fq').value = '2';
-      byId('rt').dataset.r = '1000000000';
-      byId('rt2').dataset.r = '550000000';
-      recalculateFormTotals('rt2');
-      const badPrev = computeConvertPreviewData();
-      await submitTransaction(); // باید مسدود شود
-
-      byId('rt2').dataset.r = '500000000';
-      recalculateFormTotals('rt2');
-      await submitTransaction(); // ۲ * ۱,۰۰۰,۰۰۰,۰۰۰ / ۵۰۰,۰۰۰,۰۰۰ = ۴ عدد صحیح
+      byId('mz').dataset.r = '200000000';
+      fillConvertFullBalance();
+      await submitTransaction();
       const bal2 = getPersonBalance(2);
-      return { maxCoins, bal1, badErr: badPrev.coinExactErr, alertCnt: alerts.length, bal2 };
+
+      return { dir1, alertCount: alerts.length, bal1, bal2 };
     })();
   `);
-  assert.equal(res.maxCoins, 10);
-  assert.equal(res.bal1.g || 0, 0);
-  assert.equal(res.bal1.cb1, 10);
-  assert.equal(res.badErr, 1);
-  assert.equal(res.alertCnt, 1);
-  assert.equal(res.bal2.cb1 || 0, 0);
-  assert.equal(res.bal2.cb2, 4);
+  assert.equal(res.dir1, 'g2irr');
+  assert.equal(res.alertCount, 2);
+  assert.equal(res.bal1.g, -100000);
+  assert.equal(res.bal1.irr, -5382981670);
+  assert.equal(res.bal2.g || 0, 0);
+  assert.equal(res.bal2.irr, 4617018330);
 });
 
-test('T15: Editing a value-based commodity-to-gold cv transaction restores fields and preserves void audit trail', async () => {
+test('T15: Editing a Money <-> Gold cv transaction allows direction switch, enforces edit reason, preserves void trail and PnL safety', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
     (async () => {
       showAlert = m => { throw new Error('Unexpected alert: ' + m); };
       showConfirm = () => Promise.resolve(true);
-      showPrompt = () => Promise.resolve('اصلاح مظنه');
+      showPrompt = () => Promise.resolve('توافق جدید مظنه و جهت');
       toast = () => {};
 
       LEDGER_STATE = createEmptyLedger();
       LEDGER_STATE.cur = 'irt';
       LEDGER_STATE.people = [{ id: 1, name: 'شخص ویرایش', ob: { st: 'ok' } }];
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: Date.now() - 4000, k: 'open', p: 1, u: 'irr', v: -10000000000, d: {} },
+        { id: 2, g: 2, t: Date.now() - 3000, k: 'open', p: 1, u: 'g', v: 200000, d: {} }
+      ];
       sanitizeLedgerState(LEDGER_STATE);
-      LEDGER_STATE.tx = [{ id: 1, g: 1, t: Date.now() - 2000, k: 'open', p: 1, u: 'cb1', v: 10, d: {} }];
 
       ACTIVE_PERSON_ID = 1;
       openTransactionForm('cv', 1);
-      FORM_STATE.u = 'cb1';
-      FORM_STATE.tu = 'g';
-      FORM_STATE.cvMode = 'val';
-      renderTransactionFields();
       byId('fd').value = getTodayJalali();
-      byId('fq').value = '5';
-      byId('rt').dataset.r = '1000000000';
       byId('mz').dataset.r = '200000000';
       recalculateFormTotals('mz');
       await submitTransaction();
 
       const origPrimary = LEDGER_STATE.tx.find(t => t.k === 'cv' && !(t.d && t.d.lg));
-      editTransaction(origPrimary.id);
-      const loadedMode = FORM_STATE.cvMode;
-      const loadedRt = +byId('rt').dataset.r;
+      const origGoldLeg = LEDGER_STATE.tx.find(t => t.k === 'cv' && t.d && t.d.lg);
+      // ویرایش حتی با کلیک روی لگ دوم (طلا) باید به فرم اصلی پول<-طلا بازگردد
+      editTransaction(origGoldLeg.id);
+      const loadedDir = getConvertDirection();
       const loadedMz = +byId('mz').dataset.r;
-      const loadedFq = +byId('fq').value;
+      const loadedFq = +byId('fq').dataset.r;
 
-      // تغییر مظنه در ویرایش به ۲۵۰,۰۰۰,۰۰۰ ریال
+      // تغییر جهت در ویرایش از پول<-طلا به طلا<-پول برای ۱۰۰ گرم با مظنه ۲۵۰,۰۰۰,۰۰۰
+      setConvertDirection('g2irr');
+      byId('fw').value = '100';
       byId('mz').dataset.r = '250000000';
-      recalculateFormTotals('mz');
+      recalculateFormTotals('fw');
       await submitTransaction();
 
       const bal = getPersonBalance(1);
       const activePrimary = LEDGER_STATE.tx.find(t => !t.void && t.k === 'cv' && !(t.d && t.d.lg));
       const voidedCount = LEDGER_STATE.tx.filter(t => t.k === 'cv' && t.void).length;
+      const pnlMap = computeRealizedPnl();
       return {
-        loadedMode, loadedRt, loadedMz, loadedFq,
+        loadedDir, loadedMz, loadedFq,
         bal,
         voidedCount,
         edOf: activePrimary && activePrimary.d && activePrimary.d.edOf,
-        origId: origPrimary.id
+        origId: origPrimary.id,
+        obSafe: validateOpeningBalanceSafety(1, { irr: -10000000000, g: 200000 }),
+        pnlGold: pnlMap.g || null
       };
     })();
   `);
-  assert.equal(res.loadedMode, 'val');
-  assert.equal(res.loadedRt, 1000000000);
+  assert.equal(res.loadedDir, 'irr2g');
   assert.equal(res.loadedMz, 200000000);
-  assert.equal(res.loadedFq, 5);
-  assert.equal(res.bal.cb1, 5);
-  assert.equal(res.bal.g, 86636);
+  assert.equal(res.loadedFq, 10000000000);
+  assert.equal(res.bal.irr, -4228727090);
+  assert.equal(res.bal.g, 100000);
   assert.equal(res.voidedCount, 2);
   assert.equal(res.edOf, res.origId);
+  assert.equal(res.obSafe.ok, true);
+  assert.equal(res.pnlGold.q, -100000);
+  assert.equal(res.pnlGold.c, 5771272910);
+  assert.equal(res.pnlGold.p, 0);
 });
 
 async function loadAppUpdateCore() {
