@@ -451,11 +451,11 @@ function renderPersonView() {
   if (p.ph) infoBits.push('تماس: ' + toPersianDigits(p.ph));
   if (p.nc) infoBits.push('کدملی: ' + toPersianDigits(p.nc));
 
+  if (PERSON_TAB === 'void') PERSON_TAB = 'tools';
   const tabs = `<div class="subtabs">
     <button type="button" class="${PERSON_TAB === 'ops' ? 'on' : ''}" onclick="PERSON_TAB='ops';renderApp()">حساب و عملیات</button>
     <button type="button" class="${PERSON_TAB === 'ob' ? 'on' : ''}" onclick="PERSON_TAB='ob';renderApp()">مانده اول دوره${obPend ? ' ●' : ''}</button>
     <button type="button" class="${PERSON_TAB === 'tx' ? 'on' : ''}" onclick="PERSON_TAB='tx';renderApp()">کارنامه (${formatNum(activeDocs.length)})</button>
-    <button type="button" class="${PERSON_TAB === 'void' ? 'on' : ''}" onclick="PERSON_TAB='void';renderApp()">باطل‌شده‌ها (${formatNum(voidDocs.length)})</button>
     <button type="button" class="${PERSON_TAB === 'tools' ? 'on' : ''}" onclick="PERSON_TAB='tools';renderApp()">ابزار حساب</button>
   </div>`;
 
@@ -498,17 +498,9 @@ function renderPersonView() {
     body = `<div class="mob-scroll">
       ${renderOpenObligationsCard(OB)}
       <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(activeDocs.length)} سند</small></div>
-      ${activeDocs.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال و انتقال به «باطل‌شده‌ها»</div>' : ''}
+      ${activeDocs.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال و انتقال به «اسناد باطل شده»</div>' : ''}
       <div class="tx-grid">${activeDocs.slice(0, TX_PAGE_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<div class="card"><small>تراکنش فعالی ثبت نشده.</small></div>'}</div>
       ${activeDocs.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ سند دیگر (${formatNum(activeDocs.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
-    </div>`;
-  } else if (PERSON_TAB === 'void') {
-    body = `<div class="mob-scroll">
-      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">معاملات باطل‌شده</h3><small>${formatNum(voidDocs.length)} سند</small></div>
-      <div class="callout"><small>اسناد باطل‌شده در مانده حساب شخص تأثیری ندارند. می‌توانید هر سند را به «کارنامه» بازگردانید یا به‌صورت کامل و همیشگی حذف کنید.</small></div>
-      ${voidDocs.length ? '<div class="swipe-hint">سوایپ به چپ: بازگردانی به کارنامه · سوایپ به راست: حذف کامل</div>' : ''}
-      <div class="tx-grid">${voidDocs.slice(0, TX_VOID_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<div class="card"><small>معامله باطل‌شده‌ای برای این شخص وجود ندارد.</small></div>'}</div>
-      ${voidDocs.length > TX_VOID_LIMIT ? `<button class="wide" onclick="TX_VOID_LIMIT+=40;renderApp()">نمایش ۴۰ سند باطل‌شده دیگر (${formatNum(voidDocs.length - TX_VOID_LIMIT)} مانده)</button>` : ''}
     </div>`;
   } else {
     body = `<div class="mob-scroll">
@@ -520,6 +512,13 @@ function renderPersonView() {
           ${p.arch ? `<button onclick="unarchivePerson(${p.id});navigateTo('person')">بازگردانی از بایگانی</button>` : '<button onclick="archiveActivePerson()">بایگانی شخص</button>'}
         </div>
         <button class="bad wide" style="margin-top:8px" onclick="deleteActivePerson()">حذف کامل شخص</button>
+      </div>
+      <div class="card" id="void_docs_sec">
+        <div class="top" style="margin:0 0 6px"><h3 style="margin:0">اسناد باطل شده</h3><small>${formatNum(voidDocs.length)} سند</small></div>
+        <div class="callout"><small>اسناد باطل‌شده در مانده حساب شخص تأثیری ندارند. می‌توانید هر سند را به «کارنامه» بازگردانید یا به‌صورت کامل و همیشگی حذف کنید.</small></div>
+        ${voidDocs.length ? '<div class="swipe-hint">سوایپ به چپ: بازگردانی به کارنامه · سوایپ به راست: حذف کامل</div>' : ''}
+        <div class="tx-grid">${voidDocs.slice(0, TX_VOID_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<small style="color:var(--mut)">سند باطل‌شده‌ای برای این شخص وجود ندارد.</small>'}</div>
+        ${voidDocs.length > TX_VOID_LIMIT ? `<button class="wide" style="margin-top:8px" onclick="TX_VOID_LIMIT+=40;renderApp()">نمایش ۴۰ سند باطل‌شده دیگر (${formatNum(voidDocs.length - TX_VOID_LIMIT)} مانده)</button>` : ''}
       </div>
     </div>`;
   }
@@ -897,7 +896,7 @@ function renderSearchPanel() {
     <div class="f"><label for="sq_date">تاریخ شمسی</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_date" value="${escapeHtml(TX_SEARCH_FILTER.dateText)}" placeholder="1405/08/30" oninput="TX_SEARCH_FILTER.dateText=this.value;renderSearchResults()"><button type="button" class="pri sm" onclick="pickSearchFilterDate('dateText','sq_date')">تقویم</button></div></div>
     <div class="cards seg" style="margin-top:4px">${types.map(([k, n]) => `<button type="button" class="chip${TX_SEARCH_FILTER.type === k ? ' on' : ''}" onclick="TX_SEARCH_FILTER.type='${k}';renderApp()">${n}</button>`).join('')}</div>
     <details style="margin-top:4px"${hasAdvFilter ? ' open' : ''}>
-      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">نقش شخص، بازه تاریخ و باطل‌شده‌ها</summary>
+      <summary style="font-size:12.5px;color:var(--mut);cursor:pointer">نقش شخص، بازه تاریخ و اسناد باطل شده</summary>
       <div class="ppl-adv" style="margin-top:6px">
         <span class="ppl-adv-lbl">نقش:</span>
         <button type="button" class="chip${(TX_SEARCH_FILTER.role || 'all') === 'all' ? ' on' : ''}" onclick="TX_SEARCH_FILTER.role='all';renderApp()">همه</button>
@@ -907,7 +906,7 @@ function renderSearchPanel() {
         <div class="f"><label for="sq_from">از تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_from" value="${escapeHtml(TX_SEARCH_FILTER.from)}" placeholder="1405/01/01" oninput="TX_SEARCH_FILTER.from=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('from','sq_from')">تقویم</button></div></div>
         <div class="f"><label for="sq_to">تا تاریخ</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="sq_to" value="${escapeHtml(TX_SEARCH_FILTER.to)}" placeholder="1405/12/29" oninput="TX_SEARCH_FILTER.to=this.value;renderSearchResults()"><button type="button" class="sm" onclick="pickSearchFilterDate('to','sq_to')">تقویم</button></div></div>
       </div>
-      <div class="row" style="margin-top:4px"><button type="button" class="chip${TX_SEARCH_FILTER.showVoid ? ' on' : ''}" onclick="TX_SEARCH_FILTER.showVoid=!TX_SEARCH_FILTER.showVoid;renderApp()">نمایش باطل‌شده‌ها</button></div>
+      <div class="row" style="margin-top:4px"><button type="button" class="chip${TX_SEARCH_FILTER.showVoid ? ' on' : ''}" onclick="TX_SEARCH_FILTER.showVoid=!TX_SEARCH_FILTER.showVoid;renderApp()">نمایش اسناد باطل شده</button></div>
     </details>
   </div>
   <div id="srch-res"></div>`;

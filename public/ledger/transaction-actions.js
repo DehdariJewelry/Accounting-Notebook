@@ -33,12 +33,29 @@ const buildUnifiedDocDetailLines = (t, leg2) => {
     }
     if (d.duo && d.linkP) {
       let duoLine = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
+      const fmtP = p => Math.abs(p).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';
       if (d.pft === 'flex') {
-        if (d.qDiff) duoLine += ' · تراز کالا ' + (d.qDiff > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.qDiff), unitKey);
-        if (d.pf) duoLine += ' · اختلاف وجه ' + (d.pf > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.pf), 'irr');
-        else duoLine += ' · هم‌ارزش';
+        if (d.qDiff) {
+          let qPct = d.qDiffPct;
+          if (qPct == null && d.q) {
+            const sellQv = t.k === 'sell' ? d.q : (d.q - d.qDiff);
+            qPct = sellQv > 0 ? Math.round((d.qDiff / sellQv) * 10000) / 100 : 0;
+          }
+          const qLbl = unitKey === 'g' ? (d.qDiff > 0 ? 'سود وزن' : 'کسری وزن') : 'تراز کالا';
+          duoLine += ` · ${qLbl} ${d.qDiff > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.qDiff), unitKey)}` + (qPct ? ` (${d.qDiff > 0 ? '+' : '-'}${fmtP(qPct)})` : '');
+        }
+        if (d.pf) {
+          const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
+          const cashPct = buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0;
+          duoLine += ` · اختلاف وجه ${d.pf > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.pf), 'irr')}` + (cashPct ? ` (${d.pf > 0 ? '+' : '-'}${fmtP(cashPct)})` : '');
+          if (d.qDiff && d.pfPct) duoLine += ` · بازده نرخی ${d.pfPct > 0 ? '+' : '-'}${fmtP(d.pfPct)}`;
+        } else {
+          duoLine += ' · هم‌ارزش';
+        }
       } else if (d.pf > 0) {
-        duoLine += ' · سود ' + formatUnitAmount(d.pf, 'irr');
+        const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
+        const pct = d.pfPct != null ? d.pfPct : (buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0);
+        duoLine += ' · سود ' + formatUnitAmount(d.pf, 'irr') + (pct ? ` (${fmtP(pct)})` : '');
       }
       lines.push(duoLine);
     }
@@ -111,12 +128,30 @@ const formatTxDescription = (t, leg2) => {
   if (d.from) parts.push('حواله از ' + getPersonName(d.from));
   if (d.duo && d.linkP && !d.lg && !d.autoRcv) {
     let duoPart = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
+    const fmtP = p => Math.abs(p).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';
+    const uKey = d.it || t.u;
     if (d.pft === 'flex') {
-      if (d.qDiff) duoPart += ' · تراز کالا ' + (d.qDiff > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.qDiff), d.it || t.u);
-      if (d.pf) duoPart += ' · اختلاف وجه ' + (d.pf > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.pf), 'irr');
-      else duoPart += ' · هم‌ارزش';
+      if (d.qDiff) {
+        let qPct = d.qDiffPct;
+        if (qPct == null && d.q) {
+          const sellQv = t.k === 'sell' ? d.q : (d.q - d.qDiff);
+          qPct = sellQv > 0 ? Math.round((d.qDiff / sellQv) * 10000) / 100 : 0;
+        }
+        const qLbl = uKey === 'g' ? (d.qDiff > 0 ? 'سود وزن' : 'کسری وزن') : 'تراز کالا';
+        duoPart += ` · ${qLbl} ${d.qDiff > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.qDiff), uKey)}` + (qPct ? ` (${d.qDiff > 0 ? '+' : '-'}${fmtP(qPct)})` : '');
+      }
+      if (d.pf) {
+        const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
+        const cashPct = buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0;
+        duoPart += ` · اختلاف وجه ${d.pf > 0 ? '+' : '-'}${formatUnitAmount(Math.abs(d.pf), 'irr')}` + (cashPct ? ` (${d.pf > 0 ? '+' : '-'}${fmtP(cashPct)})` : '');
+        if (d.qDiff && d.pfPct) duoPart += ` · بازده نرخی ${d.pfPct > 0 ? '+' : '-'}${fmtP(d.pfPct)}`;
+      } else {
+        duoPart += ' · هم‌ارزش';
+      }
     } else if (d.pf > 0) {
-      duoPart += ' · سود ' + formatUnitAmount(d.pf, 'irr');
+      const buyTot = t.k === 'buy' ? Math.abs(t.v) : Math.max(0, Math.abs(t.v) - d.pf);
+      const pct = d.pfPct != null ? d.pfPct : (buyTot > 0 ? Math.round((d.pf / buyTot) * 10000) / 100 : 0);
+      duoPart += ' · سود ' + formatUnitAmount(d.pf, 'irr') + (pct ? ` (${fmtP(pct)})` : '');
     }
     parts.push(duoPart);
   }
@@ -566,7 +601,7 @@ async function toggleVoidTransaction(id) {
   appendAuditLog((newVoid ? 'ابطال ' : 'بازگردانی ') + (TX_LABELS[x.k] || 'تراکنش') + ' ' + getPersonName(x.p) + (reason ? ' — ' + reason : ''));
   saveLedger();
   if (typeof toast === 'function') {
-    toast(newVoid ? 'معامله باطل شد و به بخش «باطل‌شده‌ها» منتقل شد.' : 'معامله بازگردانی شد و به «کارنامه» برگشت.');
+    toast(newVoid ? 'معامله باطل شد و به بخش «اسناد باطل شده» (در ابزار حساب) منتقل شد.' : 'معامله بازگردانی شد و به «کارنامه» برگشت.');
   }
   renderApp();
 }
@@ -588,7 +623,7 @@ async function permanentlyDeleteTransaction(id) {
   if (activeBounce) return showAlert('این سند دارای ردیف فعال «برگشت چک» است و تا زمان ابطال آن قابل حذف کامل نیست.');
 
   const docNum = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(x) : (x.doc || String(x.g || x.id));
-  if (!await showConfirm(`حذف کامل و همیشگی سند ${docNum} (${TX_LABELS[x.k] || 'تراکنش'})؟\nاین عملیات برگشت‌ناپذیر است و سابقه آن از بخش «باطل‌شده‌ها» هم پاک می‌شود.`)) {
+  if (!await showConfirm(`حذف کامل و همیشگی سند ${docNum} (${TX_LABELS[x.k] || 'تراکنش'})؟\nاین عملیات برگشت‌ناپذیر است و سابقه آن از بخش «اسناد باطل شده» هم پاک می‌شود.`)) {
     return;
   }
   const confirmKw = await showPrompt(`تأیید نهایی حذف کامل سند ${docNum} — برای ادامه، کلمه «تایید» را بنویسید:`, '');
@@ -606,7 +641,7 @@ async function permanentlyDeleteTransaction(id) {
   if (!own && x.d && x.d.linkG) {
     const linkedVoidRows = LEDGER_STATE.tx.filter(t => t.void && t.g === x.d.linkG);
     if (linkedVoidRows.length) {
-      const alsoLinked = await showConfirm(`معامله طرف مقابل («${getPersonName(x.d.linkP)}») هم در «باطل‌شده‌ها» است. آن را هم هم‌زمان به‌صورت کامل حذف کنم؟`);
+      const alsoLinked = await showConfirm(`معامله طرف مقابل («${getPersonName(x.d.linkP)}») هم در «اسناد باطل شده» است. آن را هم هم‌زمان به‌صورت کامل حذف کنم؟`);
       if (alsoLinked) {
         linkedVoidRows.forEach(r => {
           deleteIds.add(r.id);
@@ -627,13 +662,13 @@ async function permanentlyDeleteTransaction(id) {
   LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => !deleteIds.has(t.id));
   appendAuditLog(`حذف کامل سند باطل‌شده ${docNum} (${TX_LABELS[x.k] || 'تراکنش'}) ${getPersonName(x.p)}`);
   saveLedger();
-  if (typeof toast === 'function') toast('معامله از بخش «باطل‌شده‌ها» به‌صورت کامل حذف شد.');
+  if (typeof toast === 'function') toast('معامله از بخش «اسناد باطل شده» به‌صورت کامل حذف شد.');
   renderApp();
 }
 
 async function editTransactionDateAndNote(id) {
   const x = LEDGER_STATE.tx.find(t => t.id === id);
-  if (!x || x.void) return showAlert('معامله باطل‌شده قابل ویرایش نیست؛ ابتدا از بخش «باطل‌شده‌ها» آن را بازگردانی کنید.');
+  if (!x || x.void) return showAlert('معامله باطل‌شده قابل ویرایش نیست؛ ابتدا از بخش «اسناد باطل شده» در ابزار حساب آن را بازگردانی کنید.');
   const G = getTxEditGroupId(x), pickedDate = await openCalendarPicker(formatJalaliIso(x.t));
   if (pickedDate === null) return;
   const tsTest = parseJalaliDate(pickedDate, x.t);

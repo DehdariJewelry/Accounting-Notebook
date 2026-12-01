@@ -963,7 +963,7 @@ test('T19: Consent-only update policy and manual Settings update buttons sync cl
   assert.match(res.alerts[1], /آخرین نسخه برنامه هستید/);
 });
 
-test('T20: Voiding moves transaction from کارنامه to باطل‌شده‌ها, supports restore & irreversible permanent delete', async () => {
+test('T20: Voiding moves transaction from کارنامه to اسناد باطل شده inside ابزار حساب, supports restore & irreversible permanent delete', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
     (async () => {
@@ -990,33 +990,33 @@ test('T20: Voiding moves transaction from کارنامه to باطل‌شده‌
       ACTIVE_VIEW = 'person';
       ACTIVE_PERSON_ID = 1;
 
-      // Before void: 2 docs in کارنامه, 0 in باطل‌شده‌ها
+      // Before void: 3 docs in کارنامه, 0 in اسناد باطل شده (inside ابزار حساب)
       PERSON_TAB = 'tx';
       const txHtmlBefore = renderPersonView();
-      PERSON_TAB = 'void';
+      PERSON_TAB = 'tools';
       const voidHtmlBefore = renderPersonView();
 
       // Guard: permanent delete on active tx is blocked
       await permanentlyDeleteTransaction(1);
       const txCountAfterBlockedDelete = LEDGER_STATE.tx.length;
 
-      // Void buy doc (id 1) -> moves to باطل‌شده‌ها
+      // Void buy doc (id 1) -> moves to اسناد باطل شده inside ابزار حساب
       await toggleVoidTransaction(1);
       const balAfterVoid = getPersonBalance(1);
       PERSON_TAB = 'tx';
       const txHtmlAfterVoid = renderPersonView();
-      PERSON_TAB = 'void';
+      PERSON_TAB = 'tools';
       const voidHtmlAfterVoid = renderPersonView();
 
       // Guard: editing date/note on voided tx is blocked
       await editTransactionDateAndNote(1);
 
-      // Restore from باطل‌شده‌ها -> returns to کارنامه
+      // Restore from اسناد باطل شده -> returns to کارنامه
       await toggleVoidTransaction(1);
       const balAfterRestore = getPersonBalance(1);
       PERSON_TAB = 'tx';
       const txHtmlAfterRestore = renderPersonView();
-      PERSON_TAB = 'void';
+      PERSON_TAB = 'tools';
       const voidHtmlAfterRestore = renderPersonView();
 
       // Void again: wrong confirmation keyword must abort permanent delete, then 'تایید' succeeds
@@ -1032,17 +1032,17 @@ test('T20: Voiding moves transaction from کارنامه to باطل‌شده‌
 
       return {
         alerts,
-        txTabBefore: txHtmlBefore.includes('کارنامه (۳)') && txHtmlBefore.includes('باطل‌شده‌ها (۰)'),
-        voidTabBeforeEmpty: voidHtmlBefore.includes('معامله باطل‌شده‌ای برای این شخص وجود ندارد'),
+        txTabBefore: txHtmlBefore.includes('کارنامه (۳)') && txHtmlBefore.includes('ابزار حساب') && !txHtmlBefore.includes('باطل‌شده‌ها ('),
+        voidTabBeforeEmpty: voidHtmlBefore.includes('اسناد باطل شده') && voidHtmlBefore.includes('۰ سند') && voidHtmlBefore.includes('سند باطل‌شده‌ای برای این شخص وجود ندارد'),
         txCountAfterBlockedDelete,
         balIrrAfterVoid: balAfterVoid.irr || 0,
         balCb1AfterVoid: balAfterVoid.cb1 || 0,
-        txTabAfterVoid: txHtmlAfterVoid.includes('کارنامه (۱)') && txHtmlAfterVoid.includes('باطل‌شده‌ها (۲)') && !txHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱'),
-        voidTabHasDocAndActions: voidHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱') && voidHtmlAfterVoid.includes('بازگردانی به کارنامه') && voidHtmlAfterVoid.includes('حذف کامل') && voidHtmlAfterVoid.includes('اشتباه در مبلغ'),
+        txTabAfterVoid: txHtmlAfterVoid.includes('کارنامه (۱)') && !txHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱'),
+        voidTabHasDocAndActions: voidHtmlAfterVoid.includes('اسناد باطل شده') && voidHtmlAfterVoid.includes('۲ سند') && voidHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱') && voidHtmlAfterVoid.includes('بازگردانی به کارنامه') && voidHtmlAfterVoid.includes('حذف کامل') && voidHtmlAfterVoid.includes('اشتباه در مبلغ'),
         balIrrAfterRestore: balAfterRestore.irr || 0,
         balCb1AfterRestore: balAfterRestore.cb1 || 0,
         txTabAfterRestore: txHtmlAfterRestore.includes('کارنامه (۳)') && txHtmlAfterRestore.includes('۱۴۰۵-۰۰۰۱'),
-        voidTabAfterRestoreEmpty: voidHtmlAfterRestore.includes('باطل‌شده‌ها (۰)'),
+        voidTabAfterRestoreEmpty: voidHtmlAfterRestore.includes('اسناد باطل شده') && voidHtmlAfterRestore.includes('۰ سند'),
         countAfterWrongKeyword,
         remainingIds,
         hasDeleteAudit
@@ -1218,7 +1218,8 @@ test('T22: Flexible equal-value Two-Sided gold trade (100g @ 1000 = 100000 sold 
         calcBuyQv: calcBeforeSave.buyQv,
         calcSellQv: calcBeforeSave.sellQv,
         calcQDiff: calcBeforeSave.qDiff,
-        previewHas101: preview1.includes('۱۰۱') && preview1.includes('۱٫۰۱۰'),
+        calcQDiffPct: calcBeforeSave.qDiffPct,
+        previewHas101: preview1.includes('۱۰۱') && preview1.includes('۱٫۰۱۰') && preview1.includes('۱٫۰۱٪'),
         bal1Irr: bal1.irr || 0,
         bal1G: bal1.g || 0,
         bal2Irr: bal2.irr || 0,
@@ -1238,6 +1239,7 @@ test('T22: Flexible equal-value Two-Sided gold trade (100g @ 1000 = 100000 sold 
   assert.equal(res.calcBuyQv, 101010);
   assert.equal(res.calcSellQv, 100000);
   assert.equal(res.calcQDiff, 1010);
+  assert.equal(res.calcQDiffPct, 1.01);
   assert.equal(res.previewHas101, true);
   assert.equal(res.bal1Irr, 100000);
   assert.equal(res.bal1G, -100000);
@@ -1399,6 +1401,93 @@ test('T24: UI/UX & Persian RTL regression checks (swipe directions, swipe CSS ac
   // RTL period step arrows & search hint
   assert.ok(viewsSrc.includes('› قبلی') && viewsSrc.includes('بعدی ‹'));
   assert.ok(viewsSrc.includes('به راست: ویرایش / بازگردانی'));
+});
+
+test('T25: Money word hints omit به حروف and use fixed CSS height; two-sided profit/weight percentages render in both modes and saved docs', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = m => { throw new Error('unexpected alert: ' + m); };
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص اول', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص دوم', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) Word hints omit 'به حروف' in both Toman and Rial modes
+      openTransactionForm('recv', 1);
+      selectFormUnit('irr');
+      const fqEl = byId('fq');
+      setMoneyInputRial(fqEl, 450000000); // 45,000,000 Toman -> 450M Rial words
+      const hintTomanMode = byId('fqw').textContent;
+      LEDGER_STATE.cur = 'irr';
+      setMoneyInputRial(fqEl, 450000000); // Rial currency -> 45M Toman words
+      const hintRialMode = byId('fqw').textContent;
+      LEDGER_STATE.cur = 'irt';
+
+      // 2) Profit percentage in 'هم‌مقدار' (profit) mode
+      openTransactionForm('buy', 1);
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('profit');
+      byId('fd').value = getTodayJalali();
+      byId('fw').value = '10';
+      setMoneyInputRial(byId('fpg'), 100000);
+      recalculateFormTotals('fpg');
+      byId('duo_pf_pct').value = '2.5';
+      onTwoSidedFieldInput('pct');
+      const profitPreviewHtml = byId('duo_prev').innerHTML;
+
+      await submitTransaction();
+
+      // 3) Weight + weight % in 'مقدار و نرخ متغیر' (flex) mode + saved doc details
+      openTransactionForm('sell', 1);
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('flex');
+      byId('fd').value = getTodayJalali();
+      byId('fw').value = '100';
+      setMoneyInputRial(byId('fpg'), 1000);
+      recalculateFormTotals('fpg');
+      setMoneyInputRial(byId('duo2_pg'), 990);
+      onDuoFlexInput('pg');
+      const flexPreviewHtml = byId('duo_prev').innerHTML;
+
+      await submitTransaction();
+
+      ACTIVE_VIEW = 'person';
+      ACTIVE_PERSON_ID = 1;
+      PERSON_TAB = 'tx';
+      const personTxHtml = renderPersonView();
+
+      return {
+        hintTomanMode,
+        hintRialMode,
+        profitPreviewHtml,
+        flexPreviewHtml,
+        personTxHtml
+      };
+    })();
+  `);
+
+  assert.equal(res.hintTomanMode.includes('به حروف'), false);
+  assert.equal(res.hintRialMode.includes('به حروف'), false);
+  assert.ok(res.hintTomanMode.includes('میلیون') && res.hintTomanMode.includes('ریال'));
+  assert.ok(res.hintRialMode.includes('میلیون') && res.hintRialMode.includes('تومان'));
+
+  assert.ok(res.profitPreviewHtml.includes('۲٫۵٪'));
+  assert.ok(res.flexPreviewHtml.includes('۱٫۰۱۰ گرم') && res.flexPreviewHtml.includes('۱٫۰۱٪'));
+  assert.ok(res.personTxHtml.includes('۲٫۵٪'));
+  assert.ok(res.personTxHtml.includes('۱٫۰۱٪'));
+
+  const cssSrc = fs.readFileSync(path.resolve(__dirname, '../public/ledger/styles.css'), 'utf8');
+  assert.match(cssSrc, /\.wd\s*\{[^}]*height:\s*2\.84em;/);
+  assert.match(cssSrc, /@media\s*\(max-width:\s*520px\)\s*\{[^}]*\.wd\s*\{[^}]*height:\s*4\.2em;/);
 });
 
 

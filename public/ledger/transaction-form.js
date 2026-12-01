@@ -1111,6 +1111,9 @@ function computeTwoSidedTrade() {
     const profit = sellTot - buyTot;
     const qDiff = buyQv - sellQv;
     const effPct = buyTot > 0 ? Math.round((profit / buyTot) * 10000) / 100 : 0;
+    const qDiffPct = sellQv > 0 ? Math.round((qDiff / sellQv) * 10000) / 100 : 0;
+    const wtDiff = (buyWt != null && sellWt != null) ? Math.round((buyWt - sellWt) * 10000) / 10000 : null;
+    const ratePct = buyRate > 0 ? Math.round(((sellRate - buyRate) / buyRate) * 10000) / 100 : 0;
 
     return {
       active: true,
@@ -1124,7 +1127,7 @@ function computeTwoSidedTrade() {
       buyTot, sellTot,
       buyQv, sellQv, buyQ, sellQ, buyWt, sellWt,
       buyRate, sellRate, buyMz, sellMz,
-      profit, qDiff, effPct
+      profit, qDiff, effPct, qDiffPct, wtDiff, ratePct
     };
   }
 
@@ -1200,6 +1203,8 @@ function updateTwoSidedPreview() {
     return;
   }
 
+  const fmtPct = p => Math.abs(p).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';
+
   if (c.calcType === 'flex') {
     if (!c.tot2R || !c.q2V) {
       box.innerHTML = '<small>مظنه، قیمت هر گرم/سکه یا مقدار شخص دوم را وارد کنید تا مقدار و تراز معامله دوطرفه محاسبه شود.</small>';
@@ -1217,16 +1222,40 @@ function updateTwoSidedPreview() {
     const buyRateSub = rateTxt(c.buyMz, c.buyRate);
     const sellRateSub = rateTxt(c.sellMz, c.sellRate);
     const qDiffAbs = formatUnitAmount(Math.abs(c.qDiff), c.u);
+    const wtDiffHtml = (c.wtDiff != null && c.wtDiff !== 0)
+      ? ` · وزن ${c.wtDiff > 0 ? '+' : '-'}${Math.abs(c.wtDiff).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() })} گرم`
+      : '';
     const qDiffRow = c.qDiff > 0
-      ? `<b class="d">+${qDiffAbs} (مازاد / سود کالایی مغازه)</b>`
+      ? `<b class="d">+${qDiffAbs} (+${fmtPct(c.qDiffPct)} · ${c.u === 'g' ? 'سود وزن' : 'سود کالایی'}${wtDiffHtml})</b>`
       : c.qDiff < 0
-        ? `<b class="c">-${qDiffAbs} (کسری کالایی مغازه)</b>`
-        : `<b class="num">۰ (هم‌مقدار)</b>`;
+        ? `<b class="c">-${qDiffAbs} (-${fmtPct(c.qDiffPct)} · ${c.u === 'g' ? 'کسری وزن' : 'کسری کالایی'}${wtDiffHtml})</b>`
+        : `<b class="num">۰ (۰٪ · هم‌مقدار)</b>`;
     const pfRow = c.profit > 0
-      ? `<b class="d">+${formatUnitAmount(c.profit, 'irr')} (سود پولی)</b>`
+      ? `<b class="d">+${formatUnitAmount(c.profit, 'irr')} (+${fmtPct(c.effPct)} · سود پولی)</b>`
       : c.profit < 0
-        ? `<b class="c">-${formatUnitAmount(Math.abs(c.profit), 'irr')} (اختلاف وجه پرداختی)</b>`
+        ? `<b class="c">-${formatUnitAmount(Math.abs(c.profit), 'irr')} (-${fmtPct(c.effPct)} · کسری وجه)</b>`
         : `<b style="color:var(--ac)">۰ (هم‌ارزش)</b>`;
+
+    let totalProfitRow = '';
+    if (c.profit === 0 && c.qDiff !== 0) {
+      const sign = c.qDiff > 0 ? '+' : '-';
+      const cls = c.qDiff > 0 ? 'd' : 'c';
+      const lbl = c.u === 'g'
+        ? (c.qDiff > 0 ? 'سود وزنی' : 'زیان وزنی')
+        : (c.qDiff > 0 ? 'سود کالایی' : 'زیان کالایی');
+      totalProfitRow = `<b class="${cls}">${sign}${qDiffAbs} (${sign}${fmtPct(c.qDiffPct)} · ${lbl})</b>`;
+    } else if (c.qDiff === 0 && c.profit !== 0) {
+      const sign = c.profit > 0 ? '+' : '-';
+      const cls = c.profit > 0 ? 'd' : 'c';
+      totalProfitRow = `<b class="${cls}">${sign}${formatUnitAmount(Math.abs(c.profit), 'irr')} (${sign}${fmtPct(c.effPct)})</b>`;
+    } else if (c.qDiff === 0 && c.profit === 0) {
+      totalProfitRow = `<b style="color:var(--ac)">۰٪ <small>(سر به سر)</small></b>`;
+    } else {
+      const rSign = c.ratePct > 0 ? '+' : c.ratePct < 0 ? '-' : '';
+      const rCls = c.ratePct > 0 ? 'd' : c.ratePct < 0 ? 'c' : '';
+      const wSign = c.qDiff > 0 ? '+' : '-';
+      totalProfitRow = `<b class="${rCls}">${rSign}${fmtPct(c.ratePct)}</b> <small>(اختلاف نرخ${c.qDiff ? ` · ${c.u === 'g' ? 'سود/تراز وزن' : 'درصد کالا'}: ${wSign}${fmtPct(c.qDiffPct)}` : ''})</small>`;
+    }
 
     let coinHelperHtml = '';
     if (isCoinUnit(c.u) && c.exactQ2 > 0 && Math.abs(c.exactQ2 - Math.round(c.exactQ2)) > 0.001) {
@@ -1246,8 +1275,9 @@ function updateTwoSidedPreview() {
       `<div class="duo-prev-row"><span>خرید از <b>${escapeHtml(sellerName)}</b>:</span><span class="num"><b class="c">${buyQTxt}</b> (${formatUnitAmount(c.buyTot, 'irr')})${buyRateSub ? ` <small>(${buyRateSub})</small>` : ''}</span></div>` +
       rcvRow +
       `<div class="duo-prev-row"><span>فروش به <b>${escapeHtml(buyerName)}</b>:</span><span class="num"><b class="d">${sellQTxt}</b> (${formatUnitAmount(c.sellTot, 'irr')})${sellRateSub ? ` <small>(${sellRateSub})</small>` : ''}</span></div>` +
-      `<div class="duo-prev-row"><span>تراز کالایی مغازه:</span><span class="num">${qDiffRow}</span></div>` +
+      `<div class="duo-prev-row"><span>${c.u === 'g' ? 'تراز وزن (سود/کسری):' : 'تراز کالایی مغازه:'}</span><span class="num">${qDiffRow}</span></div>` +
       `<div class="duo-prev-row"><span>تراز پولی (اختلاف وجه):</span><span class="num">${pfRow}</span></div>` +
+      `<div class="duo-prev-row"><span>میزان و درصد سود:</span><span class="num">${totalProfitRow}</span></div>` +
       coinHelperHtml;
     return;
   }
@@ -1275,7 +1305,7 @@ function updateTwoSidedPreview() {
     `<div class="duo-prev-row"><span>خرید از <b>${escapeHtml(sellerName)}</b>:</span><span class="num"><b class="c">${formatUnitAmount(c.buyTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.buyMz) : rateLbl(c.buyRate)}</span></div>` +
     rcvRow +
     `<div class="duo-prev-row"><span>فروش به <b>${escapeHtml(buyerName)}</b>:</span><span class="num"><b class="d">${formatUnitAmount(c.sellTot, 'irr')}</b>${c.u === 'g' ? rateLbl(c.sellMz) : rateLbl(c.sellRate)}</span></div>` +
-    `<div class="duo-prev-row"><span>سود شما:</span><span class="num"><b style="color:var(--ac)">${formatUnitAmount(c.profit, 'irr')}</b> <small>(${c.effPct.toLocaleString('fa-IR', { maximumFractionDigits: 2 })}٪)</small></span></div>`;
+    `<div class="duo-prev-row"><span>سود شما (مبلغ و درصد):</span><span class="num"><b style="color:var(--ac)">${formatUnitAmount(c.profit, 'irr')}</b> <b class="num" style="color:var(--ac)">(${fmtPct(c.effPct)})</b></span></div>`;
 }
 
 function unarchiveAndSelectPerson(id, fieldKey) {
@@ -1721,8 +1751,8 @@ async function submitTransactionImpl() {
     }
     const docBuy = allocateDocNumber(ts), docRecv = gRecv ? allocateDocNumber(ts) : '', docSell = allocateDocNumber(ts);
     const pfMeta = dc.calcType === 'flex'
-      ? { duo: 1, pf: dc.profit, pft: 'flex', duo2Eq: dc.eqOn ? 1 : 0, duo2Rk: dc.rateKind, qDiff: dc.qDiff }
-      : { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : (dc.pfMode === 'amt' ? dc.pfAmtR : dc.tot2R) };
+      ? { duo: 1, pf: dc.profit, pft: 'flex', duo2Eq: dc.eqOn ? 1 : 0, duo2Rk: dc.rateKind, qDiff: dc.qDiff, qDiffPct: dc.qDiffPct, pfPct: dc.ratePct }
+      : { duo: 1, pf: dc.profit, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : (dc.pfMode === 'amt' ? dc.pfAmtR : dc.tot2R), pfPct: dc.effPct };
     if (FORM_STATE.edit) pfMeta.edOf = FORM_STATE.edit.main;
     const buyQv = dc.buyQv || q.v;
     const sellQv = dc.sellQv || q.v;

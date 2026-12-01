@@ -130,7 +130,7 @@ function updateMoneyWordsHint(el) {
   const wordsNum = isToman ? rialVal : Math.floor(rialVal / 10);
   if (hintEl) {
     hintEl.style.color = '';
-    hintEl.textContent = wordsNum >= 1 ? 'به حروف: ' + numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
+    hintEl.textContent = wordsNum >= 1 ? numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
   }
 }
 

@@ -242,7 +242,7 @@ h3 { margin: 2px 0 8px; font-size: 16.5px; font-weight: 800; line-height: 1.4; o
 .row3 button, .row4 button { padding: 8px 6px; font-size: 14.5px; line-height: 1.35; min-width: 0; }
 .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0; max-width: 100%; min-width: 0; }
 .duo > *, .row3 > *, .row4 > *, .hc > *, .gc-row > *, .kpi2 > *, .srch-sum > * { min-width: 0; }
-.f { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; max-width: 100%; margin: 4px 0; }
+.f { display: flex; flex-direction: column; gap: 3px; flex: 1 1 140px; min-width: 0; max-width: 100%; margin: 4px 0; }
 .f > label { font-weight: 700; font-size: 13.5px; color: var(--fg); }
 
 input, textarea, select {
@@ -705,9 +705,25 @@ table.rt tbody tr:last-child td { border-bottom: 0; }
 .d { color: var(--d); }
 .c { color: var(--c); }
 small, .wd { color: var(--mut); }
-.wd { font-size: 13px; }
+.wd {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.42;
+  height: 2.84em;
+  padding: 0 2px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.wd::-webkit-scrollbar { display: none; }
 .eq { color: var(--ac); font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
 .eq:empty { display: none; }
+#pg { min-height: 1.5em; }
+#pg:empty { display: block; visibility: hidden; }
 .r { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--bd); flex-wrap: wrap; min-width: 0; }
 .r.tot { font-weight: 700; border-bottom: 0; }
 .num { font-variant-numeric: tabular-nums; }
@@ -1108,6 +1124,10 @@ small, .wd { color: var(--mut); }
   table.rt td:first-child[data-label="ردیف"]::before { content: attr(data-label); }
   table.rt td[colspan] { border-bottom: 0; background: transparent; margin: 0; padding: 4px 0; font-weight: 400; justify-content: flex-start; text-align: start; }
   table.rt td[colspan]::before { content: none; }
+}
+
+@media (max-width: 520px) {
+  .wd { font-size: 11px; line-height: 1.4; height: 4.2em; }
 }
 
 @media (max-width: 430px) {

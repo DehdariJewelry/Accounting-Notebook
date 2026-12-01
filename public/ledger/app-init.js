@@ -130,7 +130,7 @@ function initTouchGestures() {
 
   const getTabTrack = () => {
     if (ACTIVE_VIEW === 'people') return { list: ['list', 'search'], get: () => PEOPLE_VIEW_MODE, set: v => { PEOPLE_VIEW_MODE = v; } };
-    if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'void', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
+    if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
     if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };

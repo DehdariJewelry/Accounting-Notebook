@@ -517,7 +517,7 @@ function buildPersonStatementReport(pid, a, b) {
     : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
   B.push({ t: 'kv', rows: closeRows });
 
-  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه در بخش «باطل‌شده‌ها» نگهداری می‌شود و در این صورتحساب محاسبه نشد.', c: 'm' });
+  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه در بخش «اسناد باطل شده» (ابزار حساب) نگهداری می‌شود و در این صورتحساب محاسبه نشد.', c: 'm' });
   if (!isFinite(b) || b >= Date.now()) {
     const ob = computeOpenObligations(pid);
     if (ob.open.length) {
