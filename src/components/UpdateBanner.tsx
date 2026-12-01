@@ -33,6 +33,17 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     }
   }, [visible, hasUnsavedChanges]);
 
+  useEffect(() => {
+    if (!visible || updating) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [visible, updating, onDismiss]);
+
   if (!visible) return null;
 
   const addedList = remoteReleaseNotes?.added ?? [];
@@ -97,7 +108,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             onClick={onDismiss}
             disabled={updating}
             aria-label="بستن پیام نسخه جدید"
-            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-40"
+            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -172,7 +183,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={handleConfirmClick}
             disabled={updating}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 active:scale-[0.99] disabled:opacity-70"
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-[#1b212a] transition hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-amber-300 active:scale-[0.99] disabled:opacity-70"
           >
             <Download className="h-4 w-4 shrink-0" />
             <span>
@@ -187,7 +198,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             type="button"
             onClick={onDismiss}
             disabled={updating}
-            className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+            className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50"
           >
             بعداً
           </button>

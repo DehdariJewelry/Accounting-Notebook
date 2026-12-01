@@ -695,7 +695,7 @@ function renderPeriodSelectorBar(w, all) {
   const o = REPORT_PERIODS[w], r = getPeriodRange(o);
   const kb = (k, n) => `<button class="opt${o.k === k ? ' on' : ''}" onclick="setPeriodPreset('${w}','${k}')">${n}</button>`;
   return `<div class="card period-card"><div class="cards g4">${kb('day', 'روزانه')}${kb('week', 'هفتگی')}${kb('month', 'ماهانه')}${kb('custom', 'دلخواه')}</div>${all ? `<div class="cards" style="margin-bottom:0">${kb('all', 'همه تراکنش‌ها (از ابتدا تا امروز)')}</div>` : ''}
-  ${o.k === 'all' ? '' : `<div class="row period-step-row" style="flex-wrap:nowrap"><button class="sm" onclick="stepReportPeriod('${w}',-1)">قبلی</button><div class="eq num" style="flex:1;text-align:center;line-height:1.45">${formatPeriodLabel(r[0], r[1])}</div><button class="sm" onclick="stepReportPeriod('${w}',1)">بعدی</button></div>`}
+  ${o.k === 'all' ? '' : `<div class="row period-step-row" style="flex-wrap:nowrap"><button class="sm" onclick="stepReportPeriod('${w}',-1)">› قبلی</button><div class="eq num" style="flex:1;text-align:center;line-height:1.45">${formatPeriodLabel(r[0], r[1])}</div><button class="sm" onclick="stepReportPeriod('${w}',1)">بعدی ‹</button></div>`}
   ${o.k === 'custom' ? `<div class="duo">${renderDateFieldHtml('pa_' + w, 'از تاریخ', formatJalaliIso(o.ca))}${renderTextFieldHtml('pt_' + w, 'شروع', 'type="time" value="' + formatTimeHm(o.ca) + '"', 'n')}</div><div class="duo">${renderDateFieldHtml('pb_' + w, 'تا تاریخ', formatJalaliIso(o.cb))}${renderTextFieldHtml('pe_' + w, 'پایان', 'type="time" value="' + formatTimeHm(o.cb) + '"', 'n')}</div><button class="pri wide" onclick="applyCustomPeriod('${w}')">اعمال بازه</button>` : ''}</div>`;
 }
 
@@ -857,7 +857,7 @@ function renderSearchResults() {
     </div>`;
   }).join('') + (items.length > shown.length ? `<p class="hint">فقط ${formatNum(shown.length)} مورد اول از ${formatNum(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');
 
-  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
+  el.innerHTML = kpi + (shown.length ? '<div class="swipe-hint">سوایپ کارت به چپ: حساب شخص · به راست: ویرایش / بازگردانی</div>' : '') + (list || '<div class="card"><small>معامله‌ای با این فیلترها پیدا نشد.</small></div>');
 }
 
 function pickSearchFilterDate(fieldKey, inputId) {

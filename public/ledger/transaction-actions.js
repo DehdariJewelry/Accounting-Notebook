@@ -32,7 +32,15 @@ const buildUnifiedDocDetailLines = (t, leg2) => {
       lines.push(`ترازو ${formatNum(d.g.w)} · انگ ${d.g.st} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰ ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })}` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : ''));
     }
     if (d.duo && d.linkP) {
-      lines.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
+      let duoLine = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
+      if (d.pft === 'flex') {
+        if (d.qDiff) duoLine += ' · تراز کالا ' + (d.qDiff > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.qDiff), unitKey);
+        if (d.pf) duoLine += ' · اختلاف وجه ' + (d.pf > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.pf), 'irr');
+        else duoLine += ' · هم‌ارزش';
+      } else if (d.pf > 0) {
+        duoLine += ' · سود ' + formatUnitAmount(d.pf, 'irr');
+      }
+      lines.push(duoLine);
     }
     if (d.rcvG && typeof LEDGER_STATE !== 'undefined' && LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) {
       const rcvRow = LEDGER_STATE.tx.find(r => r.g === d.rcvG && r.k === 'recv');
@@ -102,7 +110,15 @@ const formatTxDescription = (t, leg2) => {
   if (d.to) parts.push('حواله به ' + getPersonName(d.to));
   if (d.from) parts.push('حواله از ' + getPersonName(d.from));
   if (d.duo && d.linkP && !d.lg && !d.autoRcv) {
-    parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
+    let duoPart = (t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')';
+    if (d.pft === 'flex') {
+      if (d.qDiff) duoPart += ' · تراز کالا ' + (d.qDiff > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.qDiff), d.it || t.u);
+      if (d.pf) duoPart += ' · اختلاف وجه ' + (d.pf > 0 ? '+' : '-') + formatUnitAmount(Math.abs(d.pf), 'irr');
+      else duoPart += ' · هم‌ارزش';
+    } else if (d.pf > 0) {
+      duoPart += ' · سود ' + formatUnitAmount(d.pf, 'irr');
+    }
+    parts.push(duoPart);
   }
   if (d.autoRcv) parts.push(d.duo ? 'تحویل فیزیکی کالا در معامله دوطرفه' : 'تحویل فیزیکی کالا (تأیید دریافت در خرید)');
   if (d.rf) parts.push('از: ' + d.rf);
@@ -241,23 +257,45 @@ function editTransaction(id) {
   }
 
   let pfMode0 = 'pct', pfVal0 = '', pfAmtR0 = 0, duoTotR0 = 0;
+  let duoCalcType0 = 'profit', duo2Eq0 = true, duo2RateKind0 = u0 === 'g' ? 'mz' : 'rt', duo2CurDim0 = 'tot', duo2PrevDim0 = 'rate';
+  let duo2MzR0 = 0, duo2PgR0 = 0, duo2RtR0 = 0, duo2Q0 = '', duo2TotR0 = 0;
   if (isFullDuo && otherMain) {
-    const savedMode = ['pct', 'amt', 'tot'].includes(md.pft) ? md.pft : '';
+    const od = otherMain.d || {};
     const buyTot = Math.abs(buyMain.v);
     const sellTot = Math.abs(sellMain.v);
-    const prof = md.pf != null ? Math.round(md.pf) : Math.max(0, sellTot - buyTot);
-    if (savedMode === 'pct' && md.pfv != null) {
-      pfMode0 = 'pct';
-      pfVal0 = String(md.pfv);
-    } else if (savedMode === 'tot') {
-      pfMode0 = 'tot';
-      duoTotR0 = Math.round(Math.abs(otherMain.v));
-    } else if (savedMode === 'amt') {
-      pfMode0 = 'amt';
-      pfAmtR0 = Math.round(md.pfv != null ? md.pfv : prof);
+    if (md.pft === 'flex' || od.pft === 'flex') {
+      duoCalcType0 = 'flex';
+      const otherDec = getUnitMeta(u0)[3];
+      const otherItemLeg = legs.find(r => r.g === otherMain.g && r.u === u0 && r.d && r.d.lg);
+      const otherQv = od.q != null ? od.q : Math.abs((otherItemLeg && otherItemLeg.v) || 0);
+      duo2Q0 = otherQv ? String(otherQv / 10 ** (isCoinUnit(u0) ? 0 : otherDec)) : '';
+      duo2TotR0 = Math.round(Math.abs(otherMain.v));
+      duo2Eq0 = md.duo2Eq !== undefined ? !!md.duo2Eq : Math.abs(duo2TotR0 - Math.round(Math.abs(main.v))) < 10;
+      duo2RateKind0 = md.duo2Rk || od.duo2Rk || (u0 === 'g' ? (od.m ? 'mz' : 'pg') : 'rt');
+      duo2CurDim0 = duo2Eq0 ? 'tot' : 'q';
+      duo2PrevDim0 = 'rate';
+      if (u0 === 'g') {
+        duo2MzR0 = Math.round(od.m || 0);
+        duo2PgR0 = Math.round(od.r || (duo2MzR0 ? roundMoneyByCurrency(duo2MzR0 / getMizanDivisor()) : 0));
+      } else {
+        duo2RtR0 = Math.round(od.r || 0);
+      }
     } else {
-      pfMode0 = 'amt';
-      pfAmtR0 = prof;
+      const savedMode = ['pct', 'amt', 'tot'].includes(md.pft) ? md.pft : '';
+      const prof = md.pf != null ? Math.round(md.pf) : Math.max(0, sellTot - buyTot);
+      if (savedMode === 'pct' && md.pfv != null) {
+        pfMode0 = 'pct';
+        pfVal0 = String(md.pfv);
+      } else if (savedMode === 'tot') {
+        pfMode0 = 'tot';
+        duoTotR0 = Math.round(Math.abs(otherMain.v));
+      } else if (savedMode === 'amt') {
+        pfMode0 = 'amt';
+        pfAmtR0 = Math.round(md.pfv != null ? md.pfv : prof);
+      } else {
+        pfMode0 = 'amt';
+        pfAmtR0 = prof;
+      }
     }
   }
 
@@ -285,6 +323,16 @@ function editTransaction(id) {
     pfVal: pfVal0,
     pfAmtR: pfAmtR0,
     duoTotR: duoTotR0,
+    duoCalcType: duoCalcType0,
+    duo2Eq: duo2Eq0,
+    duo2RateKind: duo2RateKind0,
+    duo2CurDim: duo2CurDim0,
+    duo2PrevDim: duo2PrevDim0,
+    duo2MzR: duo2MzR0,
+    duo2PgR: duo2PgR0,
+    duo2RtR: duo2RtR0,
+    duo2Q: duo2Q0,
+    duo2TotR: duo2TotR0,
     ret: 'person',
     edit: { ids: all.map(t => t.id), main: main.id, returnPid: x.p }
   };
@@ -335,10 +383,18 @@ function populateEditForm(x, all) {
   const qv = pmd ? (d.q != null ? d.q : Math.abs(x.v)) : Math.abs(x.v);
   if (u === 'g' && (pmd || isGoldWeightOnlyMode())) {
     if (pmd) {
-      setMoney('mz', d.m || 0);
+      const preferFpg = !!(d.rSrc === 'fpg' && d.r);
       if (isGoldAmountMode()) setMoney('tot', Math.abs(x.v));
       else { setVal('fw', String(qv / 1000)); formatNumericInput(byId('fw')); }
-      recalculateFormTotals();
+      if (preferFpg) {
+        setMoney('mz', d.m || 0);
+        setMoney('fpg', d.r);
+        FORM_STATE._goldRateSrc = 'fpg';
+        recalculateFormTotals('fpg');
+      } else {
+        setMoney('mz', d.m || 0);
+        recalculateFormTotals('mz');
+      }
       if (byId('tot') && !+byId('tot').dataset.r) setMoney('tot', Math.abs(x.v));
     } else {
       setVal('fw', String(qv / 1000));
@@ -375,7 +431,10 @@ function populateEditForm(x, all) {
   setVal('fd', formatJalaliIso(x.t));
   updateDateInputPreview('fd');
   setVal('nt', x.n || '');
-  if (FORM_STATE.duo && typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
+  if (FORM_STATE.duo) {
+    if (FORM_STATE.duoCalcType === 'flex' && typeof syncDuoFlexUi === 'function') syncDuoFlexUi(true);
+    else if (typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
+  }
   if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
 }
 
@@ -606,6 +665,7 @@ async function editTransactionDateAndNote(id) {
   });
   appendAuditLog(`ویرایش ${getPersonName(x.p)}: ${old} به ${formatJalaliIso(ts)} / ${newNote.trim()} — ${reason.trim()}`);
   saveLedger();
+  if (typeof toast === 'function') toast('تاریخ و توضیح سند با موفقیت ویرایش شد.');
   renderApp();
 }
 
@@ -632,5 +692,6 @@ async function adjustGoldLabPurity(id) {
   });
   appendAuditLog(`اصلاح آزمایش ${getPersonName(x.p)}: عیار ${last.k} به ${nk}، وزن معادل ۷۵۰ به ${ne}`);
   saveLedger();
+  if (typeof toast === 'function') toast('اصلاح آزمایش و عیار جدید ثبت شد.');
   renderApp();
 }

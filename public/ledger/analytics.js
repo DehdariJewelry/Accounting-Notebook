@@ -412,17 +412,17 @@ function formatReleaseNotesHtml(notes) {
   if (!notes || typeof notes !== 'object') return '';
   let out = '';
   if (notes.summary) {
-    out += `<div style="margin:6px 0 8px;font-size:12.5px;color:var(--a);font-weight:700;line-height:1.7">${escapeHtml(notes.summary)}</div>`;
+    out += `<div style="margin:6px 0 8px;font-size:12.5px;color:var(--ac);font-weight:700;line-height:1.7">${escapeHtml(notes.summary)}</div>`;
   }
   if (notes.added && notes.added.length) {
-    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.32);text-align:right">
-      <div style="font-size:12px;font-weight:800;color:#10b981;margin-bottom:4px">چه امکاناتی اضافه شده؟</div>
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--d) 12%,var(--hd));border:1px solid color-mix(in srgb,var(--d) 34%,transparent);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:var(--d);margin-bottom:4px">چه امکاناتی اضافه شده؟</div>
       <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.added.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
     </div>`;
   }
   if (notes.changed && notes.changed.length) {
-    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.32);text-align:right">
-      <div style="font-size:12px;font-weight:800;color:#d97706;margin-bottom:4px">چه چیزی تغییر کرده؟</div>
+    out += `<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--w) 12%,var(--hd));border:1px solid color-mix(in srgb,var(--w) 34%,transparent);text-align:right">
+      <div style="font-size:12px;font-weight:800;color:var(--w);margin-bottom:4px">چه چیزی تغییر کرده؟</div>
       <ul style="margin:0;padding:0 16px 0 0;font-size:12px;line-height:1.75">${notes.changed.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>
     </div>`;
   }
@@ -594,7 +594,7 @@ try {
         refreshHostUpdateUI();
         const verLine = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
           <b style="font-size:14px">نسخه جدید برنامه آماده است</b>
-          <span dir="ltr" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:rgba(245,158,11,.16);color:#d97706">${escapeHtml(d.remoteVersion || 'جدید')}</span>
+          <span dir="ltr" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:color-mix(in srgb,var(--w) 16%,var(--hd));color:var(--w)">${escapeHtml(d.remoteVersion || 'جدید')}</span>
         </div>`;
         const curLine = HOST_VERSION
           ? `<div class="hint" style="margin:0 0 6px">نسخه فعلی: <span dir="ltr">${escapeHtml(HOST_VERSION)}</span> ← نسخه جدید: <span dir="ltr">${escapeHtml(d.remoteVersion || '—')}</span></div>`

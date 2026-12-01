@@ -1149,5 +1149,257 @@ test('T21: Buy and Sell transactions render as a single unified document with ex
   assert.equal(res.shareHasTwoUnifiedDocs, true);
 });
 
+test('T22: Flexible equal-value Two-Sided gold trade (100g @ 1000 = 100000 sold to P1, bought from P2 @ 990/g => 101.010g) & auto-delivery', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = m => { throw new Error('unexpected alert: ' + m); };
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص اول (خریدار)', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص دوم (فروشنده)', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // Start selling 100g gold @ 1,000 per gram (= 100,000) to Person 1
+      openTransactionForm('sell', 1);
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('flex');
+
+      byId('fd').value = getTodayJalali();
+      byId('fw').value = '100';
+      setMoneyInputRial(byId('fpg'), 1000);
+      recalculateFormTotals('fpg');
+
+      // Person 2: equal-value enabled by default, enter 990 per gram -> should calculate 101.010 g
+      setMoneyInputRial(byId('duo2_pg'), 990);
+      onDuoFlexInput('pg');
+
+      const preview1 = byId('duo_prev').innerHTML;
+      const calcBeforeSave = computeTwoSidedTrade();
+      const q2InputAfterPg = byId('duo2_q').value;
+      const tot2AfterPg = +byId('duo2_tot').dataset.r;
+      const mz2AfterPg = +byId('duo2_mz').dataset.r;
+
+      await submitTransaction();
+
+      const bal1 = getPersonBalance(1);
+      const bal2 = getPersonBalance(2);
+      const netGold = (bal1.g || 0) + (bal2.g || 0);
+      const netCash = (bal1.irr || 0) + (bal2.irr || 0);
+      const pnl = computeRealizedPnl();
+
+      // Now verify a second trade with auto-delivery (duoRcv = true) delivers P2's buyQv (-101010 mg), NOT P1's -100000 mg
+      openTransactionForm('sell', 1);
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('flex');
+      toggleTwoSidedDelivery(true);
+      byId('fd').value = getTodayJalali();
+      byId('fw').value = '100';
+      setMoneyInputRial(byId('fpg'), 1000);
+      recalculateFormTotals('fpg');
+      setMoneyInputRial(byId('duo2_pg'), 990);
+      onDuoFlexInput('pg');
+      await submitTransaction();
+
+      const recvLeg = LEDGER_STATE.tx.find(t => t.k === 'recv' && t.d && t.d.autoRcv);
+      const bal2AfterRcv = getPersonBalance(2);
+
+      return {
+        q2InputAfterPg,
+        tot2AfterPg,
+        mz2AfterPg,
+        calcBuyQv: calcBeforeSave.buyQv,
+        calcSellQv: calcBeforeSave.sellQv,
+        calcQDiff: calcBeforeSave.qDiff,
+        previewHas101: preview1.includes('۱۰۱') && preview1.includes('۱٫۰۱۰'),
+        bal1Irr: bal1.irr || 0,
+        bal1G: bal1.g || 0,
+        bal2Irr: bal2.irr || 0,
+        bal2G: bal2.g || 0,
+        netGold,
+        netCash,
+        realizedGold: pnl.g ? pnl.g.p : 0,
+        recvLegV: recvLeg ? recvLeg.v : 0,
+        bal2GoldAfterRcv: bal2AfterRcv.g || 0
+      };
+    })();
+  `);
+
+  assert.equal(res.q2InputAfterPg, '101.01');
+  assert.equal(res.tot2AfterPg, 100000);
+  assert.equal(res.mz2AfterPg, 4290);
+  assert.equal(res.calcBuyQv, 101010);
+  assert.equal(res.calcSellQv, 100000);
+  assert.equal(res.calcQDiff, 1010);
+  assert.equal(res.previewHas101, true);
+  assert.equal(res.bal1Irr, 100000);
+  assert.equal(res.bal1G, -100000);
+  assert.equal(res.bal2Irr, -100000);
+  assert.equal(res.bal2G, 101010);
+  assert.equal(res.netGold, 1010);
+  assert.equal(res.netCash, 0);
+  assert.ok(Math.abs(res.realizedGold - 1000) <= 10, 'Realized PnL on 100g @ 1000 minus weighted avg 990 should be ~1,000');
+  assert.equal(res.recvLegV, -101010);
+  assert.equal(res.bal2GoldAfterRcv, 101010);
+});
+
+test('T23: Multi-driver bidirectional field calculations (mz<->pg, qty<->tot, coins integer guard, Party 1 fpg, edit round-trip)', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showPrompt = () => Promise.resolve('اصلاح نرخ');
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص الف', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص ب', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) Party 1 mizan -> fpg sync, and fpg -> mizan sync
+      openTransactionForm('sell', 1);
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('flex');
+
+      byId('fd').value = getTodayJalali();
+      byId('fw').value = '50';
+      setMoneyInputRial(byId('fpg'), 2000);
+      recalculateFormTotals('fpg');
+      const mainTotFromFpg = +byId('tot').dataset.r;
+      const mainMzFromFpg = +byId('mz').dataset.r;
+
+      // 2) Turn equal-value OFF -> edit rate & qty -> total updates; then edit tot -> qty updates
+      toggleTwoSidedEqualValue(false);
+      setMoneyInputRial(byId('duo2_pg'), 1900);
+      onDuoFlexInput('pg');
+      byId('duo2_q').value = '60';
+      onDuoFlexInput('q');
+      const totAfterRateAndQty = +byId('duo2_tot').dataset.r; // 60 * 1900 = 114000
+
+      setMoneyInputRial(byId('duo2_tot'), 152000);
+      onDuoFlexInput('tot');
+      // Since prevDim was 'rate' (pg=1900), editing tot computes q2 = 152000 / 1900 = 80
+      const qAfterTotEdit = byId('duo2_q').value;
+
+      // Submit and test edit round-trip
+      await submitTransaction();
+      const sellTx = LEDGER_STATE.tx.find(t => t.k === 'sell' && t.u === 'irr');
+      editTransaction(sellTx.id);
+      const restoredMode = FORM_STATE.duoCalcType;
+      const restoredEq = FORM_STATE.duo2Eq;
+      const restoredQ2 = byId('duo2_q') ? byId('duo2_q').value : '';
+      const restoredTot2 = byId('duo2_tot') ? +byId('duo2_tot').dataset.r : 0;
+
+      return {
+        mainTotFromFpg,
+        mainMzFromFpg,
+        totAfterRateAndQty,
+        qAfterTotEdit,
+        restoredMode,
+        restoredEq,
+        restoredQ2,
+        restoredTot2,
+        alerts
+      };
+    })();
+  `);
+
+  const hCoins = createLedgerHarness();
+  const resCoins = await hCoins.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص الف', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص ب', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      openTransactionForm('sell', 1);
+      selectFormUnit('cb1');
+      toggleTwoSidedTrade(true);
+      selectFormPerson(2, 'pid2');
+      setTwoSidedCalcType('flex');
+      byId('fd').value = getTodayJalali();
+      byId('fq').value = '10';
+      setMoneyInputRial(byId('rt'), 100000);
+      recalculateFormTotals('rt');
+      setMoneyInputRial(byId('duo2_rt'), 90000);
+      onDuoFlexInput('rt');
+      const coinAutoQ = byId('duo2_q').value; // 1000000 / 90000 = 11.111 -> rounded integer '11'
+      const coinPreview = byId('duo_prev').innerHTML;
+      snapDuoFlexCoinTotal();
+      const coinSnappedTot = +byId('duo2_tot').dataset.r; // 11 * 90000 = 990000
+
+      // Typing fractional coin manually triggers warning preview & blocked alert on submit
+      byId('duo2_q').value = '11.5';
+      onDuoFlexInput('q');
+      const badCoinPreview = byId('duo_prev').innerHTML;
+      await submitTransaction();
+
+      return {
+        coinAutoQ,
+        coinHasSnapBtn: coinPreview.includes('snapDuoFlexCoinTotal()'),
+        coinSnappedTot,
+        badCoinPreviewWarn: badCoinPreview.includes('عدد صحیح'),
+        blockedCoinAlert: alerts.some(a => a.includes('تعداد سکه در معامله شخص دوم باید عدد صحیح باشد'))
+      };
+    })();
+  `);
+
+  assert.equal(res.mainTotFromFpg, 100000);
+  assert.equal(res.mainMzFromFpg, 8660);
+  assert.equal(res.totAfterRateAndQty, 114000);
+  assert.equal(res.qAfterTotEdit, '80');
+  assert.equal(res.restoredMode, 'flex');
+  assert.equal(res.restoredEq, false);
+  assert.equal(res.restoredQ2, '80');
+  assert.equal(res.restoredTot2, 152000);
+  assert.equal(resCoins.coinAutoQ, '11');
+  assert.equal(resCoins.coinHasSnapBtn, true);
+  assert.equal(resCoins.coinSnappedTot, 990000);
+  assert.equal(resCoins.badCoinPreviewWarn, true);
+  assert.equal(resCoins.blockedCoinAlert, true);
+});
+
+test('T24: UI/UX & Persian RTL regression checks (swipe directions, swipe CSS accent edge, undefined CSS vars)', () => {
+  const cssSrc = fs.readFileSync(path.resolve(__dirname, '../public/ledger/styles.css'), 'utf8');
+  const appInitSrc = fs.readFileSync(path.resolve(__dirname, '../public/ledger/app-init.js'), 'utf8');
+  const analyticsSrc = fs.readFileSync(path.resolve(__dirname, '../public/ledger/analytics.js'), 'utf8');
+  const viewsSrc = fs.readFileSync(path.resolve(__dirname, '../public/ledger/views.js'), 'utf8');
+
+  // Undefined var(--a) removed from analytics.js
+  assert.equal(/var\(--a\)/.test(analyticsSrc), false);
+  // RTL swipe card left edge / right edge accent bar alignment
+  assert.match(cssSrc, /\.swipe-card\.sw-act-l\s*\{[^}]*inset\s+-4px\s+0\s+0\s+var\(--ac\)/);
+  assert.match(cssSrc, /\.swipe-card\.sw-act-r\s*\{[^}]*inset\s+4px\s+0\s+0\s+var\(--w\)/);
+  // Disabled hover suppression and RTL numeric isolation
+  assert.match(cssSrc, /button:not\(:disabled\):hover/);
+  assert.match(cssSrc, /\.home-time\s*\{[^}]*direction:\s*ltr;[^}]*unicode-bidi:\s*isolate/);
+  // RTL tab swipe advances left swipe (dx < 0) forward to next tab in DOM order
+  assert.match(appInitSrc, /cur\.dx\s*<\s*0\s*\?\s*idx\s*\+\s*1\s*:\s*idx\s*-\s*1/);
+  // RTL period step arrows & search hint
+  assert.ok(viewsSrc.includes('› قبلی') && viewsSrc.includes('بعدی ‹'));
+  assert.ok(viewsSrc.includes('به راست: ویرایش / بازگردانی'));
+});
+
 
 

@@ -309,6 +309,7 @@ async function confirmZeroOpeningBalanceImpl() {
   person.mt = now;
   appendAuditLog(`تأیید مانده اول دوره صفر · ${person.name}${OPENING_BAL_FORM.hasExisting ? ' (' + reason + ')' : ''}`);
   saveLedger();
+  if (typeof toast === 'function') toast('مانده اول دوره صفر ثبت و تأیید شد.');
   completeOpeningBalanceNav();
 }
 
@@ -408,6 +409,7 @@ async function submitOpeningBalanceImpl() {
   const sumStr = OPENING_BAL_FORM.items.map(it => `${formatUnitAmount(it.v, it.u)} (${it.v < 0 ? 'مغازه بدهکار' : 'مغازه بستانکار'})`).join('، ');
   appendAuditLog(`${OPENING_BAL_FORM.hasExisting ? 'ویرایش ' : ''}مانده اول دوره · ${person.name} · ${sumStr}`);
   saveLedger();
+  if (typeof toast === 'function') toast(OPENING_BAL_FORM.hasExisting ? 'تغییرات مانده اول دوره ذخیره شد.' : 'مانده اول دوره ثبت و ذخیره شد.');
   completeOpeningBalanceNav();
 }
 

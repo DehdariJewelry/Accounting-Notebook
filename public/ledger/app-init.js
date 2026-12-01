@@ -83,7 +83,7 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
-    return ['fq', 'fw', 'tot', 'mz', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
+    return ['fq', 'fw', 'fpg', 'tot', 'mz', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2', 'duo2_mz', 'duo2_pg', 'duo2_q', 'duo2_tot', 'duo2_rt'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {
     return ['np_fn', 'np_ln', 'np_biz', 'np_ph', 'np_nc', 'np_note'].some(hasVal);
@@ -261,7 +261,8 @@ function initTouchGestures() {
       if (!tr) return;
       const idx = tr.list.indexOf(tr.get());
       if (idx < 0) return;
-      const nextIdx = cur.dx > 0 ? idx + 1 : idx - 1;
+      // در چیدمان راست‌به‌چپ، تب اول در سمت راست و تب بعدی در سمت چپ است
+      const nextIdx = cur.dx < 0 ? idx + 1 : idx - 1;
       if (nextIdx >= 0 && nextIdx < tr.list.length) {
         tr.set(tr.list[nextIdx]);
         try { if (navigator.vibrate) navigator.vibrate(8); } catch (x) {}

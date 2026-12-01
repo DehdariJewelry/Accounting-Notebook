@@ -114,11 +114,11 @@ function updateCoinWeightHint() {
     : '';
 }
 
-function updatePerGramPriceHint() {
-  const e = byId('pg'), mzEl = byId('mz');
-  if (!e || !mzEl) return;
-  const m = +mzEl.dataset.r || 0;
-  e.textContent = m ? 'ارزش هر گرم طلا (۷۵۰): ' + formatUnitAmount(Math.round(m / getMizanDivisor()), 'irr') : '';
+function updatePerGramPriceHint(exactPgR) {
+  const e = byId('pg'), mzEl = byId('mz'), fpgEl = byId('fpg');
+  if (!e) return;
+  const pg = exactPgR != null ? exactPgR : (fpgEl && (+fpgEl.dataset.r || 0)) || (mzEl && (+mzEl.dataset.r || 0) ? Math.round((+mzEl.dataset.r || 0) / getMizanDivisor()) : 0);
+  e.textContent = pg ? 'ارزش هر گرم طلا (۷۵۰): ' + formatUnitAmount(pg, 'irr') : '';
 }
 
 function getConvertSourceBalance(u) {
@@ -306,29 +306,52 @@ function recalculateFormTotals(srcField) {
   const totEl = byId('tot');
   if (!totEl) return;
   if (FORM_STATE.u === 'g') {
-    updatePerGramPriceHint();
-    const m = +byId('mz').dataset.r || 0;
+    const mzEl = byId('mz'), fpgEl = byId('fpg'), div = getMizanDivisor();
+    let useFpg = false;
+    let m = mzEl ? (+mzEl.dataset.r || 0) : 0;
+    let pg = fpgEl ? (+fpgEl.dataset.r || 0) : 0;
+
+    if (srcField === 'fpg') {
+      FORM_STATE._goldRateSrc = 'fpg';
+      useFpg = true;
+      m = pg ? roundMoneyByCurrency(pg * div) : 0;
+      if (mzEl) setMoneyInputRial(mzEl, m);
+    } else if (srcField === 'mz' || !srcField) {
+      if (srcField === 'mz') FORM_STATE._goldRateSrc = 'mz';
+      pg = m ? roundMoneyByCurrency(m / div) : 0;
+      if (fpgEl) setMoneyInputRial(fpgEl, pg);
+    } else if (FORM_STATE._goldRateSrc === 'fpg' && pg > 0) {
+      useFpg = true;
+    } else {
+      pg = m ? roundMoneyByCurrency(m / div) : 0;
+      if (fpgEl && !pg) setMoneyInputRial(fpgEl, 0);
+      else if (fpgEl && m) setMoneyInputRial(fpgEl, pg);
+    }
+
+    const effPerGram = useFpg ? pg : (m ? m / div : 0);
+    updatePerGramPriceHint(useFpg ? pg : (m ? Math.round(m / div) : 0));
+
     if (isGoldAmountMode()) {
       const tt = +totEl.dataset.r || 0, fwEl = byId('fw'), eqEl = byId('eq');
-      if (m && tt) {
-        const w = Math.round(tt * getMizanDivisor() / m * 1000) / 1000;
+      if (effPerGram > 0 && tt) {
+        const w = Math.round((tt / effPerGram) * 1000) / 1000;
         fwEl.value = String(w);
         eqEl.textContent = 'وزن معادل: ' + w.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
       } else {
         fwEl.value = '';
         eqEl.textContent = '';
       }
-      refreshTwoSidedCalculations();
+      refreshTwoSidedCalculations(srcField);
       return;
     }
     const w = parseNumber(byId('fw').value);
-    if (m && w) setMoneyInputRial(totEl, roundMoneyByCurrency(w * m / getMizanDivisor()));
+    if (effPerGram > 0 && w) setMoneyInputRial(totEl, roundMoneyByCurrency(w * effPerGram));
     else setMoneyInputRial(totEl, 0);
-    refreshTwoSidedCalculations();
+    refreshTwoSidedCalculations(srcField);
     return;
   }
   const r = +byId('rt').dataset.r || 0, q = readFormQuantityData().q;
   if (r && q) setMoneyInputRial(totEl, roundMoneyByCurrency(r * q));
   else setMoneyInputRial(totEl, 0);
-  refreshTwoSidedCalculations();
+  refreshTwoSidedCalculations(srcField);
 }
