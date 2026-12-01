@@ -154,7 +154,7 @@ async function switchActiveShop(id, targetView) {
   STATE_REV_GEN++;
   BALANCE_CACHE = { g: -1, m: {} };
   NAV_STACK = [];
-  ACTIVE_VIEW = tv; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_VIEW_MODE = 'list'; PEOPLE_QUERY = ''; PEOPLE_SEARCH_FIELD = 'all'; PEOPLE_ROLE_FILTER = 'all'; PEOPLE_RECENT_FILTER = 'all'; TX_PAGE_LIMIT = 40; CHECK_STATUS_TAB = 'open'; REPORT_TAB = 'per'; ACTIVE_REPORT_DOC = null;
+  ACTIVE_VIEW = tv; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_VIEW_MODE = 'list'; PEOPLE_QUERY = ''; PEOPLE_SEARCH_FIELD = 'all'; PEOPLE_ROLE_FILTER = 'all'; PEOPLE_RECENT_FILTER = 'all'; TX_PAGE_LIMIT = 40; TX_VOID_LIMIT = 40; CHECK_STATUS_TAB = 'open'; REPORT_TAB = 'per'; ACTIVE_REPORT_DOC = null;
   SETTINGS_EDIT_LOCK = { dv: false, cw: false };
   REPORT_PERIODS.rep = { k: 'day', a: null };
   REPORT_PERIODS.pst = { k: 'all', a: null };
@@ -231,7 +231,7 @@ async function deleteShop(id) {
       STATE_REV_GEN++;
       BALANCE_CACHE = { g: -1, m: {} };
       NAV_STACK = [];
-      ACTIVE_VIEW = 'home'; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40;
+      ACTIVE_VIEW = 'home'; ACTIVE_PERSON_ID = 0; FORM_STATE = {}; PEOPLE_QUERY = ''; TX_PAGE_LIMIT = 40; TX_VOID_LIMIT = 40;
       await bootActiveShop();
     } else {
       saveShopsRegistry();

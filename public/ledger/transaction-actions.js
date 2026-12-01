@@ -1,5 +1,73 @@
-// ================= شرح تراکنش، ویرایش و ابطال =================
-const formatTxDescription = t => {
+// ================= شرح تراکنش، سند یکپارچه، ویرایش، ابطال و حذف کامل =================
+const buildUnifiedDocDetailLines = (t, leg2) => {
+  if (!t) return [];
+  if (!leg2) {
+    const s = formatTxDescription(t);
+    return s ? [s] : [];
+  }
+  const d = t.d || {}, lines = [];
+  if (t.x) lines.push(t.x);
+
+  if (t.k === 'buy' || t.k === 'sell') {
+    const qtyVal = d.q != null ? d.q : Math.abs(leg2.v);
+    const unitKey = d.it || leg2.u;
+    const itemDesc = unitKey === 'g'
+      ? (qtyVal / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلای آبشده'
+      : d.c
+        ? (d.c.toLocaleString('fa-IR') + ' عدد ' + getUnitMeta(unitKey)[1] + (d.wt ? ' · وزن کل ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''))
+        : formatUnitAmount(qtyVal, unitKey);
+    const totalIrrTxt = formatUnitAmount(Math.abs(t.v), 'irr');
+    lines.push(`${t.k === 'buy' ? 'خرید' : 'فروش'} ${itemDesc} به مبلغ کل ${totalIrrTxt}`);
+
+    const rateBits = [];
+    if (d.m) rateBits.push('مظنه ' + formatUnitAmount(d.m, 'irr') + (d.am ? ' (ورود بر اساس مبلغ)' : ''));
+    if (d.r) rateBits.push((unitKey === 'g' ? 'ارزش هر گرم ' : 'نرخ هر واحد ') + formatUnitAmount(d.r, 'irr'));
+    if (rateBits.length) lines.push(rateBits.join(' · '));
+
+    lines.push(t.k === 'buy'
+      ? `اثر حساب: طلب کالا ${formatUnitAmount(Math.abs(leg2.v), leg2.u)} · بدهی وجه ${totalIrrTxt}`
+      : `اثر حساب: بدهی کالا ${formatUnitAmount(Math.abs(leg2.v), leg2.u)} · طلب وجه ${totalIrrTxt}`);
+
+    if (d.g) {
+      lines.push(`ترازو ${formatNum(d.g.w)} · انگ ${d.g.st} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰ ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })}` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : ''));
+    }
+    if (d.duo && d.linkP) {
+      lines.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
+    }
+    if (d.rcvG && typeof LEDGER_STATE !== 'undefined' && LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) {
+      const rcvRow = LEDGER_STATE.tx.find(r => r.g === d.rcvG && r.k === 'recv');
+      if (rcvRow) {
+        const rcvDoc = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(rcvRow) : (rcvRow.doc || rcvRow.g || rcvRow.id);
+        lines.push(`تحویل فیزیکی کالا ثبت شده (سند ${rcvDoc}${rcvRow.void ? ' — باطل‌شده' : ''})`);
+      }
+    }
+  } else if (t.k === 'cv') {
+    if ((d.fromU === 'irr' && d.tu === 'g') || (d.fromU === 'g' && d.tu === 'irr')) {
+      const gVal = d.q != null ? d.q : Math.abs(leg2.v);
+      const gTxt = (gVal / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلای ۷۵۰';
+      const mVal = d.fromU === 'irr' ? (d.fq != null ? d.fq : Math.abs(t.v)) : (d.tq != null ? d.tq : Math.abs(t.v));
+      const mTxt = formatUnitAmount(mVal, 'irr');
+      lines.push(d.fromU === 'irr' ? `تبدیل مانده پولی (${mTxt}) به ${gTxt}` : `تبدیل ${gTxt} به مبلغ پولی (${mTxt})`);
+      const rateBits = [];
+      if (d.m) rateBits.push('مظنه ' + formatUnitAmount(d.m, 'irr'));
+      if (d.r) rateBits.push('ارزش هر گرم ' + formatUnitAmount(d.r, 'irr'));
+      if (rateBits.length) lines.push(rateBits.join(' · '));
+      if (d.refDoc) lines.push('بابت معامله سند ' + d.refDoc);
+    } else if (d.tu) {
+      lines.push('تبدیل ' + (d.fq ? formatUnitAmount(d.fq, d.fromU) : getUnitMeta(d.fromU || leg2.u)[1]) + ' به ' + formatUnitAmount(d.tq, d.tu) + (d.cvMode === 'val' ? ' (بر اساس ارزش لحظه‌ای)' : '') + (d.ck ? ' · عیار ' + formatNum(d.ck) : '') + (d.eq ? ' · معادل ۷۵۰: ' + d.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم' : ''));
+      if (d.eqIrr) lines.push('ارزش معادل ' + formatUnitAmount(d.eqIrr, 'irr'));
+      if (d.tr && d.tu) lines.push('نرخ ' + getUnitMeta(d.tu)[1] + ' ' + formatUnitAmount(d.tr, 'irr'));
+    }
+  }
+
+  if (d.edOf) lines.push('ویرایش‌شده');
+  if (t.n) lines.push('توضیح: ' + t.n);
+  if (t.vr) lines.push('دلیل ابطال: ' + t.vr);
+  return lines;
+};
+
+const formatTxDescription = (t, leg2) => {
+  if (leg2) return buildUnifiedDocDetailLines(t, leg2).join(' · ');
   const d = t.d || {}, parts = [];
   if (t.x) parts.push(t.x);
   if (d.lg && d.fromU) parts.push((TX_LABELS[t.k] || '') + ' · تبدیل از ' + (d.fq ? formatUnitAmount(d.fq, d.fromU) : getUnitMeta(d.fromU)[1]) + (d.eqIrr ? ' · معادل ' + formatUnitAmount(d.eqIrr, 'irr') : ''));
@@ -50,6 +118,52 @@ const formatTxDescription = t => {
   if (t.vr) parts.push('دلیل ابطال: ' + t.vr);
   return parts.join(' · ');
 };
+
+function groupUnifiedDocuments(txList) {
+  const byKey = new Map();
+  txList.forEach(t => {
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = byKey.get(key);
+      if (!arr) { arr = []; byKey.set(key, arr); }
+      arr.push(t);
+    }
+  });
+
+  const pairMap = new Map();
+  byKey.forEach((arr, key) => {
+    if (arr.length !== 2) return;
+    const primary = arr.find(r => (r.u === 'irr' && r.d && r.d.it) || (r.k === 'cv' && !(r.d && r.d.lg) && r.d && r.d.tu));
+    const secondary = arr.find(r => r !== primary && ((r.d && r.d.lg) || r.u !== 'irr'));
+    if (!primary || !secondary) return;
+    const legs = arr.slice().sort((a, b) => a.t - b.t || a.id - b.id);
+    pairMap.set(key, {
+      main: primary,
+      leg2: secondary,
+      legs,
+      firstLeg: legs[0],
+      lastLeg: legs[legs.length - 1]
+    });
+  });
+
+  const emitted = new Set();
+  const docs = [];
+  txList.forEach(t => {
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      const pair = pairMap.get(key);
+      if (pair) {
+        if (!emitted.has(key)) {
+          emitted.add(key);
+          docs.push(pair);
+        }
+        return;
+      }
+    }
+    docs.push({ main: t, leg2: null, legs: [t], firstLeg: t, lastLeg: t });
+  });
+  return docs;
+}
 
 const getTxEditGroupId = x => (x.d && x.d.adj) ? null : x.g; // ردیف اصلاحی جداگانه ابطال/ویرایش می‌شود
 
@@ -311,18 +425,26 @@ async function toggleVoidTransaction(id) {
     if (!isConfirmKeyword(c2)) return showAlert('کلمه «تایید» وارد نشد؛ تغییر مانده اول دوره لغو شد.');
   }
 
-  const linkedGroup = (newVoid && !own && x.d && x.d.linkG && LEDGER_STATE.tx.some(t => t.g === x.d.linkG && !t.void)) ? x.d.linkG : 0;
+  const linkedGroup = (!own && x.d && x.d.linkG && LEDGER_STATE.tx.some(t => t.g === x.d.linkG && (newVoid ? !t.void : !!t.void))) ? x.d.linkG : 0;
   const alsoLinked = linkedGroup
-    ? await showConfirm(`این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`)
+    ? await showConfirm(newVoid
+        ? `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان باطل شود؟`
+        : `این ردیف بخشی از یک معامله دوطرفه با «${getPersonName(x.d.linkP)}» است. معامله طرف مقابل هم هم‌زمان بازگردانی شود؟`)
     : false;
-  const linkedRcvG = (!own && x.d && x.d.rcvG) ? x.d.rcvG : 0;
+  const rcvGSet = new Set();
+  if (!own && x.d && x.d.rcvG) rcvGSet.add(x.d.rcvG);
+  if (alsoLinked && linkedGroup) {
+    LEDGER_STATE.tx.forEach(t => {
+      if (t.g === linkedGroup && t.d && t.d.rcvG) rcvGSet.add(t.d.rcvG);
+    });
+  }
 
   const now = Date.now();
   LEDGER_STATE.tx.forEach(t => {
     const isTarget = t.id === id;
     const isSibling = !own && x.g && t.g === x.g;
-    const isLinkedDuo = alsoLinked && t.g === linkedGroup && !t.void;
-    const isLinkedAutoRcv = linkedRcvG && t.g === linkedRcvG && (newVoid ? !t.void : t.void);
+    const isLinkedDuo = alsoLinked && t.g === linkedGroup && (newVoid ? !t.void : !!t.void);
+    const isLinkedAutoRcv = rcvGSet.size && rcvGSet.has(t.g) && (newVoid ? !t.void : !!t.void);
     const isAdjChild = isSibling && !!(t.d && t.d.adj);
 
     if (isTarget || isSibling || isLinkedDuo || isLinkedAutoRcv) {
@@ -384,11 +506,76 @@ async function toggleVoidTransaction(id) {
 
   appendAuditLog((newVoid ? 'ابطال ' : 'بازگردانی ') + (TX_LABELS[x.k] || 'تراکنش') + ' ' + getPersonName(x.p) + (reason ? ' — ' + reason : ''));
   saveLedger();
+  if (typeof toast === 'function') {
+    toast(newVoid ? 'معامله باطل شد و به بخش «باطل‌شده‌ها» منتقل شد.' : 'معامله بازگردانی شد و به «کارنامه» برگشت.');
+  }
+  renderApp();
+}
+
+async function permanentlyDeleteTransaction(id) {
+  const x = LEDGER_STATE.tx.find(t => t.id === id);
+  if (!x) return;
+  if (!x.void) return showAlert('فقط تراکنش‌های باطل‌شده را می‌توان به‌صورت کامل حذف کرد.');
+  const own = !!(x.d && x.d.adj);
+
+  const sameGroupRows = LEDGER_STATE.tx.filter(t => t.void && (t.id === id || (!own && x.g != null && t.g === x.g && !(t.d && t.d.adj))));
+  const sameGroupIds = new Set(sameGroupRows.map(t => t.id));
+
+  // بررسی وابستگی‌های فعال پیش از حذف همیشگی
+  const activeAdj = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.adj && sameGroupIds.has(t.d.adj));
+  if (activeAdj) return showAlert('این سند دارای ردیف فعال «اصلاح آزمایش» است؛ ابتدا آن ردیف را ابطال کنید.');
+
+  const activeBounce = LEDGER_STATE.tx.find(t => !t.void && t.k === 'bounce' && t.d && sameGroupIds.has(t.d.rev));
+  if (activeBounce) return showAlert('این سند دارای ردیف فعال «برگشت چک» است و تا زمان ابطال آن قابل حذف کامل نیست.');
+
+  const docNum = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(x) : (x.doc || String(x.g || x.id));
+  if (!await showConfirm(`حذف کامل و همیشگی سند ${docNum} (${TX_LABELS[x.k] || 'تراکنش'})؟\nاین عملیات برگشت‌ناپذیر است و سابقه آن از بخش «باطل‌شده‌ها» هم پاک می‌شود.`)) {
+    return;
+  }
+  const confirmKw = await showPrompt(`تأیید نهایی حذف کامل سند ${docNum} — برای ادامه، کلمه «تایید» را بنویسید:`, '');
+  if (confirmKw === null) return;
+  if (!isConfirmKeyword(confirmKw)) return showAlert('کلمه «تایید» وارد نشد؛ حذف کامل انجام نشد.');
+
+  const deleteIds = new Set(sameGroupIds);
+  const rcvGs = new Set();
+  const bnIds = new Set();
+  sameGroupRows.forEach(r => {
+    if (r.d && r.d.rcvG) rcvGs.add(r.d.rcvG);
+    if (r.d && r.d.bnId) bnIds.add(r.d.bnId);
+  });
+
+  if (!own && x.d && x.d.linkG) {
+    const linkedVoidRows = LEDGER_STATE.tx.filter(t => t.void && t.g === x.d.linkG);
+    if (linkedVoidRows.length) {
+      const alsoLinked = await showConfirm(`معامله طرف مقابل («${getPersonName(x.d.linkP)}») هم در «باطل‌شده‌ها» است. آن را هم هم‌زمان به‌صورت کامل حذف کنم؟`);
+      if (alsoLinked) {
+        linkedVoidRows.forEach(r => {
+          deleteIds.add(r.id);
+          if (r.d && r.d.rcvG) rcvGs.add(r.d.rcvG);
+          if (r.d && r.d.bnId) bnIds.add(r.d.bnId);
+        });
+      }
+    }
+  }
+
+  LEDGER_STATE.tx.forEach(t => {
+    if (!t.void) return;
+    if (rcvGs.has(t.g) || bnIds.has(t.id) || (t.d && t.d.adj && deleteIds.has(t.d.adj)) || (t.k === 'bounce' && t.d && deleteIds.has(t.d.rev))) {
+      deleteIds.add(t.id);
+    }
+  });
+
+  LEDGER_STATE.tx = LEDGER_STATE.tx.filter(t => !deleteIds.has(t.id));
+  appendAuditLog(`حذف کامل سند باطل‌شده ${docNum} (${TX_LABELS[x.k] || 'تراکنش'}) ${getPersonName(x.p)}`);
+  saveLedger();
+  if (typeof toast === 'function') toast('معامله از بخش «باطل‌شده‌ها» به‌صورت کامل حذف شد.');
   renderApp();
 }
 
 async function editTransactionDateAndNote(id) {
-  const x = LEDGER_STATE.tx.find(t => t.id === id), G = getTxEditGroupId(x), pickedDate = await openCalendarPicker(formatJalaliIso(x.t));
+  const x = LEDGER_STATE.tx.find(t => t.id === id);
+  if (!x || x.void) return showAlert('معامله باطل‌شده قابل ویرایش نیست؛ ابتدا از بخش «باطل‌شده‌ها» آن را بازگردانی کنید.');
+  const G = getTxEditGroupId(x), pickedDate = await openCalendarPicker(formatJalaliIso(x.t));
   if (pickedDate === null) return;
   const tsTest = parseJalaliDate(pickedDate, x.t);
   if (!tsTest) return showAlert('تاریخ نامعتبر است.');

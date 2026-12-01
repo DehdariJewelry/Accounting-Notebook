@@ -428,12 +428,18 @@ function buildPersonShareSummary() {
   if (lines.length === 3) lines.push('تسویه‌شده');
   const w = computeGoldWeightSummary(b);
   if (Math.abs(w.g) > 1e-9) lines.push('', 'جمع وزنی خالص: ' + formatNum(Math.abs(w.g)) + ' گرم (' + formatBalanceDirection(w.g) + ')');
-  const tx = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void).sort((a, b2) => b2.t - a.t || b2.id - a.id).slice(0, 10);
-  if (tx.length) {
-    lines.push('', 'آخرین تراکنش‌ها:');
-    tx.forEach(t => {
-      const tag = t.d && t.d.bn ? ' [برگشت خورد — بدون اثر]' : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
-      lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
+  const docs = groupUnifiedDocuments(LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void).sort((a, b2) => b2.t - a.t || b2.id - a.id)).slice(0, 10);
+  if (docs.length) {
+    lines.push('', 'آخرین اسناد:');
+    docs.forEach(doc => {
+      const t = doc.main, leg2 = doc.leg2;
+      if (leg2) {
+        const det = buildUnifiedDocDetailLines(t, leg2).slice(0, 2).join(' · ');
+        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(leg2.v, leg2.u)} ⇄ ${formatUnitAmount(t.v, t.u)}${det ? ' — ' + det : ''}`);
+      } else {
+        const tag = t.d && t.d.bn ? ' [برگشت خورد — بدون اثر]' : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
+        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
+      }
     });
   }
   return lines.join('\n');

@@ -39,6 +39,7 @@ function restoreNavSnapshot(entry) {
   if (entry.settingsTab) SETTINGS_TAB = entry.settingsTab;
   if (entry.repTab && typeof REPORT_TAB !== 'undefined') REPORT_TAB = entry.repTab;
   TX_PAGE_LIMIT = 40;
+  TX_VOID_LIMIT = 40;
   renderApp();
   const mainEl = byId('m');
   if (mainEl) mainEl.scrollTop = 0;
@@ -76,6 +77,7 @@ function navigateTo(view, personId, opts) {
   ACTIVE_VIEW = view;
   if (personId) ACTIVE_PERSON_ID = personId;
   TX_PAGE_LIMIT = 40;
+  TX_VOID_LIMIT = 40;
   renderApp();
   const mainEl = byId('m');
   if (mainEl) mainEl.scrollTop = 0;

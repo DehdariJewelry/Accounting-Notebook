@@ -963,4 +963,191 @@ test('T19: Consent-only update policy and manual Settings update buttons sync cl
   assert.match(res.alerts[1], /آخرین نسخه برنامه هستید/);
 });
 
+test('T20: Voiding moves transaction from کارنامه to باطل‌شده‌ها, supports restore & irreversible permanent delete', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showPrompt = () => Promise.resolve('اشتباه در مبلغ');
+      showConfirm = () => Promise.resolve(true);
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'فروشنده اول', ob: { st: 'ok' } },
+        { id: 2, name: 'خریدار دوم', ob: { st: 'ok' } }
+      ];
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, doc: '1405-0001', t: 1000, k: 'buy', p: 1, u: 'irr', v: -1000000000, d: { it: 'cb1', q: 10, c: 10, wt: 81.33, r: 100000000, rcvG: 2 } },
+        { id: 2, g: 1, doc: '1405-0001', t: 1001, k: 'buy', p: 1, u: 'cb1', v: 10, d: { lg: 1, wt: 81.33 } },
+        { id: 3, g: 2, doc: '1405-0002', t: 1002, k: 'recv', p: 1, u: 'cb1', v: -10, d: { autoRcv: 1, linkBuyG: 1 } },
+        { id: 4, g: 3, doc: '1405-0003', t: 2000, k: 'recv', p: 1, u: 'irr', v: -50000000, d: { pm: 'نقد' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      ACTIVE_VIEW = 'person';
+      ACTIVE_PERSON_ID = 1;
+
+      // Before void: 2 docs in کارنامه, 0 in باطل‌شده‌ها
+      PERSON_TAB = 'tx';
+      const txHtmlBefore = renderPersonView();
+      PERSON_TAB = 'void';
+      const voidHtmlBefore = renderPersonView();
+
+      // Guard: permanent delete on active tx is blocked
+      await permanentlyDeleteTransaction(1);
+      const txCountAfterBlockedDelete = LEDGER_STATE.tx.length;
+
+      // Void buy doc (id 1) -> moves to باطل‌شده‌ها
+      await toggleVoidTransaction(1);
+      const balAfterVoid = getPersonBalance(1);
+      PERSON_TAB = 'tx';
+      const txHtmlAfterVoid = renderPersonView();
+      PERSON_TAB = 'void';
+      const voidHtmlAfterVoid = renderPersonView();
+
+      // Guard: editing date/note on voided tx is blocked
+      await editTransactionDateAndNote(1);
+
+      // Restore from باطل‌شده‌ها -> returns to کارنامه
+      await toggleVoidTransaction(1);
+      const balAfterRestore = getPersonBalance(1);
+      PERSON_TAB = 'tx';
+      const txHtmlAfterRestore = renderPersonView();
+      PERSON_TAB = 'void';
+      const voidHtmlAfterRestore = renderPersonView();
+
+      // Void again: wrong confirmation keyword must abort permanent delete, then 'تایید' succeeds
+      await toggleVoidTransaction(1);
+      showPrompt = () => Promise.resolve('حذف');
+      await permanentlyDeleteTransaction(1);
+      const countAfterWrongKeyword = LEDGER_STATE.tx.length;
+
+      showPrompt = () => Promise.resolve('تایید');
+      await permanentlyDeleteTransaction(1);
+      const remainingIds = LEDGER_STATE.tx.map(t => t.id);
+      const hasDeleteAudit = LEDGER_STATE.log.some(l => l.a && l.a.includes('حذف کامل سند باطل‌شده'));
+
+      return {
+        alerts,
+        txTabBefore: txHtmlBefore.includes('کارنامه (۳)') && txHtmlBefore.includes('باطل‌شده‌ها (۰)'),
+        voidTabBeforeEmpty: voidHtmlBefore.includes('معامله باطل‌شده‌ای برای این شخص وجود ندارد'),
+        txCountAfterBlockedDelete,
+        balIrrAfterVoid: balAfterVoid.irr || 0,
+        balCb1AfterVoid: balAfterVoid.cb1 || 0,
+        txTabAfterVoid: txHtmlAfterVoid.includes('کارنامه (۱)') && txHtmlAfterVoid.includes('باطل‌شده‌ها (۲)') && !txHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱'),
+        voidTabHasDocAndActions: voidHtmlAfterVoid.includes('۱۴۰۵-۰۰۰۱') && voidHtmlAfterVoid.includes('بازگردانی به کارنامه') && voidHtmlAfterVoid.includes('حذف کامل') && voidHtmlAfterVoid.includes('اشتباه در مبلغ'),
+        balIrrAfterRestore: balAfterRestore.irr || 0,
+        balCb1AfterRestore: balAfterRestore.cb1 || 0,
+        txTabAfterRestore: txHtmlAfterRestore.includes('کارنامه (۳)') && txHtmlAfterRestore.includes('۱۴۰۵-۰۰۰۱'),
+        voidTabAfterRestoreEmpty: voidHtmlAfterRestore.includes('باطل‌شده‌ها (۰)'),
+        countAfterWrongKeyword,
+        remainingIds,
+        hasDeleteAudit
+      };
+    })();
+  `);
+
+  assert.equal(res.txTabBefore, true);
+  assert.equal(res.voidTabBeforeEmpty, true);
+  assert.equal(res.txCountAfterBlockedDelete, 4);
+  assert.equal(res.balIrrAfterVoid, -50000000);
+  assert.equal(res.balCb1AfterVoid, 0);
+  assert.equal(res.txTabAfterVoid, true);
+  assert.equal(res.voidTabHasDocAndActions, true);
+  assert.equal(res.balIrrAfterRestore, -1050000000);
+  assert.equal(res.balCb1AfterRestore, 0);
+  assert.equal(res.txTabAfterRestore, true);
+  assert.equal(res.voidTabAfterRestoreEmpty, true);
+  assert.equal(res.countAfterWrongKeyword, 4);
+  assert.equal(JSON.stringify(res.remainingIds), JSON.stringify([4]));
+  assert.equal(res.hasDeleteAudit, true);
+  assert.ok(res.alerts.some(a => a.includes('کلمه «تایید» وارد نشد')));
+});
+
+test('T21: Buy and Sell transactions render as a single unified document with exact details across ledger, search, statements, reports, and share text', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, name: 'همکار طلا', ob: { st: 'ok' } }];
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, doc: '1405-0010', t: 10000, k: 'buy', p: 1, u: 'irr', v: -1000000000, d: { it: 'cb1', q: 10, c: 10, wt: 81.33, r: 100000000 } },
+        { id: 2, g: 1, doc: '1405-0010', t: 10001, k: 'buy', p: 1, u: 'cb1', v: 10, d: { lg: 1, wt: 81.33 } },
+        { id: 3, g: 2, doc: '1405-0011', t: 20000, k: 'sell', p: 1, u: 'irr', v: 300000000, d: { it: 'g', q: 5000, r: 60000000, m: 259908000 } },
+        { id: 4, g: 2, doc: '1405-0011', t: 20001, k: 'sell', p: 1, u: 'g', v: -5000, d: { lg: 1 } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      ACTIVE_VIEW = 'person';
+      ACTIVE_PERSON_ID = 1;
+      PERSON_TAB = 'tx';
+      const personHtml = renderPersonView();
+      const cardCount = (personHtml.match(/class="tx swipe-card/g) || []).length;
+      const hasNoLegacyCommitPhrase = !personHtml.includes('تعهد کالا');
+
+      const coinAmtTxt = formatUnitAmount(10, 'cb1');
+      const buyCashTxt = formatUnitAmount(1000000000, 'irr');
+      const goldAmtTxt = formatUnitAmount(5000, 'g');
+
+      // Search results
+      TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+      renderSearchResults();
+      const srchHtml = byId('srch-res').innerHTML;
+      const srchCardCount = (srchHtml.match(/class="tx swipe-card/g) || []).length;
+
+      // Person Statement & Period Report
+      const pstRep = buildPersonStatementReport(1, 0, Infinity);
+      const pstHtml = renderReportHtml(pstRep);
+      const pstTxt = renderReportTxt(pstRep);
+      const pstCsv = pstRep.csv();
+      const pstTableBlock = pstRep.blocks.find(b => b.t === 'tbl' && b.cols && b.cols[0] && b.cols[0].h === 'ردیف / سند');
+
+      const perRep = buildPeriodReport(0, Infinity, 'گزارش جامع');
+      const perTableBlock = perRep.blocks.find(b => b.t === 'tbl' && b.cols && b.cols[0] && b.cols[0].h === 'زمان / شماره سند');
+
+      // Share text
+      const shareTxt = buildPersonShareSummary();
+
+      return {
+        rawTxCount: LEDGER_STATE.tx.length,
+        cardCount,
+        hasNoLegacyCommitPhrase,
+        hasUnifiedTabCount: personHtml.includes('کارنامه (۲)'),
+        hasPairValsInCard: personHtml.includes('tx-pair-vals') && personHtml.includes(coinAmtTxt) && personHtml.includes(buyCashTxt),
+        hasRateAndEffectInCard: personHtml.includes('نرخ هر واحد') && personHtml.includes('اثر حساب: طلب کالا'),
+        srchCardCount,
+        srchHasNoLegacyCommit: !srchHtml.includes('تعهد کالا'),
+        srchHasPairVals: srchHtml.includes('tx-pair-vals') && srchHtml.includes(goldAmtTxt),
+        pstRowCount: pstTableBlock ? pstTableBlock.rows.length : -1,
+        perRowCount: perTableBlock ? perTableBlock.rows.length : -1,
+        pstHtmlNoLegacyCommit: !pstHtml.includes('تعهد کالا'),
+        pstTxtHasBothAmounts: pstTxt.includes(coinAmtTxt) && pstTxt.includes(buyCashTxt),
+        pstCsvRowCount: pstCsv.length,
+        shareHasTwoUnifiedDocs: (shareTxt.match(/\\[سند /g) || []).length === 2 && shareTxt.includes('⇄') && !shareTxt.includes('تعهد کالا')
+      };
+    })();
+  `);
+
+  assert.equal(res.rawTxCount, 4);
+  assert.equal(res.cardCount, 2);
+  assert.equal(res.hasNoLegacyCommitPhrase, true);
+  assert.equal(res.hasUnifiedTabCount, true);
+  assert.equal(res.hasPairValsInCard, true);
+  assert.equal(res.hasRateAndEffectInCard, true);
+  assert.equal(res.srchCardCount, 2);
+  assert.equal(res.srchHasNoLegacyCommit, true);
+  assert.equal(res.srchHasPairVals, true);
+  assert.equal(res.pstRowCount, 2);
+  assert.equal(res.perRowCount, 2);
+  assert.equal(res.pstHtmlNoLegacyCommit, true);
+  assert.equal(res.pstTxtHasBothAmounts, true);
+  assert.ok(res.pstCsvRowCount >= 5);
+  assert.equal(res.shareHasTwoUnifiedDocs, true);
+});
+
+
 

@@ -113,6 +113,53 @@ function buildChronologicalLedger(a, b, pid) {
   return { rows, open, cur, voided };
 }
 
+function groupChronologicalLedgerDocs(rows) {
+  const byKey = new Map();
+  rows.forEach(r => {
+    const t = r.t;
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = byKey.get(key);
+      if (!arr) { arr = []; byKey.set(key, arr); }
+      arr.push(r);
+    }
+  });
+
+  const pairMap = new Map();
+  byKey.forEach((arr, key) => {
+    if (arr.length !== 2) return;
+    const primaryRow = arr.find(r => (r.t.u === 'irr' && r.t.d && r.t.d.it) || (r.t.k === 'cv' && !(r.t.d && r.t.d.lg) && r.t.d && r.t.d.tu));
+    const secondaryRow = arr.find(r => r !== primaryRow && ((r.t.d && r.t.d.lg) || r.t.u !== 'irr'));
+    if (!primaryRow || !secondaryRow) return;
+    const lastRow = arr[arr.length - 1];
+    pairMap.set(key, {
+      t: primaryRow.t,
+      leg2: secondaryRow.t,
+      ef: arr.every(r => r.ef),
+      after: lastRow.after
+    });
+  });
+
+  const emitted = new Set();
+  const docs = [];
+  rows.forEach(r => {
+    const t = r.t;
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      const pair = pairMap.get(key);
+      if (pair) {
+        if (!emitted.has(key)) {
+          emitted.add(key);
+          docs.push(pair);
+        }
+        return;
+      }
+    }
+    docs.push(r);
+  });
+  return docs;
+}
+
 function formatBalanceLines(sn) {
   return LEDGER_STATE.units.map(u => u[0]).filter(k => sn[k]).map(k => `${formatUnitAmount(sn[k], k)} — ${formatBalanceDirection(sn[k])}`);
 }
@@ -137,17 +184,25 @@ function formatNetValuationLine(sn) {
 const getRowTone = t => t.v > 0 ? 'd' : 'c';
 
 function buildStatementTableRowCells(r, withPerson, n) {
-  const t = r.t;
+  const t = r.t, leg2 = r.leg2 || null;
   const pendNote = t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده';
-  const detText = formatTxDescription(t);
-  const det = detText + (r.ef ? '' : (detText ? ' · ' : '') + pendNote);
+  const detText = leg2 ? buildUnifiedDocDetailLines(t, leg2).join('\n') : formatTxDescription(t);
+  const det = detText + (r.ef ? '' : (detText ? '\n' : '') + pendNote);
   const docTag = 'سند ' + formatTxDocNumber(t);
   const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
+  const amountCell = leg2
+    ? {
+        lines: [
+          { x: formatUnitAmount(leg2.v, leg2.u), c: r.ef ? getRowTone(leg2) : 'w', b: 1 },
+          { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 }
+        ]
+      }
+    : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
   return [
     withPerson ? { x: timeCell } : { x: toPersianDigits(n) + '\n' + docTag },
     withPerson ? { x: getPersonName(t.p), b: 1 } : { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) },
     { x: TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), b: 1 },
-    { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 },
+    amountCell,
     { x: det || '—', c: 'm' },
     makeBalanceCell(r.after)
   ];
@@ -191,7 +246,7 @@ function buildExportSpanDates(a, b, rows) {
 }
 
 function buildPeriodReport(a, b, title) {
-  const L = buildChronologicalLedger(a, b, 0), R = L.rows, R_DISP = R.slice().reverse(), eff = R.filter(r => r.ef), ops = countOperationsByKind(R), act = {};
+  const L = buildChronologicalLedger(a, b, 0), R = L.rows, R_DISP = R.slice().reverse(), R_DOC_DISP = groupChronologicalLedgerDocs(R).reverse(), eff = R.filter(r => r.ef), ops = countOperationsByKind(R), act = {};
   R.forEach(r => { act[r.t.p] = 1; });
   const span = buildExportSpanDates(a, b, R);
   const M = { title, sub: ['مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
@@ -291,12 +346,12 @@ function buildPeriodReport(a, b, title) {
     );
   }
 
-  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب هر شخص پس از هر ردیف (جدیدترین در ابتدا)' });
-  if (R_DISP.length) {
+  B.push({ t: 'h', x: 'ریز اسناد و مانده حساب هر شخص پس از هر سند (جدیدترین در ابتدا)' });
+  if (R_DOC_DISP.length) {
     B.push({
       t: 'tbl',
-      cols: [{ h: 'زمان / شماره سند', w: 1.25 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این ردیف', w: 2.7 }],
-      rows: R_DISP.map(r => buildStatementTableRowCells(r, true))
+      cols: [{ h: 'زمان / شماره سند', w: 1.25 }, { h: 'شخص', w: 1.3 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.1 }, { h: 'مانده حساب شخص پس از این سند', w: 2.7 }],
+      rows: R_DOC_DISP.map(r => buildStatementTableRowCells(r, true))
     });
   } else {
     B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
@@ -392,7 +447,7 @@ function buildPeriodReport(a, b, title) {
 }
 
 function buildPersonStatementReport(pid, a, b) {
-  const L = buildChronologicalLedger(a, b, pid), p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse();
+  const L = buildChronologicalLedger(a, b, pid), p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse(), R_DOC_DISP = groupChronologicalLedgerDocs(R).reverse();
   const open = cloneNonZeroMap(L.open[pid] !== undefined ? L.open[pid] : (L.cur[pid] || {}));
   const close = cloneNonZeroMap(L.cur[pid] || {});
   const span = buildExportSpanDates(a, b, R);
@@ -410,12 +465,12 @@ function buildPersonStatementReport(pid, a, b) {
     : [['وضعیت مانده ابتدا', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
   B.push({ t: 'kv', rows: openRows });
 
-  B.push({ t: 'h', x: 'ریز تراکنش‌ها و مانده حساب پس از هر ردیف (جدیدترین در ابتدا)' });
-  if (R_DISP.length) {
+  B.push({ t: 'h', x: 'ریز اسناد و مانده حساب پس از هر سند (جدیدترین در ابتدا)' });
+  if (R_DOC_DISP.length) {
     B.push({
       t: 'tbl',
-      cols: [{ h: 'ردیف / سند', w: 1 }, { h: 'زمان', w: 1.1 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.15 }, { h: 'مانده حساب پس از این ردیف', w: 2.65 }],
-      rows: R_DISP.map((r, i) => buildStatementTableRowCells(r, false, i + 1))
+      cols: [{ h: 'ردیف / سند', w: 1 }, { h: 'زمان', w: 1.1 }, { h: 'نوع', w: 0.95 }, { h: 'مقدار', w: 1.65 }, { h: 'جزئیات', w: 2.15 }, { h: 'مانده حساب پس از این سند', w: 2.65 }],
+      rows: R_DOC_DISP.map((r, i) => buildStatementTableRowCells(r, false, i + 1))
     });
   } else {
     B.push({ t: 'p', x: 'در این بازه تراکنشی ثبت نشده است.', c: 'm' });
@@ -462,7 +517,7 @@ function buildPersonStatementReport(pid, a, b) {
     : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
   B.push({ t: 'kv', rows: closeRows });
 
-  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه نمایش داده نشد.', c: 'm' });
+  if (L.voided.length) B.push({ t: 'p', x: toPersianDigits(L.voided.length) + ' ردیف باطل‌شده در این بازه در بخش «باطل‌شده‌ها» نگهداری می‌شود و در این صورتحساب محاسبه نشد.', c: 'm' });
   if (!isFinite(b) || b >= Date.now()) {
     const ob = computeOpenObligations(pid);
     if (ob.open.length) {
@@ -735,9 +790,11 @@ function buildAllBalancesReport() {
 }
 
 // خروجی‌ها: HTML، TXT، CSV، PNG، PDF
-const getCellText = c => typeof c === 'object' && c ? c.x : c;
+const getCellText = c => (c && Array.isArray(c.lines)) ? c.lines.map(l => l.x).join('\n') : (typeof c === 'object' && c ? c.x : c);
 const getCellTone = c => typeof c === 'object' && c && c.c ? c.c : '';
-const getCellHtml = c => escapeHtml(getCellText(c)).replace(/\n/g, '<br>');
+const getCellHtml = c => (c && Array.isArray(c.lines))
+  ? c.lines.map(l => `<span class="${l.c || ''}" style="${l.b ? 'font-weight:700;' : ''}display:block">${escapeHtml(l.x)}</span>`).join('')
+  : escapeHtml(getCellText(c)).replace(/\n/g, '<br>');
 
 function renderReportHtml(m, lim) {
   lim = lim || 300;
@@ -977,15 +1034,30 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
       };
       hdr();
       b.rows.forEach((r, ri) => {
-        const cl = r.map((c, i) => wrapLines(getCellText(c), cw[i] - 14, F(15, typeof c === 'object' && c && c.b)));
+        const cl = r.map((c, i) => {
+          if (c && Array.isArray(c.lines)) {
+            const out = [];
+            c.lines.forEach(ln => {
+              wrapLines(ln.x, cw[i] - 14, F(15, ln.b)).forEach(text => out.push({ text, c: ln.c, b: ln.b }));
+            });
+            return out;
+          }
+          return wrapLines(getCellText(c), cw[i] - 14, F(15, typeof c === 'object' && c && c.b));
+        });
         const h = Math.max(1, ...cl.map(l => l.length)) * 21 + 10;
         if (y + h > PH - P - 30) { newPage(); hdr(); }
         cx.fillStyle = ri % 2 ? '#f7f9fc' : '#ffffff';
         cx.fillRect(P, y, TW, h);
         let xr = W - P;
         r.forEach((c, i) => {
-          const col = COL[getCellTone(c)] || COL.k, bold = typeof c === 'object' && c && c.b;
-          cl[i].forEach((l, li) => T(l, xr - 7, y + 5 + li * 21, 15, bold, col));
+          const defCol = COL[getCellTone(c)] || COL.k, defBold = typeof c === 'object' && c && c.b;
+          cl[i].forEach((l, li) => {
+            if (typeof l === 'object' && l) {
+              T(l.text, xr - 7, y + 5 + li * 21, 15, l.b != null ? l.b : defBold, COL[l.c] || defCol);
+            } else {
+              T(l, xr - 7, y + 5 + li * 21, 15, defBold, defCol);
+            }
+          });
           xr -= cw[i];
         });
         drawVerts(y, h, '#e2e8f0');

@@ -379,33 +379,67 @@ function buildTxAfterBalanceMap(pid) {
 
 const renderLegendHtml = () => '<div class="lg"><span class="d">● سبز: طلب ما</span><span class="c">● قرمز: بدهی ما</span><span class="w">● نارنجی: معلق</span></div>';
 
-const renderTransactionCard = (t, R, AF) => {
+const renderTransactionCard = (docOrTx, R, AF) => {
+  const t = docOrTx && docOrTx.main ? docOrTx.main : docOrTx;
+  const leg2 = docOrTx && docOrTx.leg2 ? docOrTx.leg2 : null;
+  const lastLeg = docOrTx && docOrTx.lastLeg ? docOrTx.lastLeg : t;
   const r = R ? R[t.id] : null;
-  const own = ['buy', 'sell', 'open', 'cv', 'tr'].includes(t.k);
   const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
-  const af = AF ? AF[t.id] : null;
-  const ob = r > 0
-    ? `<small class="${t.v > 0 ? 'd' : 'c'}">${t.v > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}: <b class="num">${formatUnitAmount(r, t.u)}</b> از ${formatUnitAmount(t.v, t.u)}</small>`
-    : (r === 0 && own && !t.void ? '<small class="d">تسویه شد</small>' : '');
-  const noEffLabel = t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده';
-  const aft = af
-    ? `<div class="aft"><div class="lbl">مانده حساب پس از این ردیف${af.ef ? '' : noEffLabel}</div>${renderBalanceBadgeList(af.after)}</div>`
-    : (t.void ? '<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.</small></div>' : '');
+  const af = AF && !t.void ? AF[lastLeg.id] : null;
 
-  const leftAct = canE ? 'ویرایش' : 'تاریخ / توضیح';
-  const rightAct = t.void ? 'بازگردانی' : 'ابطال';
+  const obParts = [];
+  if (!t.void) {
+    const obLegs = leg2 ? [leg2, t] : [t];
+    let anySettled = false;
+    obLegs.forEach(leg => {
+      const rem = R ? R[leg.id] : null;
+      const own = ['buy', 'sell', 'open', 'cv', 'tr'].includes(leg.k);
+      if (rem > 0) {
+        const unitNote = leg2 ? ` (${getUnitMeta(leg.u)[1]})` : '';
+        obParts.push(`<small class="${leg.v > 0 ? 'd' : 'c'}">${leg.v > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}${unitNote}: <b class="num">${formatUnitAmount(rem, leg.u)}</b> از ${formatUnitAmount(leg.v, leg.u)}</small>`);
+      } else if (rem === 0 && own) {
+        anySettled = true;
+      }
+    });
+    if (!obParts.length && anySettled) obParts.push('<small class="d">تسویه شد</small>');
+  }
+  const obHtml = obParts.length ? `<div>${obParts.join('<br>')}</div>` : '';
+
+  const noEffLabel = t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده';
+  const aft = t.void
+    ? `<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.${t.mt ? ' · زمان ابطال: ' + formatJalaliDateTime(t.mt) : ''}</small></div>`
+    : (af ? `<div class="aft"><div class="lbl">مانده حساب پس از این سند${af.ef ? '' : noEffLabel}</div>${renderBalanceBadgeList(af.after)}</div>` : '');
+
+  const valsHtml = leg2
+    ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
+    : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
+
+  const detHtml = leg2
+    ? `<div class="tx-det-list">${buildUnifiedDocDetailLines(t, leg2).map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
+    : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
+
+  const labId = (t.d && t.d.g && !t.d.adj) ? t.id : (leg2 && leg2.d && leg2.d.g && !leg2.d.adj ? leg2.id : 0);
+  const actsHtml = t.void
+    ? `<button class="ok sm" onclick="toggleVoidTransaction(${t.id})">بازگردانی به کارنامه</button><button class="sm badf" onclick="permanentlyDeleteTransaction(${t.id})">حذف کامل</button>`
+    : `${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">ابطال</button>${labId ? `<button class="sm" onclick="adjustGoldLabPurity(${labId})">اصلاح آزمایش</button>` : ''}`;
+
+  const leftAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
+  const rightAct = t.void ? 'حذف کامل' : 'ابطال';
   return `<div class="swipe-slot tx-slot sw-danger">
     <div class="swipe-bg" aria-hidden="true">
       <div class="swipe-act r">${leftAct}</div>
       <div class="swipe-act l">${rightAct}</div>
     </div>
-    <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><div class="r1"><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b><span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span><span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span><small>${formatJalaliDateTime(t.t)}</small></div>${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}${ob ? `<div>${ob}</div>` : ''}${aft}<div class="acts">${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">${t.void ? 'بازگردانی' : 'ابطال'}</button>${t.d && t.d.g && !t.d.adj && !t.void ? `<button class="sm" onclick="adjustGoldLabPurity(${t.id})">اصلاح آزمایش</button>` : ''}</div></div>
+    <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><div class="r1">${valsHtml}<span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}<span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span><small>${formatJalaliDateTime(t.t)}</small></div>${detHtml}${obHtml}${aft}<div class="acts">${actsHtml}</div></div>
   </div>`;
 };
 
 function renderPersonView() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID), b = getPersonBalance(ACTIVE_PERSON_ID);
-  const L = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID).sort((a, b2) => b2.t - a.t || b2.id - a.id);
+  const activeRaw = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void).sort((a, b2) => b2.t - a.t || b2.id - a.id);
+  const voidRaw = LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && t.void).sort((a, b2) => b2.t - a.t || b2.id - a.id);
+  const activeDocs = groupUnifiedDocuments(activeRaw);
+  const voidDocs = groupUnifiedDocuments(voidRaw);
   const OB = computeOpenObligations(ACTIVE_PERSON_ID), AF = buildTxAfterBalanceMap(ACTIVE_PERSON_ID);
   const obPend = p.ob && p.ob.st === 'pending';
   const obZero = p.ob && p.ob.st === 'zero';
@@ -420,7 +454,8 @@ function renderPersonView() {
   const tabs = `<div class="subtabs">
     <button type="button" class="${PERSON_TAB === 'ops' ? 'on' : ''}" onclick="PERSON_TAB='ops';renderApp()">حساب و عملیات</button>
     <button type="button" class="${PERSON_TAB === 'ob' ? 'on' : ''}" onclick="PERSON_TAB='ob';renderApp()">مانده اول دوره${obPend ? ' ●' : ''}</button>
-    <button type="button" class="${PERSON_TAB === 'tx' ? 'on' : ''}" onclick="PERSON_TAB='tx';renderApp()">کارنامه (${formatNum(L.length)})</button>
+    <button type="button" class="${PERSON_TAB === 'tx' ? 'on' : ''}" onclick="PERSON_TAB='tx';renderApp()">کارنامه (${formatNum(activeDocs.length)})</button>
+    <button type="button" class="${PERSON_TAB === 'void' ? 'on' : ''}" onclick="PERSON_TAB='void';renderApp()">باطل‌شده‌ها (${formatNum(voidDocs.length)})</button>
     <button type="button" class="${PERSON_TAB === 'tools' ? 'on' : ''}" onclick="PERSON_TAB='tools';renderApp()">ابزار حساب</button>
   </div>`;
 
@@ -462,10 +497,18 @@ function renderPersonView() {
   } else if (PERSON_TAB === 'tx') {
     body = `<div class="mob-scroll">
       ${renderOpenObligationsCard(OB)}
-      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(L.length)} ردیف</small></div>
-      ${L.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال / بازگردانی</div>' : ''}
-      <div class="tx-grid">${L.slice(0, TX_PAGE_LIMIT).map(t => renderTransactionCard(t, OB.rem, AF)).join('') || '<div class="card"><small>هنوز تراکنشی ثبت نشده.</small></div>'}</div>
-      ${L.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ ردیف دیگر (${formatNum(L.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
+      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">کارنامه تراکنش‌ها</h3><small>${formatNum(activeDocs.length)} سند</small></div>
+      ${activeDocs.length ? '<div class="swipe-hint">سوایپ به چپ: ویرایش · سوایپ به راست: ابطال و انتقال به «باطل‌شده‌ها»</div>' : ''}
+      <div class="tx-grid">${activeDocs.slice(0, TX_PAGE_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<div class="card"><small>تراکنش فعالی ثبت نشده.</small></div>'}</div>
+      ${activeDocs.length > TX_PAGE_LIMIT ? `<button class="wide" onclick="TX_PAGE_LIMIT+=40;renderApp()">نمایش ۴۰ سند دیگر (${formatNum(activeDocs.length - TX_PAGE_LIMIT)} مانده)</button>` : ''}
+    </div>`;
+  } else if (PERSON_TAB === 'void') {
+    body = `<div class="mob-scroll">
+      <div class="top" style="margin:2px 0 6px"><h3 style="margin:0">معاملات باطل‌شده</h3><small>${formatNum(voidDocs.length)} سند</small></div>
+      <div class="callout"><small>اسناد باطل‌شده در مانده حساب شخص تأثیری ندارند. می‌توانید هر سند را به «کارنامه» بازگردانید یا به‌صورت کامل و همیشگی حذف کنید.</small></div>
+      ${voidDocs.length ? '<div class="swipe-hint">سوایپ به چپ: بازگردانی به کارنامه · سوایپ به راست: حذف کامل</div>' : ''}
+      <div class="tx-grid">${voidDocs.slice(0, TX_VOID_LIMIT).map(doc => renderTransactionCard(doc, OB.rem, AF)).join('') || '<div class="card"><small>معامله باطل‌شده‌ای برای این شخص وجود ندارد.</small></div>'}</div>
+      ${voidDocs.length > TX_VOID_LIMIT ? `<button class="wide" onclick="TX_VOID_LIMIT+=40;renderApp()">نمایش ۴۰ سند باطل‌شده دیگر (${formatNum(voidDocs.length - TX_VOID_LIMIT)} مانده)</button>` : ''}
     </div>`;
   } else {
     body = `<div class="mob-scroll">
@@ -708,6 +751,15 @@ function filterTransactions(q) {
     }
   });
 
+  const leg2ByPrimaryId = {};
+  const findPairedLeg2 = t => {
+    if (!t || (t.d && t.d.adj) || t.g == null || !['buy', 'sell', 'cv'].includes(t.k)) return null;
+    if (leg2ByPrimaryId[t.id] !== undefined) return leg2ByPrimaryId[t.id];
+    const match = LEDGER_STATE.tx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && !!x.void === !!t.void && !(x.d && x.d.adj) && ((x.d && x.d.lg) || x.u !== 'irr')) || null;
+    leg2ByPrimaryId[t.id] = match;
+    return match;
+  };
+
   const items = LEDGER_STATE.tx
     .filter(t => {
       if (!showV && t.void) return false;
@@ -730,11 +782,13 @@ function filterTransactions(q) {
         const pObj2 = t.d && t.d.to ? peopleById[t.d.to] : null;
         const pObj3 = t.d && t.d.from ? peopleById[t.d.from] : null;
         const pObj4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
+        const leg2 = findPairedLeg2(t);
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
         const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
-        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t)).includes(nq);
-        if (!hitPerson && !hitParty && !hitDoc && !hitNote) return false;
+        const hitUnit = leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq);
+        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2)).includes(nq);
+        if (!hitPerson && !hitParty && !hitDoc && !hitUnit && !hitNote) return false;
       }
       if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
       if (tsA && t.t < tsA) return false;
@@ -774,20 +828,31 @@ function renderSearchResults() {
 
   const list = shown.map(t => {
     const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
+    const leg2 = (!(t.d && t.d.adj) && t.g != null && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
+      ? LEDGER_STATE.tx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && !!x.void === !!t.void && !(x.d && x.d.adj) && ((x.d && x.d.lg) || x.u !== 'irr'))
+      : null;
+    const valsHtml = leg2
+      ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
+      : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
+    const detHtml = leg2
+      ? `<div class="tx-det-list">${buildUnifiedDocDetailLines(t, leg2).map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
+      : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
+    const srchRightAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
     return `<div class="swipe-slot tx-slot">
       <div class="swipe-bg" aria-hidden="true">
         <div class="swipe-act r">حساب شخص</div>
-        <div class="swipe-act l">${canE ? 'ویرایش' : 'تاریخ / توضیح'}</div>
+        <div class="swipe-act l">${srchRightAct}</div>
       </div>
       <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}" data-srch="1">
         <div class="r1">
-          <b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>
+          ${valsHtml}
           <span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
+          ${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}
           <span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span>
           <button type="button" class="sm" onclick="navigateTo('person',${t.p})">${escapeHtml(getPersonName(t.p))}</button>
           <small>${formatJalaliDateTime(t.t)}</small>
         </div>
-        ${formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : ''}
+        ${detHtml}
       </div>
     </div>`;
   }).join('') + (items.length > shown.length ? `<p class="hint">فقط ${formatNum(shown.length)} مورد اول از ${formatNum(items.length)} نتیجه نمایش داده شده است؛ با تاریخ یا نام دقیق‌تر فیلتر کنید.</p>` : '');

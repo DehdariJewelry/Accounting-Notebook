@@ -1,5 +1,5 @@
 // ================= توابع کمکی و قالب‌بندی =================
-let ACTIVE_VIEW = 'home', ACTIVE_PERSON_ID = 0, FORM_STATE = {}, PEOPLE_VIEW_MODE = 'list', PEOPLE_QUERY = '', PEOPLE_SEARCH_FIELD = 'all', PEOPLE_ROLE_FILTER = 'all', PEOPLE_RECENT_FILTER = 'all', PEOPLE_SORT_MODE = 'recent', TX_PAGE_LIMIT = 40, CHECK_STATUS_TAB = 'open';
+let ACTIVE_VIEW = 'home', ACTIVE_PERSON_ID = 0, FORM_STATE = {}, PEOPLE_VIEW_MODE = 'list', PEOPLE_QUERY = '', PEOPLE_SEARCH_FIELD = 'all', PEOPLE_ROLE_FILTER = 'all', PEOPLE_RECENT_FILTER = 'all', PEOPLE_SORT_MODE = 'recent', TX_PAGE_LIMIT = 40, TX_VOID_LIMIT = 40, CHECK_STATUS_TAB = 'open';
 
 const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toLatinDigits = s => String(s || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
