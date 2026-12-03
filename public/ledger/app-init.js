@@ -84,6 +84,15 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
+    if (FORM_STATE.multiIrr && Array.isArray(FORM_STATE.multiItems)) {
+      if (FORM_STATE.multiItems.some((it, i) => {
+        const qEl = byId('mi_q_' + i), bEl = byId('mi_b_' + i), ckEl = byId('mi_ck_' + i);
+        const amt = qEl ? (+qEl.dataset.r || 0) : (+it.amtR || 0);
+        const bVal = bEl ? String(bEl.value || '').trim() : String(it.b || '').trim();
+        const ckVal = ckEl ? String(ckEl.value || '').trim() : String(it.ck || '').trim();
+        return amt > 0 || bVal.length > 0 || ckVal.length > 0;
+      })) return true;
+    }
     return ['fq', 'fw', 'tot', 'mz', 'grt', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {

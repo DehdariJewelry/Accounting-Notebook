@@ -1,6 +1,36 @@
 // ================= شرح تراکنش، سند یکپارچه، ویرایش، ابطال و حذف کامل =================
-const buildUnifiedDocDetailLines = (t, leg2) => {
+const isMultiMoneyLeg = t => !!(t && t.g != null && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
+
+const buildUnifiedDocDetailLines = (t, leg2, legs) => {
   if (!t) return [];
+  if (legs && legs.length > 1 && !leg2) {
+    const lines = [];
+    if (t.x) lines.push(t.x);
+    const totalV = legs.reduce((s, r) => s + Math.abs(r.v), 0);
+    const effV = legs.reduce((s, r) => s + (isEffectiveTx(r) ? Math.abs(r.v) : 0), 0);
+    const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+    let hdr = `تعداد ${toPersianDigits(legs.length)} مورد ${kindLbl} در یک سند · مجموع کل ${formatUnitAmount(totalV, 'irr')}`;
+    if (effV !== totalV) {
+      hdr += ` · مؤثر در حساب ${formatUnitAmount(effV, 'irr')}`;
+    }
+    lines.push(hdr);
+    legs.forEach((r, idx) => {
+      const rd = r.d || {};
+      const pmLbl = normalizePaymentMethod(rd.pm || 'نقد');
+      let ckTxt = '';
+      if (pmLbl === 'چک') {
+        ckTxt = (rd.ck ? ' شماره ' + toPersianDigits(rd.ck) : '') +
+          (rd.cd ? ' · سررسید ' + formatJalaliText(rd.cd) : '') +
+          (rd.bn ? ' · برگشت خورد' : rd.cl ? ' · وصول شد' : rd.pend ? ' · در انتظار وصول' : '');
+      }
+      const bTxt = rd.b ? ' · بابت ' + rd.b : '';
+      lines.push(`${toPersianDigits(idx + 1)}. ${formatUnitAmount(Math.abs(r.v), 'irr')} · ${pmLbl}${ckTxt}${bTxt}`);
+    });
+    if (legs.some(r => r.d && r.d.edOf)) lines.push('ویرایش‌شده');
+    if (t.n) lines.push('توضیح: ' + t.n);
+    if (t.vr) lines.push('دلیل ابطال: ' + t.vr);
+    return lines;
+  }
   if (!leg2) {
     const s = formatTxDescription(t);
     return s ? [s] : [];
@@ -66,8 +96,8 @@ const buildUnifiedDocDetailLines = (t, leg2) => {
   return lines;
 };
 
-const formatTxDescription = (t, leg2) => {
-  if (leg2) return buildUnifiedDocDetailLines(t, leg2).join(' · ');
+const formatTxDescription = (t, leg2, legs) => {
+  if (leg2 || (legs && legs.length > 1)) return buildUnifiedDocDetailLines(t, leg2, legs).join(' · ');
   const d = t.d || {}, parts = [];
   if (t.x) parts.push(t.x);
   if (d.lg && d.fromU) parts.push((TX_LABELS[t.k] || '') + ' · تبدیل از ' + (d.fq ? formatUnitAmount(d.fq, d.fromU) : getUnitMeta(d.fromU)[1]) + (d.eqIrr ? ' · معادل ' + formatUnitAmount(d.eqIrr, 'irr') : ''));
@@ -121,23 +151,29 @@ const formatTxDescription = (t, leg2) => {
 
 function groupUnifiedDocuments(txList) {
   const byKey = new Map();
+  const multiByKey = new Map();
   txList.forEach(t => {
     if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
       arr.push(t);
+    } else if (isMultiMoneyLeg(t)) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = multiByKey.get(key);
+      if (!arr) { arr = []; multiByKey.set(key, arr); }
+      arr.push(t);
     }
   });
 
-  const pairMap = new Map();
+  const groupMap = new Map();
   byKey.forEach((arr, key) => {
     if (arr.length !== 2) return;
     const primary = arr.find(r => (r.u === 'irr' && r.d && r.d.it) || (r.k === 'cv' && !(r.d && r.d.lg) && r.d && r.d.tu));
     const secondary = arr.find(r => r !== primary && ((r.d && r.d.lg) || r.u !== 'irr'));
     if (!primary || !secondary) return;
     const legs = arr.slice().sort((a, b) => a.t - b.t || a.id - b.id);
-    pairMap.set(key, {
+    groupMap.set(key, {
       main: primary,
       leg2: secondary,
       legs,
@@ -146,16 +182,30 @@ function groupUnifiedDocuments(txList) {
     });
   });
 
+  multiByKey.forEach((arr, key) => {
+    if (arr.length <= 1) return;
+    if (!arr.every(r => r.k === arr[0].k)) return;
+    const legs = arr.slice().sort((a, b) => a.t - b.t || a.id - b.id);
+    groupMap.set(key, {
+      main: legs[0],
+      leg2: null,
+      legs,
+      isMultiIrr: true,
+      firstLeg: legs[0],
+      lastLeg: legs[legs.length - 1]
+    });
+  });
+
   const emitted = new Set();
   const docs = [];
   txList.forEach(t => {
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isMultiMoneyLeg(t))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
-      const pair = pairMap.get(key);
-      if (pair) {
+      const doc = groupMap.get(key);
+      if (doc) {
         if (!emitted.has(key)) {
           emitted.add(key);
-          docs.push(pair);
+          docs.push(doc);
         }
         return;
       }
@@ -199,16 +249,24 @@ function editTransaction(id) {
   });
 
   const all = LEDGER_STATE.tx.filter(t => !t.void && (t.id === x.id || (t.g != null && groupSet.has(t.g))));
+  if (all.some(t => t.d && t.d.bn)) return showAlert('چک برگشتی قابل ویرایش نیست.');
   const legs = all.filter(t => !(t.d && t.d.adj));
   const buyMain = legs.find(t => t.k === 'buy' && t.u === 'irr' && t.d && t.d.it);
   const sellMain = legs.find(t => t.k === 'sell' && t.u === 'irr' && t.d && t.d.it);
   const rcvLeg = legs.find(t => t.k === 'recv' && t.d && t.d.autoRcv);
   const isFullDuo = !!(buyMain && sellMain);
 
+  const multiIrrLegs = !isFullDuo && isMultiMoneyLeg(x)
+    ? legs.filter(t => isMultiMoneyLeg(t) && t.k === x.k).sort((a, b) => a.t - b.t || a.id - b.id)
+    : [];
+  const isMultiEdit = multiIrrLegs.length > 1;
+
   let main = x, otherMain = null;
   if (isFullDuo) {
     if (x.g === sellMain.g) { main = sellMain; otherMain = buyMain; }
     else { main = buyMain; otherMain = sellMain; }
+  } else if (isMultiEdit) {
+    main = multiIrrLegs[0];
   } else if (x.d && x.d.autoRcv && buyMain) {
     main = buyMain;
   } else {
@@ -277,6 +335,24 @@ function editTransaction(id) {
     }
   }
 
+  const editMultiItems = isMultiEdit
+    ? multiIrrLegs.map(r => {
+        const rd = r.d || {};
+        return {
+          amtR: Math.round(Math.abs(r.v)),
+          pm: normalizePaymentMethod(rd.pm || 'حواله بانکی'),
+          cm: rd.pend ? 'clear' : 'now',
+          b: rd.b || '',
+          ck: rd.ck || '',
+          cd: rd.cd ? formatJalaliIso(rd.cd) : '',
+          origCdTs: rd.cd || 0,
+          origCl: rd.cl || 0,
+          origPend: !!rd.pend,
+          bn: rd.bn || 0
+        };
+      })
+    : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }];
+
   NAV_STACK.push(snapshotNavEntry(['form', 'newperson', 'newshop', 'openbal'].includes(ACTIVE_VIEW)));
   ACTIVE_VIEW = 'form';
   FORM_STATE = {
@@ -294,6 +370,10 @@ function editTransaction(id) {
     cm: md.pend ? 'clear' : 'now',
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
+    multiIrr: isMultiEdit,
+    multiItems: editMultiItems,
+    multiDefPm: isMultiEdit ? editMultiItems[0].pm : 'حواله بانکی',
+    multiDefB: '',
     party: md.rf || md.pt || '',
     duo: isFullDuo,
     duoMode: duoMode0,
@@ -382,11 +462,17 @@ function populateEditForm(x, all) {
       formatNumericInput(byId('fw'));
     }
   } else if (u === 'irr') {
-    setMoney('fq', Math.abs(x.v));
-    setVal('fb', d.b || '');
-    if (normalizePaymentMethod(d.pm) === 'چک') {
-      setVal('fck', d.ck || '');
-      if (d.cd) { setVal('fcd', formatJalaliIso(d.cd)); updateDateInputPreview('fcd'); }
+    if (FORM_STATE.multiIrr) {
+      if (typeof renderMultiMoneyList === 'function') renderMultiMoneyList();
+      else if (typeof restoreMultiMoneyDom === 'function') restoreMultiMoneyDom();
+      if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
+    } else {
+      setMoney('fq', Math.abs(x.v));
+      setVal('fb', d.b || '');
+      if (normalizePaymentMethod(d.pm) === 'چک') {
+        setVal('fck', d.ck || '');
+        if (d.cd) { setVal('fcd', formatJalaliIso(d.cd)); updateDateInputPreview('fcd'); }
+      }
     }
   } else {
     setVal('fq', String(qv / 10 ** (isCoinUnit() ? 0 : dec)));
@@ -535,23 +621,26 @@ async function toggleVoidTransactionImpl(id) {
     }
   }
 
-  // همگام‌سازی چک اصلی و ردیف برگشت چک
-  if (freshX.d && freshX.d.bn) {
-    let foundBounce = false;
-    LEDGER_STATE.tx.forEach(t => {
-      if (t.k === 'bounce' && t.d && (t.d.rev === freshX.id || t.id === freshX.d.bnId)) {
-        foundBounce = true;
-        t.void = newVoid;
-        t.mt = now;
-        if (newVoid) t.vr = reason + ' (همگام با ابطال چک)';
-        else delete t.vr;
+  // همگام‌سازی چک اصلی و ردیف برگشت چک در کل سند
+  const syncedRows = LEDGER_STATE.tx.filter(t => t.id === id || (!own && freshX.g != null && t.g === freshX.g));
+  syncedRows.forEach(row => {
+    if (row.d && row.d.bn) {
+      let foundBounce = false;
+      LEDGER_STATE.tx.forEach(t => {
+        if (t.k === 'bounce' && t.d && (t.d.rev === row.id || t.id === row.d.bnId)) {
+          foundBounce = true;
+          t.void = newVoid;
+          t.mt = now;
+          if (newVoid) t.vr = reason + ' (همگام با ابطال چک)';
+          else delete t.vr;
+        }
+      });
+      if (!newVoid && !foundBounce && !row.d.pend) {
+        delete row.d.bn;
+        delete row.d.bnId;
       }
-    });
-    if (!newVoid && !foundBounce && !freshX.d.pend) {
-      delete freshX.d.bn;
-      delete freshX.d.bnId;
     }
-  }
+  });
   if (freshX.k === 'bounce' && freshX.d && freshX.d.rev) {
     const orig = LEDGER_STATE.tx.find(t => t.id === freshX.d.rev);
     if (orig && orig.d) {

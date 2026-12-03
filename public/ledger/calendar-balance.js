@@ -62,12 +62,21 @@ function getPeopleTxHistoryIndex() {
   const ensure = id => (map[id] || (map[id] = { txCount: 0, lastTs: 0, lastTx: null, parts: [] }));
 
   const primaryByG = {};
+  const batchByPidG = {};
   LEDGER_STATE.tx.forEach(t => {
-    if (!t.void && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+    if (t.void) return;
+    if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
       primaryByG[t.g] = 1;
+    }
+    if (t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr') {
+      const bKey = (t.p || 0) + '|' + t.g;
+      let arr = batchByPidG[bKey];
+      if (!arr) { arr = []; batchByPidG[bKey] = arr; }
+      arr.push(t);
     }
   });
 
+  const countedDocByPid = {};
   LEDGER_STATE.tx.forEach(t => {
     if (t.void) return;
     if (t.d && t.d.lg && t.g != null && primaryByG[t.g]) return;
@@ -101,7 +110,12 @@ function getPeopleTxHistoryIndex() {
       if (!pid) return;
       const entry = ensure(pid);
       if (pid === t.p) {
-        entry.txCount += 1;
+        const docKey = t.g != null ? (t.p + '|' + t.g) : ('id|' + t.id);
+        const bList = t.g != null ? batchByPidG[docKey] : null;
+        if (!bList || bList.length <= 1 || !countedDocByPid[docKey]) {
+          entry.txCount += 1;
+          countedDocByPid[docKey] = 1;
+        }
         if (t.t > entry.lastTs || (t.t === entry.lastTs && entry.lastTx && t.id > entry.lastTx.id)) {
           entry.lastTs = t.t;
           entry.lastTx = t;
@@ -121,11 +135,19 @@ function getPeopleTxHistoryIndex() {
     if (e.lastTx) {
       const lt = e.lastTx;
       const lbl = TX_LABELS[lt.k] || (lt.v > 0 ? 'پرداخت' : 'دریافت');
-      const unitAmt = (lt.d && lt.d.it)
-        ? `${formatUnitAmount(lt.v, lt.u)} (${getUnitMeta(lt.d.it)[1]})`
-        : formatUnitAmount(lt.v, lt.u);
-      const pmTag = lt.d && lt.d.pm ? ' · ' + normalizePaymentMethod(lt.d.pm) : '';
-      e.lastSummary = `${lbl} ${unitAmt}${pmTag} · سند ${formatTxDocNumber(lt)}`;
+      const bList = (lt.g != null && !(lt.d && lt.d.adj) && !(lt.d && lt.d.rev) && !(lt.d && lt.d.autoRcv) && (lt.k === 'recv' || lt.k === 'pay') && lt.u === 'irr')
+        ? batchByPidG[(lt.p || 0) + '|' + lt.g]
+        : null;
+      if (bList && bList.length > 1 && bList.every(r => r.k === lt.k && r.u === 'irr')) {
+        const totV = bList.reduce((s, r) => s + r.v, 0);
+        e.lastSummary = `${lbl} ${formatUnitAmount(totV, 'irr')} (${toPersianDigits(bList.length)} مورد) · سند ${formatTxDocNumber(lt)}`;
+      } else {
+        const unitAmt = (lt.d && lt.d.it)
+          ? `${formatUnitAmount(lt.v, lt.u)} (${getUnitMeta(lt.d.it)[1]})`
+          : formatUnitAmount(lt.v, lt.u);
+        const pmTag = lt.d && lt.d.pm ? ' · ' + normalizePaymentMethod(lt.d.pm) : '';
+        e.lastSummary = `${lbl} ${unitAmt}${pmTag} · سند ${formatTxDocNumber(lt)}`;
+      }
     } else {
       e.lastSummary = '';
     }

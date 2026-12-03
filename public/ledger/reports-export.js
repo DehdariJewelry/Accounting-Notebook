@@ -117,6 +117,7 @@ function buildChronologicalLedger(a, b, pid) {
 
 function groupChronologicalLedgerDocs(rows) {
   const byKey = new Map();
+  const multiByKey = new Map();
   rows.forEach(r => {
     const t = r.t;
     if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
@@ -124,20 +125,40 @@ function groupChronologicalLedgerDocs(rows) {
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
       arr.push(r);
+    } else if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = multiByKey.get(key);
+      if (!arr) { arr = []; multiByKey.set(key, arr); }
+      arr.push(r);
     }
   });
 
-  const pairMap = new Map();
+  const docMap = new Map();
   byKey.forEach((arr, key) => {
     if (arr.length !== 2) return;
     const primaryRow = arr.find(r => (r.t.u === 'irr' && r.t.d && r.t.d.it) || (r.t.k === 'cv' && !(r.t.d && r.t.d.lg) && r.t.d && r.t.d.tu));
     const secondaryRow = arr.find(r => r !== primaryRow && ((r.t.d && r.t.d.lg) || r.t.u !== 'irr'));
     if (!primaryRow || !secondaryRow) return;
     const lastRow = arr[arr.length - 1];
-    pairMap.set(key, {
+    docMap.set(key, {
       t: primaryRow.t,
       leg2: secondaryRow.t,
       ef: arr.every(r => r.ef),
+      after: lastRow.after
+    });
+  });
+
+  multiByKey.forEach((arr, key) => {
+    if (arr.length <= 1) return;
+    if (!arr.every(r => r.t.k === arr[0].t.k)) return;
+    const sorted = arr.slice().sort((a, b) => a.t.t - b.t.t || a.t.id - b.t.id);
+    const lastRow = sorted[sorted.length - 1];
+    docMap.set(key, {
+      t: sorted[0].t,
+      leg2: null,
+      legs: sorted.map(r => r.t),
+      ef: sorted.every(r => r.ef),
+      partialEf: sorted.some(r => r.ef) && !sorted.every(r => r.ef),
       after: lastRow.after
     });
   });
@@ -146,13 +167,13 @@ function groupChronologicalLedgerDocs(rows) {
   const docs = [];
   rows.forEach(r => {
     const t = r.t;
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
-      const pair = pairMap.get(key);
-      if (pair) {
+      const doc = docMap.get(key);
+      if (doc) {
         if (!emitted.has(key)) {
           emitted.add(key);
-          docs.push(pair);
+          docs.push(doc);
         }
         return;
       }
@@ -186,12 +207,17 @@ function formatNetValuationLine(sn) {
 const getRowTone = t => t.v > 0 ? 'd' : 'c';
 
 function buildStatementTableRowCells(r, withPerson, n) {
-  const t = r.t, leg2 = r.leg2 || null;
-  const pendNote = t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده';
-  const detText = leg2 ? buildUnifiedDocDetailLines(t, leg2).join('\n') : formatTxDescription(t);
+  const t = r.t, leg2 = r.leg2 || null, legs = r.legs && r.legs.length > 1 ? r.legs : null;
+  const isMultiIrr = !!(legs && !leg2);
+  const hasAnyBn = isMultiIrr ? legs.some(x => x.d && x.d.bn) : !!(t.d && t.d.bn);
+  const pendNote = isMultiIrr
+    ? (r.partialEf ? 'بخشی از این سند (چک در انتظار وصول / برگشتی) هنوز در حساب نیامده' : (hasAnyBn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده'))
+    : (t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده');
+  const detText = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, legs).join('\n') : formatTxDescription(t);
   const det = detText + (r.ef ? '' : (detText ? '\n' : '') + pendNote);
   const docTag = 'سند ' + formatTxDocNumber(t);
   const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
+  const totalMultiSigned = isMultiIrr ? legs.reduce((s, x) => s + x.v, 0) : 0;
   const amountCell = leg2
     ? {
         lines: [
@@ -199,7 +225,14 @@ function buildStatementTableRowCells(r, withPerson, n) {
           { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 }
         ]
       }
-    : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
+    : isMultiIrr
+      ? {
+          lines: [
+            { x: formatUnitAmount(totalMultiSigned, 'irr'), c: r.ef ? getRowTone(t) : 'w', b: 1 },
+            { x: 'مجموع ' + toPersianDigits(legs.length) + ' مورد', c: 'm' }
+          ]
+        }
+      : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
   return [
     withPerson ? { x: timeCell } : { x: toPersianDigits(n) + '\n' + docTag },
     withPerson ? { x: getPersonName(t.p), b: 1 } : { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) },

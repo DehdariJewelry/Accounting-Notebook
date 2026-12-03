@@ -211,6 +211,10 @@ function openTransactionForm(mode, pid, ret) {
     dir: 'd',
     pm: 'نقد',
     goldCoin: false,
+    multiIrr: false,
+    multiItems: [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
+    multiDefPm: 'حواله بانکی',
+    multiDefB: '',
     party: '',
     duo: false,
     duoRcv: false,
@@ -280,6 +284,12 @@ function switchTransactionMode(mode) {
     cm: FORM_STATE.cm || 'now',
     gm: FORM_STATE.gm || 'w',
     goldCoin: !!FORM_STATE.goldCoin && (mode === 'recv' || mode === 'pay' || mode === 'tr'),
+    multiIrr: !!FORM_STATE.multiIrr && (mode === 'recv' || mode === 'pay'),
+    multiItems: Array.isArray(FORM_STATE.multiItems) && FORM_STATE.multiItems.length
+      ? deepClone(FORM_STATE.multiItems)
+      : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
+    multiDefPm: FORM_STATE.multiDefPm || 'حواله بانکی',
+    multiDefB: FORM_STATE.multiDefB || '',
     party: FORM_STATE.party || '',
     duo: (mode === 'buy' || mode === 'sell') ? !!FORM_STATE.duo : false,
     duoRcv: (mode === 'buy' || ((mode === 'sell') && !!FORM_STATE.duo)) ? !!FORM_STATE.duoRcv : false,
@@ -496,6 +506,9 @@ function buildCategorizedPeopleHtml(opts) {
 }
 
 function captureFormDraft() {
+  if (typeof isMultiIrrMode === 'function' && isMultiIrrMode() && typeof syncMultiItemsFromDom === 'function') {
+    syncMultiItemsFromDom();
+  }
   const valOf = id => (byId(id) ? byId(id).value : undefined);
   const rialOf = id => (byId(id) ? Math.round(+byId(id).dataset.r || 0) : undefined);
   if (byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
@@ -549,7 +562,10 @@ function restoreFormDraft() {
     updateDateInputPreview('fcd');
   }
   setVal('fp_party', dr.fp_party);
-  if (FORM_STATE.mode === 'cv') {
+  if (typeof isMultiIrrMode === 'function' && isMultiIrrMode()) {
+    if (typeof restoreMultiMoneyDom === 'function') restoreMultiMoneyDom();
+    if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
+  } else if (FORM_STATE.mode === 'cv') {
     updateConvertPreview();
   } else if (isPricedTransactionMode()) {
     if (FORM_STATE.u === 'g') updatePerGramPriceHint();
@@ -1355,8 +1371,307 @@ function renderCvRateFieldHtml(fieldId, label, unitKey) {
   return `<div>${renderMoneyFieldHtml(fieldId, label)}${btn}</div>`;
 }
 
+const isMultiIrrMode = () => !!(FORM_STATE.multiIrr && FORM_STATE.u === 'irr' && (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay'));
+
+function createEmptyMultiMoneyItem(seed) {
+  const src = seed || {};
+  return {
+    amtR: Math.round(+src.amtR || 0),
+    pm: normalizePaymentMethod(src.pm || FORM_STATE.multiDefPm || FORM_STATE.pm || 'حواله بانکی'),
+    cm: src.cm === 'clear' ? 'clear' : 'now',
+    b: String(src.b != null ? src.b : (FORM_STATE.multiDefB || '')),
+    ck: String(src.ck || ''),
+    cd: String(src.cd || ''),
+    origCdTs: src.origCdTs || 0,
+    origCl: src.origCl || 0,
+    origPend: !!src.origPend,
+    bn: src.bn || 0
+  };
+}
+
+function ensureMultiMoneyItems() {
+  if (!Array.isArray(FORM_STATE.multiItems) || !FORM_STATE.multiItems.length) {
+    FORM_STATE.multiItems = [createEmptyMultiMoneyItem()];
+  }
+  return FORM_STATE.multiItems;
+}
+
+function syncMultiItemsFromDom() {
+  if (!Array.isArray(FORM_STATE.multiItems)) return;
+  if (byId('mi_def_b')) FORM_STATE.multiDefB = byId('mi_def_b').value;
+  FORM_STATE.multiItems.forEach((it, idx) => {
+    const qEl = byId('mi_q_' + idx);
+    if (qEl) {
+      it.overMax = qEl.dataset && qEl.dataset.overMax === '1';
+      it.amtR = it.overMax ? 0 : Math.round(+qEl.dataset.r || 0);
+    }
+    const bEl = byId('mi_b_' + idx);
+    if (bEl) it.b = bEl.value;
+    const ckEl = byId('mi_ck_' + idx);
+    if (ckEl) it.ck = ckEl.value;
+    const cdEl = byId('mi_cd_' + idx);
+    if (cdEl) it.cd = cdEl.value;
+  });
+}
+
+function restoreMultiMoneyDom() {
+  const items = ensureMultiMoneyItems();
+  if (byId('mi_def_b')) byId('mi_def_b').value = FORM_STATE.multiDefB || '';
+  items.forEach((it, idx) => {
+    const qEl = byId('mi_q_' + idx);
+    if (qEl) {
+      if (it.amtR > 0) setMoneyInputRial(qEl, it.amtR);
+      else {
+        qEl.value = '';
+        qEl.dataset.r = '0';
+        delete qEl.dataset.overMax;
+        updateMoneyWordsHint(qEl);
+      }
+    }
+    const bEl = byId('mi_b_' + idx);
+    if (bEl) bEl.value = it.b || '';
+    if (normalizePaymentMethod(it.pm) === 'چک') {
+      const ckEl = byId('mi_ck_' + idx);
+      if (ckEl) ckEl.value = it.ck || '';
+      const cdEl = byId('mi_cd_' + idx);
+      if (cdEl) {
+        cdEl.value = it.cd || '';
+        updateDateInputPreview('mi_cd_' + idx);
+      }
+    }
+  });
+}
+
+function onMultiMoneyInput(el) {
+  if (!el || !el.id || !el.id.startsWith('mi_q_')) return;
+  const idx = +el.id.slice(5);
+  const items = ensureMultiMoneyItems();
+  if (items[idx]) {
+    items[idx].overMax = !!(el.dataset && el.dataset.overMax === '1');
+    items[idx].amtR = items[idx].overMax ? 0 : Math.round(+el.dataset.r || 0);
+  }
+  updateMultiMoneySummary();
+}
+
+function updateMultiMoneySummary() {
+  const box = byId('multi_irr_sum');
+  if (!box) return;
+  const items = ensureMultiMoneyItems();
+  const m = FORM_STATE.mode === 'pay' ? 'pay' : 'recv';
+  let totalR = 0;
+  let effR = 0;
+  let pendR = 0;
+  let pendCount = 0;
+  let filledCount = 0;
+  let hasOverMax = false;
+
+  items.forEach((it, idx) => {
+    const qEl = byId('mi_q_' + idx);
+    const isOver = qEl ? (qEl.dataset && qEl.dataset.overMax === '1') : !!it.overMax;
+    if (isOver) hasOverMax = true;
+    const amt = qEl ? (isOver ? 0 : Math.round(+qEl.dataset.r || 0)) : Math.round(+it.amtR || 0);
+    if (amt > 0) {
+      filledCount += 1;
+      totalR += amt;
+      if (normalizePaymentMethod(it.pm) === 'چک' && it.cm === 'clear') {
+        pendR += amt;
+        pendCount += 1;
+      } else {
+        effR += amt;
+      }
+    }
+  });
+
+  const isToman = LEDGER_STATE.cur === 'irt';
+  const wordsNum = isToman ? totalR : Math.floor(totalR / 10);
+  const wordsTxt = wordsNum >= 1 ? numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
+  const totalCls = m === 'pay' ? 'c' : 'd';
+  const verbLbl = m === 'pay' ? 'مجموع ارزش پرداختی' : 'مجموع ارزش دریافتی';
+  const countTxt = `${toPersianDigits(filledCount)} مورد دارای مبلغ از ${toPersianDigits(items.length)} ردیف`;
+  const pendLine = pendCount > 0
+    ? `<div class="mi-sum-sub"><small>مؤثر در حساب همین الان: <b class="num">${formatUnitAmount(effR, 'irr')}</b> · چک معلق (${toPersianDigits(pendCount)} فقره): <b class="num w">${formatUnitAmount(pendR, 'irr')}</b></small></div>`
+    : '';
+  const warnLine = hasOverMax || totalR > MAX_SAFE_MONEY_RIAL
+    ? `<div class="mi-sum-sub"><small class="c">مجموع یا یکی از ردیف‌ها از سقف مجاز محاسبات ایمن بیشتر است.</small></div>`
+    : '';
+
+  box.innerHTML = `<div class="mi-sum-top">
+      <div class="mi-sum-lbl"><span>${verbLbl}</span><small class="num">${countTxt}</small></div>
+      <b class="mi-sum-val num ${totalR > 0 ? totalCls : ''}">${formatUnitAmount(totalR, 'irr')}</b>
+    </div>
+    <small class="wd" style="min-height:1.5em;margin-top:2px">${escapeHtml(wordsTxt)}</small>
+    ${pendLine}${warnLine}`;
+}
+
+function buildMultiMoneyListHtml() {
+  const items = ensureMultiMoneyItems();
+  return items.map((it, idx) => {
+    const activePm = normalizePaymentMethod(it.pm || 'حواله بانکی');
+    const checkHtml = activePm === 'چک'
+      ? `<div class="row" style="margin-top:4px">${renderTextFieldHtml('mi_ck_' + idx, 'شماره چک', `value="${escapeHtml(it.ck || '')}" placeholder="شماره چک"`, '')}${renderDateFieldHtml('mi_cd_' + idx, 'سررسید چک (شمسی)', it.cd || '')}</div>
+         <div class="lbl" style="margin-top:4px;font-size:12px">زمان نشستن در حساب</div>
+         <div class="cards two" style="margin-bottom:4px">
+           <button type="button" class="chip${it.cm === 'clear' ? '' : ' on'}" onclick="setMultiItemCm(${idx},'now')">هنگام ثبت</button>
+           <button type="button" class="chip${it.cm === 'clear' ? ' on' : ''}" onclick="setMultiItemCm(${idx},'clear')">پس از وصول</button>
+         </div>`
+      : '';
+    return `<div class="mi-card" id="mi_card_${idx}">
+      <div class="mi-head">
+        <b class="mi-num">مورد ${toPersianDigits(idx + 1)}</b>
+        <div class="mi-acts">
+          <button type="button" class="sm" onclick="duplicateMultiMoneyItem(${idx})">تکرار ردیف</button>
+          ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMultiMoneyItem(${idx})">حذف</button>` : ''}
+        </div>
+      </div>
+      ${renderMoneyFieldHtml('mi_q_' + idx, 'مبلغ')}
+      <div class="mi-pm">
+        ${PAYMENT_METHODS.map(pm => `<button type="button" class="chip${activePm === pm ? ' on' : ''}" onclick="setMultiItemPm(${idx},'${pm}')">${pm}</button>`).join('')}
+      </div>
+      ${checkHtml}
+      ${renderTextFieldHtml('mi_b_' + idx, 'بابت / واریزکننده (اختیاری)', `value="${escapeHtml(it.b || '')}" placeholder="مثلاً حواله از شخص اول یا شماره پیگیری"`, '')}
+    </div>`;
+  }).join('');
+}
+
+function renderMultiMoneyList() {
+  const box = byId('mi_list');
+  if (!box) return;
+  box.innerHTML = buildMultiMoneyListHtml();
+  restoreMultiMoneyDom();
+  updateMultiMoneySummary();
+}
+
+function setMultiDefaultPm(pm) {
+  syncMultiItemsFromDom();
+  FORM_STATE.multiDefPm = normalizePaymentMethod(pm);
+  const bar = byId('mi_def_pm_bar');
+  if (bar) {
+    bar.innerHTML = PAYMENT_METHODS.map(x => `<button type="button" class="chip${FORM_STATE.multiDefPm === x ? ' on' : ''}" onclick="setMultiDefaultPm('${x}')">${x}</button>`).join('');
+  }
+}
+
+function applyMultiDefaultsToAll() {
+  syncMultiItemsFromDom();
+  const defPm = normalizePaymentMethod(FORM_STATE.multiDefPm || 'حواله بانکی');
+  const defB = (byId('mi_def_b') ? byId('mi_def_b').value : (FORM_STATE.multiDefB || '')).trim();
+  FORM_STATE.multiDefB = defB;
+  const items = ensureMultiMoneyItems();
+  items.forEach(it => {
+    it.pm = defPm;
+    if (defB) it.b = defB;
+  });
+  renderMultiMoneyList();
+}
+
+function addMultiMoneyItem(count) {
+  syncMultiItemsFromDom();
+  const n = Math.max(1, Math.min(25, +count || 1));
+  const items = ensureMultiMoneyItems();
+  const last = items[items.length - 1] || {};
+  const seedPm = normalizePaymentMethod(last.pm || FORM_STATE.multiDefPm || 'حواله بانکی');
+  const seedB = last.b != null && last.b !== '' ? last.b : (FORM_STATE.multiDefB || '');
+  const firstNewIdx = items.length;
+  for (let i = 0; i < n; i++) {
+    items.push(createEmptyMultiMoneyItem({ amtR: 0, pm: seedPm, cm: 'now', b: seedB }));
+  }
+  renderMultiMoneyList();
+  if (n === 1) {
+    const newInp = byId('mi_q_' + firstNewIdx);
+    if (newInp) { try { newInp.focus(); } catch (e) {} }
+  }
+}
+
+function duplicateMultiMoneyItem(idx) {
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  const src = items[idx];
+  if (!src) return;
+  const copy = createEmptyMultiMoneyItem(Object.assign({}, src, { origCdTs: 0, origCl: 0, origPend: false, bn: 0 }));
+  items.splice(idx + 1, 0, copy);
+  renderMultiMoneyList();
+  const newInp = byId('mi_q_' + (idx + 1));
+  if (newInp) { try { newInp.focus(); } catch (e) {} }
+}
+
+function removeMultiMoneyItem(idx) {
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  if (items.length <= 1) return;
+  items.splice(idx, 1);
+  renderMultiMoneyList();
+}
+
+function setMultiItemPm(idx, pm) {
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  if (!items[idx]) return;
+  items[idx].pm = normalizePaymentMethod(pm);
+  renderMultiMoneyList();
+}
+
+function setMultiItemCm(idx, cm) {
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  if (!items[idx]) return;
+  items[idx].cm = cm === 'clear' ? 'clear' : 'now';
+  renderMultiMoneyList();
+}
+
+async function setIrrEntryMode(on) {
+  const wantMulti = !!on;
+  if (!!FORM_STATE.multiIrr === wantMulti) return;
+  if (wantMulti) {
+    const singleAmtR = byId('fq') ? Math.round(+byId('fq').dataset.r || 0) : 0;
+    const singlePm = normalizePaymentMethod(FORM_STATE.pm || 'نقد');
+    const singleCm = FORM_STATE.cm === 'clear' ? 'clear' : 'now';
+    const singleB = byId('fb') ? byId('fb').value : '';
+    const singleCk = byId('fck') ? byId('fck').value : '';
+    const singleCd = byId('fcd') ? byId('fcd').value : '';
+    const items = ensureMultiMoneyItems();
+    const firstIsBlank = items.length === 1 && !items[0].amtR && !items[0].b && !items[0].ck;
+    if (firstIsBlank && (singleAmtR > 0 || singleB.trim() || singleCk.trim() || singlePm !== 'نقد')) {
+      items[0] = createEmptyMultiMoneyItem({
+        amtR: singleAmtR,
+        pm: singlePm,
+        cm: singleCm,
+        b: singleB,
+        ck: singleCk,
+        cd: singleCd
+      });
+    }
+    if (singlePm !== 'نقد') FORM_STATE.multiDefPm = singlePm;
+    if (singleB.trim() && !FORM_STATE.multiDefB) FORM_STATE.multiDefB = singleB.trim();
+    FORM_STATE.multiIrr = true;
+    renderTransactionFields();
+    return;
+  }
+
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  const extraFilled = items.filter((it, idx) => idx > 0 && (it.amtR > 0 || String(it.ck || '').trim())).length;
+  if (extraFilled > 0) {
+    const ok = await showConfirm(`در حالت چندموردی، ${toPersianDigits(extraFilled + 1)} ردیف وارد شده است. با بازگشت به «ثبت تکی»، فقط مورد اول نگه داشته می‌شود. ادامه می‌دهید؟`);
+    if (!ok) return;
+  }
+  const first = items[0] || createEmptyMultiMoneyItem();
+  FORM_STATE.multiIrr = false;
+  FORM_STATE.pm = normalizePaymentMethod(first.pm || 'نقد');
+  FORM_STATE.cm = first.cm === 'clear' ? 'clear' : 'now';
+  renderTransactionFields();
+  if (byId('fq') && first.amtR > 0) setMoneyInputRial(byId('fq'), first.amtR);
+  if (byId('fb')) byId('fb').value = first.b || '';
+  if (normalizePaymentMethod(FORM_STATE.pm) === 'چک') {
+    if (byId('fck')) byId('fck').value = first.ck || '';
+    if (byId('fcd')) {
+      byId('fcd').value = first.cd || '';
+      updateDateInputPreview('fcd');
+    }
+  }
+}
+
 function renderTransactionFields() {
   if (byId('fp_party')) FORM_STATE.party = byId('fp_party').value;
+  if (isMultiIrrMode()) syncMultiItemsFromDom();
   const u = FORM_STATE.u, g = getUnitGroup(u), pm = isPricedTransactionMode(), isCv = FORM_STATE.mode === 'cv', d = getUnitMeta(u)[3], ga = isGoldAmountMode();
   const duo = (a, b) => `<div class="duo">${a}${b}</div>`;
   const hideCash = pm && !isCv;
@@ -1436,7 +1751,39 @@ function renderTransactionFields() {
       '</div>' + (labOpts ? `<datalist id="dl_labs">${labOpts}</datalist>` : '') + '<div class="eq" id="eq"></div>' +
       buildExternalPartyFieldHtml();
   } else if (u === 'irr') {
-    f = renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+    if (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay') {
+      const multiOn = !!FORM_STATE.multiIrr;
+      const modeToggleHtml = `<div class="cards two" style="margin-bottom:8px">
+        <button type="button" class="chip${multiOn ? '' : ' on'}" onclick="setIrrEntryMode(false)">ثبت تکی</button>
+        <button type="button" class="chip${multiOn ? ' on' : ''}" onclick="setIrrEntryMode(true)">ثبت چندموردی در یک سند</button>
+      </div>`;
+      if (multiOn) {
+        const defPm = normalizePaymentMethod(FORM_STATE.multiDefPm || 'حواله بانکی');
+        const actionVerb = FORM_STATE.mode === 'recv' ? 'دریافت' : 'پرداخت';
+        f = modeToggleHtml +
+          `<div class="callout" style="margin-bottom:8px"><small>می‌توانید چند ${actionVerb} (مثلاً ۱۰ حواله بانکی یا چک) را یک‌جا وارد کرده و همه را با هم در یک سند واحد ثبت کنید.</small></div>` +
+          `<div class="mi-quick">
+            <div class="lbl" style="margin-bottom:4px">تنظیمات مشترک سریع <small style="font-weight:500">(اختیاری — برای ثبت پشت‌سرهم)</small></div>
+            <div class="cards" id="mi_def_pm_bar" style="margin-bottom:6px">${PAYMENT_METHODS.map(pmName => `<button type="button" class="chip${defPm === pmName ? ' on' : ''}" onclick="setMultiDefaultPm('${pmName}')">${pmName}</button>`).join('')}</div>
+            <div class="row" style="margin:0;align-items:flex-end">
+              <div style="flex:1 1 180px;min-width:0">${renderTextFieldHtml('mi_def_b', 'بابت / از طرف مشترک', `value="${escapeHtml(FORM_STATE.multiDefB || '')}" placeholder="مثلاً حواله از شخص اول"`, '')}</div>
+              <button type="button" class="sm" onclick="applyMultiDefaultsToAll()">اعمال به همه ردیف‌ها</button>
+            </div>
+          </div>` +
+          `<div class="mi-list" id="mi_list"></div>` +
+          `<div class="mi-add-bar">
+            <button type="button" class="pri" onclick="addMultiMoneyItem(1)">+ افزودن مورد جدید</button>
+            <button type="button" onclick="addMultiMoneyItem(5)">+ افزودن ۵ ردیف</button>
+          </div>` +
+          `<div class="mi-sum" id="multi_irr_sum"></div>`;
+        byId('fl').innerHTML = f;
+        renderMultiMoneyList();
+        return;
+      }
+      f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+    } else {
+      f = renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+    }
   } else {
     const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
     const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
@@ -1567,6 +1914,93 @@ async function submitTransactionImpl() {
     }
     legs.forEach(x => LEDGER_STATE.tx.push(x));
     appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS.cv} · ${getPersonName(FORM_STATE.pid)} · ${formatUnitAmount(c.srcQ, c.u)} ← ${formatUnitAmount(c.dstQ, c.tu)}`);
+    saveLedger();
+    navigateTo('person', FORM_STATE.pid, { commit: true });
+    return;
+  }
+
+  if (isMultiIrrMode()) {
+    syncMultiItemsFromDom();
+    const items = ensureMultiMoneyItems();
+    const badCheckNoAmt = items.findIndex(it => it.amtR <= 0 && normalizePaymentMethod(it.pm) === 'چک' && (String(it.ck || '').trim() || String(it.cd || '').trim()));
+    if (badCheckNoAmt >= 0) {
+      const qEl = byId('mi_q_' + badCheckNoAmt);
+      if (qEl) qEl.focus();
+      return showAlert(`برای مورد ${toPersianDigits(badCheckNoAmt + 1)} که مشخصات چک وارد شده، مبلغ معتبر را هم وارد کنید.`);
+    }
+    const validItems = items.filter(it => it.amtR > 0);
+    if (!validItems.length) {
+      if (byId('mi_q_0')) byId('mi_q_0').focus();
+      return showAlert('حداقل برای یک مورد، مبلغ معتبر بیشتر از صفر وارد کنید.');
+    }
+    if (validItems.length < items.length) {
+      const emptyCnt = items.length - validItems.length;
+      if (!await showConfirm(`${toPersianDigits(emptyCnt)} ردیف بدون مبلغ است؛ ردیف‌های خالی نادیده گرفته شوند و ${toPersianDigits(validItems.length)} مورد دارای مبلغ در یک سند ثبت شود؟`)) {
+        return;
+      }
+    }
+    const totalAmtR = validItems.reduce((s, it) => s + it.amtR, 0);
+    if (!Number.isSafeInteger(totalAmtR) || totalAmtR <= 0 || totalAmtR > MAX_SAFE_MONEY_RIAL) {
+      return showAlert('مجموع مبالغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
+    }
+    const origAll = FORM_STATE.edit
+      ? LEDGER_STATE.tx.filter(t => FORM_STATE.edit.ids.indexOf(t.id) >= 0 && t.k === m && t.u === 'irr' && !t.void).sort((a, b) => a.t - b.t || a.id - b.id)
+      : [];
+    const batchLegs = [];
+    for (let i = 0; i < validItems.length; i++) {
+      const it = validItems[i];
+      if (!Number.isSafeInteger(it.amtR) || it.amtR <= 0 || it.amtR > MAX_SAFE_MONEY_RIAL) {
+        return showAlert(`مبلغ مورد ${toPersianDigits(i + 1)} نامعتبر است.`);
+      }
+      const legD = { pm: normalizePaymentMethod(it.pm || 'نقد') };
+      const bTxt = String(it.b || '').trim();
+      if (bTxt) legD.b = bTxt;
+      if (legD.pm === 'چک') {
+        legD.ck = String(it.ck || '').trim();
+        const fallbackTs = it.origCdTs || (origAll[i] && origAll[i].d && origAll[i].d.cd ? origAll[i].d.cd : 0);
+        legD.cd = parseJalaliDate(it.cd, fallbackTs);
+        if (!legD.cd) {
+          return showAlert(`سررسید چک در مورد ${toPersianDigits(i + 1)} را با دکمه «تقویم» انتخاب کنید.`);
+        }
+        const origRef = origAll[i];
+        const sameCheck = origRef && origRef.d && origRef.d.cl && origRef.d.ck === legD.ck && startOfDayTs(origRef.d.cd) === startOfDayTs(legD.cd);
+        if (it.cm === 'clear') {
+          legD.pend = 1;
+          legD.cl = (sameCheck && origRef.d.pend) ? origRef.d.cl : (it.origPend && it.origCl ? it.origCl : 0);
+        } else {
+          legD.cl = (sameCheck && !origRef.d.pend) ? origRef.d.cl : (!it.origPend && it.origCl ? it.origCl : 0);
+        }
+      }
+      legD.batch = 1;
+      legD.bi = i + 1;
+      legD.bnTotal = validItems.length;
+      batchLegs.push({ p: FORM_STATE.pid, u: 'irr', v: (m === 'pay' ? 1 : -1) * it.amtR, d: legD });
+    }
+    if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
+    let editReason = '';
+    if (FORM_STATE.edit) {
+      const rs = await showPrompt('دلیل ویرایش (در ردپا ثبت می‌شود):', '');
+      if (rs === null) return;
+      if (!rs.trim()) return showAlert('ثبت دلیل ویرایش الزامی است.');
+      editReason = rs.trim();
+    }
+    const noteValMulti = byId('nt') ? byId('nt').value.trim() : '';
+    const mtCommit = Date.now();
+    const grpId = LEDGER_STATE.n++, txDoc = allocateDocNumber(ts);
+    const base = { t: ts, k: m, doc: txDoc, n: noteValMulti, void: 0, mt: mtCommit };
+    const legs = batchLegs.map(item => Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p: item.p, u: item.u, v: item.v, d: item.d }, base));
+    if (FORM_STATE.edit) {
+      LEDGER_STATE.tx.forEach(t => {
+        if (FORM_STATE.edit.ids.indexOf(t.id) >= 0 && !t.void) {
+          t.void = 1;
+          t.vr = 'ویرایش شد: ' + editReason;
+          t.mt = mtCommit;
+        }
+      });
+      legs.forEach(x => { x.d = Object.assign({}, x.d, { edOf: FORM_STATE.edit.main }); });
+    }
+    legs.forEach(x => LEDGER_STATE.tx.push(x));
+    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)} · ${formatUnitAmount(totalAmtR, 'irr')} (${toPersianDigits(validItems.length)} مورد در یک سند)${editReason ? ' — ' + editReason : ''}`);
     saveLedger();
     navigateTo('person', FORM_STATE.pid, { commit: true });
     return;

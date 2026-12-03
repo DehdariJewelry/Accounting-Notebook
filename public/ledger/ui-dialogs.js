@@ -166,6 +166,8 @@ function onMoneyInput(el) {
         if (typeof refreshConvertRefChipsUi === 'function') refreshConvertRefChipsUi();
       }
       recalculateFormTotals(el.id);
+    } else if (el.id && el.id.startsWith('mi_q_')) {
+      if (typeof onMultiMoneyInput === 'function') onMultiMoneyInput(el);
     } else if (el.id !== 'tot' || isGoldAmountMode()) {
       recalculateFormTotals(el.id);
     }
@@ -200,6 +202,10 @@ function setCurrencyUnit(c) {
   });
   queryAll('.cu').forEach(e => e.textContent = getCurrencyName());
   updatePerGramPriceHint();
+  if (ACTIVE_VIEW === 'form' && typeof isMultiIrrMode === 'function' && isMultiIrrMode()) {
+    if (typeof syncMultiItemsFromDom === 'function') syncMultiItemsFromDom();
+    if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
+  }
   if (ACTIVE_VIEW !== 'form') renderApp();
 }
 

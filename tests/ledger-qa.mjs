@@ -1287,5 +1287,164 @@ test('T23: Gold buy/sell syncs mazaneh <-> per-gram rate bidirectionally and sty
   assert.equal(res.grtFromMz, 10000000);
 });
 
+test('T24: Multi-item money receipt/payment submits 10 remittances in one unified document with full lifecycle support', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = () => Promise.resolve();
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = (_msg, def) => Promise.resolve(def || 'تست ویرایش یا ابطال');
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص اول', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص دوم', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Open recv form for Person 2 (حساب شخص دوم) -> switch to پول -> enable multiIrr
+      openTransactionForm('recv', 2, 'person');
+      selectFormUnit('irr');
+      await setIrrEntryMode(true);
+      byId('fd').value = '1405/09/12';
+
+      // Set shared defaults and expand to 10 items (1 + 5 + 1 + 1 + 1 + 1)
+      setMultiDefaultPm('حواله بانکی');
+      byId('mi_def_b').value = 'حواله از شخص اول';
+      addMultiMoneyItem(5);
+      addMultiMoneyItem(1);
+      addMultiMoneyItem(1);
+      addMultiMoneyItem(1);
+      addMultiMoneyItem(1);
+      applyMultiDefaultsToAll();
+
+      // Enter 10 distinct remittances (1..10M each => total 55,000,000)
+      for (let i = 0; i < 10; i++) {
+        setMoneyInputRial(byId('mi_q_' + i), (i + 1) * 1000000);
+        onMultiMoneyInput(byId('mi_q_' + i));
+        if (i === 6) {
+          byId('mi_b_6').value = 'حواله هفتم ویژه';
+        }
+      }
+      syncMultiItemsFromDom();
+      const unsavedBeforeSubmit = hasUnsavedFormChanges();
+      const sumHtml = byId('multi_irr_sum').innerHTML;
+
+      await submitTransaction();
+
+      const activeLegs = LEDGER_STATE.tx.filter(t => !t.void && t.p === 2);
+      const uniqueDocs = new Set(activeLegs.map(t => t.doc));
+      const uniqueGroups = new Set(activeLegs.map(t => t.g));
+      const balAfterCreate = getPersonBalance(2).irr || 0;
+
+      // 2. Unified grouping in کارنامه, search, analytics, person statement, share summary
+      const groupedDocs = groupUnifiedDocuments(activeLegs.slice().sort((a, b) => b.t - a.t || b.id - a.id));
+      const histIdx = getPeopleTxHistoryIndex();
+      const p2Hist = histIdx[2];
+      const analysis = computeFinancialAnalysis();
+
+      TX_SEARCH_FILTER = { name: 'هفتم ویژه', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+      const srch = filterTransactions(TX_SEARCH_FILTER);
+      renderSearchResults();
+      const srchHtml = byId('srch-res').innerHTML;
+
+      const stmtRep = buildPersonStatementReport(2, 0, Infinity);
+      const tblBlock = stmtRep.blocks.find(b => b.t === 'tbl');
+      const shareTxt = buildPersonShareSummary();
+
+      // 3. Edit the batch: change item #1 to 2,000,000 and add an 11th pending check (5,000,000)
+      editTransaction(activeLegs[0].id);
+      const editInitLen = FORM_STATE.multiItems.length;
+      setMoneyInputRial(byId('mi_q_0'), 2000000);
+      onMultiMoneyInput(byId('mi_q_0'));
+      addMultiMoneyItem(1);
+      setMultiItemPm(10, 'چک');
+      setMultiItemCm(10, 'clear');
+      setMoneyInputRial(byId('mi_q_10'), 5000000);
+      onMultiMoneyInput(byId('mi_q_10'));
+      byId('mi_ck_10').value = '998877';
+      byId('mi_cd_10').value = '1405/10/01';
+      syncMultiItemsFromDom();
+      await submitTransaction();
+
+      const editedActive = LEDGER_STATE.tx.filter(t => !t.void && t.p === 2);
+      const editedDocsCount = groupUnifiedDocuments(editedActive).length;
+      const balWithPendingCheck = getPersonBalance(2).irr || 0; // 56,000,000 effective (pending 5M excluded)
+      const pendingLeg = editedActive.find(t => t.d && t.d.pend);
+      const cardHtmlMixed = renderTransactionCard(groupUnifiedDocuments(editedActive)[0], {}, buildTxAfterBalanceMap(2));
+
+      // Clear the pending check -> balance becomes -(56M + 5M) = -61,000,000
+      await markCheckCleared(pendingLeg.id);
+      const balAfterCheckClear = getPersonBalance(2).irr || 0;
+
+      // Void entire batch -> balance becomes 0
+      await toggleVoidTransaction(editedActive[0].id);
+      const balAfterVoid = getPersonBalance(2).irr || 0;
+      const voidDocs = groupUnifiedDocuments(LEDGER_STATE.tx.filter(t => t.p === 2 && t.void));
+
+      // Restore batch -> balance returns to -61,000,000
+      await toggleVoidTransaction(editedActive[0].id);
+      const balAfterRestore = getPersonBalance(2).irr || 0;
+
+      const bankPmStat = (analysis.byPaymentMethod || []).find(x => x.pm === 'حواله بانکی');
+      return {
+        unsavedBeforeSubmit,
+        sumHasTotal: sumHtml.includes(formatUnitAmount(55000000, 'irr')),
+        legCount: activeLegs.length,
+        docCount: uniqueDocs.size,
+        groupCount: uniqueGroups.size,
+        balAfterCreate,
+        groupedDocCount: groupedDocs.length,
+        groupedLegsLen: groupedDocs[0] && groupedDocs[0].legs ? groupedDocs[0].legs.length : 0,
+        histTxCount: p2Hist ? p2Hist.txCount : -1,
+        analyticsRecvCount: analysis.txMix.recv,
+        analyticsPmCount: bankPmStat ? bankPmStat.count : 0,
+        srchCount: srch.items.length,
+        srchHas10Badge: srchHtml.includes('۱۰ مورد'),
+        stmtRowsCount: tblBlock ? tblBlock.rows.length : -1,
+        csvTxRowsCount: stmtRep.csv().filter(r => r[7] === 'دریافت').length,
+        shareHasBatch: shareTxt.includes('۱۰ مورد'),
+        editInitLen,
+        editedLegCount: editedActive.length,
+        editedDocsCount,
+        balWithPendingCheck,
+        cardShowsPartialNote: cardHtmlMixed.includes('بخشی از این سند'),
+        balAfterCheckClear,
+        balAfterVoid,
+        voidDocsCount: voidDocs.length,
+        balAfterRestore
+      };
+    })();
+  `);
+
+  assert.equal(res.unsavedBeforeSubmit, true);
+  assert.equal(res.sumHasTotal, true);
+  assert.equal(res.legCount, 10);
+  assert.equal(res.docCount, 1);
+  assert.equal(res.groupCount, 1);
+  assert.equal(res.balAfterCreate, -55000000);
+  assert.equal(res.groupedDocCount, 1);
+  assert.equal(res.groupedLegsLen, 10);
+  assert.equal(res.histTxCount, 1);
+  assert.equal(res.analyticsRecvCount, 1);
+  assert.equal(res.analyticsPmCount, 10);
+  assert.equal(res.srchCount, 1);
+  assert.equal(res.srchHas10Badge, true);
+  assert.equal(res.stmtRowsCount, 1);
+  assert.equal(res.csvTxRowsCount, 10);
+  assert.equal(res.shareHasBatch, true);
+  assert.equal(res.editInitLen, 10);
+  assert.equal(res.editedLegCount, 11);
+  assert.equal(res.editedDocsCount, 1);
+  assert.equal(res.balWithPendingCheck, -56000000);
+  assert.equal(res.cardShowsPartialNote, true);
+  assert.equal(res.balAfterCheckClear, -61000000);
+  assert.equal(res.balAfterVoid, 0);
+  assert.equal(res.voidDocsCount, 2);
+  assert.equal(res.balAfterRestore, -61000000);
+});
+
+
 
 

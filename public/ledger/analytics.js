@@ -160,11 +160,17 @@ function computeFinancialAnalysis(scope) {
     }
   });
 
+  const countedBatchDocs = new Set();
   LEDGER_STATE.tx.forEach(t => {
     if (t.void) return;
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
-    activeTxCount += 1;
-    if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
+    const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr';
+    const batchDocKey = isBatchDocLeg ? ((t.p || 0) + '|' + t.k + '|' + t.g) : '';
+    if (!isBatchDocLeg || !countedBatchDocs.has(batchDocKey)) {
+      if (isBatchDocLeg) countedBatchDocs.add(batchDocKey);
+      activeTxCount += 1;
+      if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
+    }
     if ((t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && isEffectiveTx(t)) {
       const pmKey = normalizePaymentMethod((t.d && t.d.pm) || 'نقد');
       const slot = pmStats[pmKey] || (pmStats[pmKey] = { pm: pmKey, count: 0, totalIrr: 0, recvIrr: 0, payIrr: 0 });

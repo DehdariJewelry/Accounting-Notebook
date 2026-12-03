@@ -383,9 +383,10 @@ const renderLegendHtml = () => '<div class="lg"><span class="d">● سبز: طل
 const renderTransactionCard = (docOrTx, R, AF) => {
   const t = docOrTx && docOrTx.main ? docOrTx.main : docOrTx;
   const leg2 = docOrTx && docOrTx.leg2 ? docOrTx.leg2 : null;
+  const legs = docOrTx && docOrTx.legs && docOrTx.legs.length ? docOrTx.legs : [t];
+  const isMultiIrr = !leg2 && legs.length > 1 && !!(docOrTx && docOrTx.isMultiIrr);
   const lastLeg = docOrTx && docOrTx.lastLeg ? docOrTx.lastLeg : t;
-  const r = R ? R[t.id] : null;
-  const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
+  const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !legs.some(r => r.d && r.d.bn);
   const af = AF && !t.void ? AF[lastLeg.id] : null;
 
   const obParts = [];
@@ -406,17 +407,27 @@ const renderTransactionCard = (docOrTx, R, AF) => {
   }
   const obHtml = obParts.length ? `<div>${obParts.join('<br>')}</div>` : '';
 
-  const noEffLabel = t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده';
+  const allEf = isMultiIrr ? legs.every(r => isEffectiveTx(r)) : !!(af && af.ef);
+  const someEf = isMultiIrr ? legs.some(r => isEffectiveTx(r)) : allEf;
+  const hasAnyBn = legs.some(r => r.d && r.d.bn);
+  const noEffLabel = isMultiIrr
+    ? (someEf ? ' — بخشی از این سند (چک در انتظار وصول / برگشتی) هنوز در حساب نیامده' : (hasAnyBn ? ' — چک برگشتی؛ بدون اثر در مانده' : ' — این سند هنوز در حساب نیامده'))
+    : (t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده');
+  const showNoEffNote = af && (isMultiIrr ? !allEf : !af.ef);
   const aft = t.void
     ? `<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.${t.mt ? ' · زمان ابطال: ' + formatJalaliDateTime(t.mt) : ''}</small></div>`
-    : (af ? `<div class="aft"><div class="lbl">مانده حساب پس از این سند${af.ef ? '' : noEffLabel}</div>${renderBalanceBadgeList(af.after)}</div>` : '');
+    : (af ? `<div class="aft"><div class="lbl">مانده حساب پس از این سند${showNoEffNote ? noEffLabel : ''}</div>${renderBalanceBadgeList(af.after)}</div>` : '');
 
+  const totalMultiSigned = isMultiIrr ? legs.reduce((s, r) => s + r.v, 0) : 0;
   const valsHtml = leg2
     ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
-    : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
+    : isMultiIrr
+      ? `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(totalMultiSigned, 'irr')}</b><span class="kd">${toPersianDigits(legs.length)} مورد</span>`
+      : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
 
-  const detHtml = leg2
-    ? `<div class="tx-det-list">${buildUnifiedDocDetailLines(t, leg2).map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
+  const detLines = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, isMultiIrr ? legs : null) : null;
+  const detHtml = detLines
+    ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
     : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
 
   const labId = (t.d && t.d.g && !t.d.adj) ? t.id : (leg2 && leg2.d && leg2.d.g && !leg2.d.adj ? leg2.id : 0);
@@ -751,10 +762,26 @@ function filterTransactions(q) {
   LEDGER_STATE.people.forEach(p => { peopleById[p.id] = p; });
 
   const primaryByG = {};
+  const multiIrrGroups = {};
   LEDGER_STATE.tx.forEach(t => {
-    if ((showV || !t.void) && t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
+    if (!showV && t.void) return;
+    if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
       primaryByG[t.g] = 1;
     }
+    if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+      const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      if (!multiIrrGroups[gk]) multiIrrGroups[gk] = [];
+      multiIrrGroups[gk].push(t);
+    }
+  });
+  const multiPrimaryIdByKey = {};
+  const multiLegsByPrimaryId = {};
+  Object.keys(multiIrrGroups).forEach(gk => {
+    const arr = multiIrrGroups[gk];
+    if (arr.length <= 1 || !arr.every(r => r.k === arr[0].k)) return;
+    arr.sort((a, b) => a.t - b.t || a.id - b.id);
+    multiPrimaryIdByKey[gk] = arr[0].id;
+    multiLegsByPrimaryId[arr[0].id] = arr;
   });
 
   const leg2ByPrimaryId = {};
@@ -770,6 +797,10 @@ function filterTransactions(q) {
     .filter(t => {
       if (!showV && t.void) return false;
       if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return false;
+      if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+        const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+        if (multiPrimaryIdByKey[gk] && t.id !== multiPrimaryIdByKey[gk]) return false;
+      }
       if (tp !== 'all' && t.k !== tp) return false;
       if (ndoc) {
         const docStr = normalizeSearchText(t.doc || String(t.g || t.id));
@@ -789,11 +820,12 @@ function filterTransactions(q) {
         const pObj3 = t.d && t.d.from ? peopleById[t.d.from] : null;
         const pObj4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
         const leg2 = findPairedLeg2(t);
+        const mLegs = multiLegsByPrimaryId[t.id] || null;
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
         const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
         const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq));
-        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2)).includes(nq);
+        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq);
         if (!hitPerson && !hitParty && !hitDoc && !hitUnit && !hitNote) return false;
       }
       if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
@@ -816,13 +848,13 @@ function filterTransactions(q) {
     }
   });
 
-  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg } };
+  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg }, multiLegsByPrimaryId };
 }
 
 function renderSearchResults() {
   const el = byId('srch-res');
   if (!el) return;
-  const { items, stats, dateErr } = filterTransactions(TX_SEARCH_FILTER);
+  const { items, stats, dateErr, multiLegsByPrimaryId } = filterTransactions(TX_SEARCH_FILTER);
   if (dateErr) {
     el.innerHTML = `<div class="card"><small class="c">${escapeHtml(dateErr)} با دکمه تقویم انتخاب کنید یا با فرمت ۱۴۰۰/۰۱/۰۱ بنویسید.</small></div>`;
     return;
@@ -836,15 +868,21 @@ function renderSearchResults() {
   </div>`;
 
   const list = shown.map(t => {
-    const canE = !t.void && t.k !== 'bounce' && !(t.d && (t.d.adj || t.d.bn));
     const leg2 = (!(t.d && t.d.adj) && t.g != null && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
       ? LEDGER_STATE.tx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && !!x.void === !!t.void && !(x.d && x.d.adj) && ((x.d && x.d.lg) || x.u !== 'irr'))
       : null;
+    const mLegs = !leg2 && multiLegsByPrimaryId ? (multiLegsByPrimaryId[t.id] || null) : null;
+    const isMultiIrr = !!(mLegs && mLegs.length > 1);
+    const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !(isMultiIrr ? mLegs.some(r => r.d && r.d.bn) : (t.d && t.d.bn));
+    const totalMultiSigned = isMultiIrr ? mLegs.reduce((s, r) => s + r.v, 0) : 0;
     const valsHtml = leg2
       ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
-      : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
-    const detHtml = leg2
-      ? `<div class="tx-det-list">${buildUnifiedDocDetailLines(t, leg2).map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
+      : isMultiIrr
+        ? `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(totalMultiSigned, 'irr')}</b><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`
+        : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
+    const detLines = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, isMultiIrr ? mLegs : null) : null;
+    const detHtml = detLines
+      ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
       : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
     const srchRightAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
     return `<div class="swipe-slot tx-slot">
