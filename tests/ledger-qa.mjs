@@ -1445,6 +1445,245 @@ test('T24: Multi-item money receipt/payment submits 10 remittances in one unifie
   assert.equal(res.balAfterRestore, -61000000);
 });
 
+test('T25: Multi-item transfer (دریافت و پرداخت حواله) unified document lifecycle across mixed units', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = () => Promise.resolve();
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = (_msg, def) => Promise.resolve(def || 'تست ویرایش یا ابطال');
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص اول فرستنده', role: 'goldsmith', ob: { st: 'zero' }, mt: 1 },
+        { id: 2, name: 'شخص دوم گیرنده', role: 'goldsmith', ob: { st: 'zero' }, mt: 1 }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Enter دریافت ⇄ حواله in multi-item mode (Person 1 pays -> Person 2 receives)
+      openTransactionForm('recv', 1, 'person');
+      toggleSubTransactionMode('tr');
+      FORM_STATE.pid2 = 2;
+      renderPersonSelector('pid2');
+      await setTrEntryMode(true);
+      byId('fd').value = '1405/09/12';
+
+      // Expand to 5 mixed rows: 2 money + 2 melted gold + 1 full coin
+      addMultiTrItem(1);
+      addMultiTrItem(1);
+      addMultiTrItem(1);
+      addMultiTrItem(1);
+
+      // Row 0: 10,000,000 irr (حواله بانکی)
+      setMultiTrItemUnit(0, 'irr');
+      setMultiTrItemPm(0, 'حواله بانکی');
+      setMoneyInputRial(byId('mtr_q_0'), 10000000);
+      onMultiTrMoneyInput(byId('mtr_q_0'));
+      byId('mtr_b_0').value = 'حواله اول پولی';
+
+      // Row 1: 15,000,000 irr (کارت به کارت)
+      setMultiTrItemUnit(1, 'irr');
+      setMultiTrItemPm(1, 'کارت به کارت');
+      setMoneyInputRial(byId('mtr_q_1'), 15000000);
+      onMultiTrMoneyInput(byId('mtr_q_1'));
+      byId('mtr_b_1').value = 'حواله دوم پولی';
+
+      // Row 2: 12.5g gold
+      setMultiTrItemUnit(2, 'g');
+      byId('mtr_q_2').value = '12.5';
+      onMultiTrQtyInput(2, byId('mtr_q_2'));
+      byId('mtr_b_2').value = 'حواله طلای آبشده اول';
+
+      // Row 3: 7.5g gold
+      setMultiTrItemUnit(3, 'g');
+      byId('mtr_q_3').value = '7.5';
+      onMultiTrQtyInput(3, byId('mtr_q_3'));
+      byId('mtr_b_3').value = 'حواله طلای دوم';
+
+      // Row 4: 3 full coins
+      setMultiTrItemUnit(4, 'cb1');
+      byId('mtr_q_4').value = '3';
+      onMultiTrQtyInput(4, byId('mtr_q_4'));
+      byId('mtr_b_4').value = 'سکه بهار';
+
+      syncMultiTrItemsFromDom();
+      const unsavedBeforeSubmit = hasUnsavedFormChanges();
+      const sumHtml = byId('mtr_sum').innerHTML;
+
+      await submitTransaction();
+
+      const p1Legs = LEDGER_STATE.tx.filter(t => !t.void && t.p === 1);
+      const p2Legs = LEDGER_STATE.tx.filter(t => !t.void && t.p === 2);
+      const allDocs = new Set(LEDGER_STATE.tx.filter(t => !t.void).map(t => t.doc));
+      const allGroups = new Set(LEDGER_STATE.tx.filter(t => !t.void).map(t => t.g));
+      const balP1 = getPersonBalance(1);
+      const balP2 = getPersonBalance(2);
+
+      // 2. Unified grouping on both sides, search, analytics, person index, statement, share
+      const p1Docs = groupUnifiedDocuments(p1Legs.slice().sort((a, b) => b.t - a.t || b.id - a.id));
+      const p2Docs = groupUnifiedDocuments(p2Legs.slice().sort((a, b) => b.t - a.t || b.id - a.id));
+      const histIdx = getPeopleTxHistoryIndex();
+      const analysis = computeFinancialAnalysis();
+
+      TX_SEARCH_FILTER = { name: 'سکه بهار', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+      const srch = filterTransactions(TX_SEARCH_FILTER);
+      renderSearchResults();
+      const srchHtml = byId('srch-res').innerHTML;
+
+      const stmtRep = buildPersonStatementReport(1, 0, Infinity);
+      const tblBlock = stmtRep.blocks.find(b => b.t === 'tbl');
+      ACTIVE_PERSON_ID = 1;
+      const shareTxt = buildPersonShareSummary();
+
+      // 3. Edit the multi-item transfer: change row 2 gold from 12.5g to 15g, add row 5 = 5,000,000 irr
+      editTransaction(p1Legs[0].id);
+      const editInfo = {
+        multiTr: FORM_STATE.multiTr,
+        mode: FORM_STATE.mode,
+        pid: FORM_STATE.pid,
+        pid2: FORM_STATE.pid2,
+        len: FORM_STATE.multiTrItems.length
+      };
+      byId('mtr_q_2').value = '15';
+      onMultiTrQtyInput(2, byId('mtr_q_2'));
+      addMultiTrItem(1);
+      setMultiTrItemUnit(5, 'irr');
+      setMoneyInputRial(byId('mtr_q_5'), 5000000);
+      onMultiTrMoneyInput(byId('mtr_q_5'));
+      syncMultiTrItemsFromDom();
+      await submitTransaction();
+
+      const p1Edited = LEDGER_STATE.tx.filter(t => !t.void && t.p === 1);
+      const p1EditedDocs = groupUnifiedDocuments(p1Edited);
+      const balP1AfterEdit = getPersonBalance(1);
+      const balP2AfterEdit = getPersonBalance(2);
+
+      // 4. Test پرداخت ⇄ حواله in multi-item mode (Person 1 receives <- Person 2 pays 10M irr in 2 rows)
+      openTransactionForm('pay', 1);
+      toggleSubTransactionMode('tr');
+      FORM_STATE.pid2 = 2;
+      renderPersonSelector('pid2');
+      await setTrEntryMode(true);
+      byId('fd').value = '1405/09/12';
+      addMultiTrItem(1);
+      setMultiTrItemUnit(0, 'irr');
+      setMoneyInputRial(byId('mtr_q_0'), 4000000);
+      onMultiTrMoneyInput(byId('mtr_q_0'));
+      setMultiTrItemUnit(1, 'irr');
+      setMoneyInputRial(byId('mtr_q_1'), 6000000);
+      onMultiTrMoneyInput(byId('mtr_q_1'));
+      syncMultiTrItemsFromDom();
+      await submitTransaction();
+
+      const balP1AfterPayTr = getPersonBalance(1);
+      const balP2AfterPayTr = getPersonBalance(2);
+
+      // 5. Void and restore the first transfer batch via one leg id
+      await toggleVoidTransaction(p1Edited[0].id);
+      const balP1AfterVoid = getPersonBalance(1);
+      const balP2AfterVoid = getPersonBalance(2);
+
+      await toggleVoidTransaction(p1Edited[0].id);
+      const balP1AfterRestore = getPersonBalance(1);
+      const balP2AfterRestore = getPersonBalance(2);
+
+      return {
+        unsavedBeforeSubmit,
+        sumHasIrr: sumHtml.includes(formatUnitAmount(25000000, 'irr')),
+        sumHasGold: sumHtml.includes(formatUnitAmount(20000, 'g')),
+        sumHasCoin: sumHtml.includes(formatUnitAmount(3, 'cb1')),
+        sumNoBeHoruf: !sumHtml.includes('به حروف'),
+        p1LegCount: p1Legs.length,
+        p2LegCount: p2Legs.length,
+        allDocsCount: allDocs.size,
+        allGroupsCount: allGroups.size,
+        balP1,
+        balP2,
+        p1DocsCount: p1Docs.length,
+        p2DocsCount: p2Docs.length,
+        p1DocLegsLen: p1Docs[0] && p1Docs[0].legs ? p1Docs[0].legs.length : 0,
+        p1IsMultiBatch: !!(p1Docs[0] && p1Docs[0].isMultiBatch),
+        p1HistTxCount: histIdx[1] ? histIdx[1].txCount : -1,
+        p2HistTxCount: histIdx[2] ? histIdx[2].txCount : -1,
+        p1HistHasCoinNote: !!(histIdx[1] && histIdx[1].corpus.includes('سکه بهار')),
+        analyticsTrCount: analysis.txMix.tr,
+        analyticsActiveCount: analysis.activeTxCount,
+        srchCount: srch.items.length,
+        srchHas5Badge: srchHtml.includes('۵ مورد'),
+        stmtRowsCount: tblBlock ? tblBlock.rows.length : -1,
+        csvTrRowsCount: stmtRep.csv().filter(r => r[7] === 'حواله').length,
+        shareHas5Badge: shareTxt.includes('۵ مورد'),
+        editInfo,
+        p1EditedDocsCount: p1EditedDocs.length,
+        p1EditedLen: p1Edited.length,
+        balP1AfterEdit,
+        balP2AfterEdit,
+        balP1AfterPayTr,
+        balP2AfterPayTr,
+        balP1AfterVoid,
+        balP2AfterVoid,
+        balP1AfterRestore,
+        balP2AfterRestore
+      };
+    })();
+  `);
+
+  assert.equal(res.unsavedBeforeSubmit, true);
+  assert.equal(res.sumHasIrr, true);
+  assert.equal(res.sumHasGold, true);
+  assert.equal(res.sumHasCoin, true);
+  assert.equal(res.sumNoBeHoruf, true);
+  assert.equal(res.p1LegCount, 5);
+  assert.equal(res.p2LegCount, 5);
+  assert.equal(res.allDocsCount, 1);
+  assert.equal(res.allGroupsCount, 1);
+  assert.equal(res.balP1.irr, -25000000);
+  assert.equal(res.balP1.g, -20000);
+  assert.equal(res.balP1.cb1, -3);
+  assert.equal(res.balP2.irr, 25000000);
+  assert.equal(res.balP2.g, 20000);
+  assert.equal(res.balP2.cb1, 3);
+  assert.equal(res.p1DocsCount, 1);
+  assert.equal(res.p2DocsCount, 1);
+  assert.equal(res.p1DocLegsLen, 5);
+  assert.equal(res.p1IsMultiBatch, true);
+  assert.equal(res.p1HistTxCount, 1);
+  assert.equal(res.p2HistTxCount, 1);
+  assert.equal(res.p1HistHasCoinNote, true);
+  assert.equal(res.analyticsTrCount, 1);
+  assert.equal(res.analyticsActiveCount, 1);
+  assert.equal(res.srchCount, 1);
+  assert.equal(res.srchHas5Badge, true);
+  assert.equal(res.stmtRowsCount, 1);
+  assert.equal(res.csvTrRowsCount, 5);
+  assert.equal(res.shareHas5Badge, true);
+  assert.equal(res.editInfo.multiTr, true);
+  assert.equal(res.editInfo.mode, 'tr');
+  assert.equal(res.editInfo.pid, 1);
+  assert.equal(res.editInfo.pid2, 2);
+  assert.equal(res.editInfo.len, 5);
+  assert.equal(res.p1EditedDocsCount, 1);
+  assert.equal(res.p1EditedLen, 6);
+  assert.equal(res.balP1AfterEdit.irr, -30000000);
+  assert.equal(res.balP1AfterEdit.g, -22500);
+  assert.equal(res.balP1AfterEdit.cb1, -3);
+  assert.equal(res.balP2AfterEdit.irr, 30000000);
+  assert.equal(res.balP2AfterEdit.g, 22500);
+  assert.equal(res.balP2AfterEdit.cb1, 3);
+  assert.equal(res.balP1AfterPayTr.irr, -20000000);
+  assert.equal(res.balP2AfterPayTr.irr, 20000000);
+  assert.equal(res.balP1AfterVoid.irr, 10000000);
+  assert.equal(res.balP1AfterVoid.g || 0, 0);
+  assert.equal(res.balP1AfterVoid.cb1 || 0, 0);
+  assert.equal(res.balP2AfterVoid.irr, -10000000);
+  assert.equal(res.balP1AfterRestore.irr, -20000000);
+  assert.equal(res.balP1AfterRestore.g, -22500);
+  assert.equal(res.balP1AfterRestore.cb1, -3);
+  assert.equal(res.balP2AfterRestore.irr, 20000000);
+});
+
+
 
 
 

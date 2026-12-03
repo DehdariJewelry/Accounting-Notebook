@@ -168,6 +168,8 @@ function onMoneyInput(el) {
       recalculateFormTotals(el.id);
     } else if (el.id && el.id.startsWith('mi_q_')) {
       if (typeof onMultiMoneyInput === 'function') onMultiMoneyInput(el);
+    } else if (el.id && el.id.startsWith('mtr_q_')) {
+      if (typeof onMultiTrMoneyInput === 'function') onMultiTrMoneyInput(el);
     } else if (el.id !== 'tot' || isGoldAmountMode()) {
       recalculateFormTotals(el.id);
     }
@@ -205,6 +207,10 @@ function setCurrencyUnit(c) {
   if (ACTIVE_VIEW === 'form' && typeof isMultiIrrMode === 'function' && isMultiIrrMode()) {
     if (typeof syncMultiItemsFromDom === 'function') syncMultiItemsFromDom();
     if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
+  }
+  if (ACTIVE_VIEW === 'form' && typeof isMultiTrMode === 'function' && isMultiTrMode()) {
+    if (typeof syncMultiTrItemsFromDom === 'function') syncMultiTrItemsFromDom();
+    if (typeof renderMultiTrList === 'function') renderMultiTrList();
   }
   if (ACTIVE_VIEW !== 'form') renderApp();
 }

@@ -384,48 +384,74 @@ const renderTransactionCard = (docOrTx, R, AF) => {
   const t = docOrTx && docOrTx.main ? docOrTx.main : docOrTx;
   const leg2 = docOrTx && docOrTx.leg2 ? docOrTx.leg2 : null;
   const legs = docOrTx && docOrTx.legs && docOrTx.legs.length ? docOrTx.legs : [t];
-  const isMultiIrr = !leg2 && legs.length > 1 && !!(docOrTx && docOrTx.isMultiIrr);
+  const isMultiBatch = !leg2 && legs.length > 1 && !!(docOrTx && (docOrTx.isMultiIrr || docOrTx.isMultiBatch));
   const lastLeg = docOrTx && docOrTx.lastLeg ? docOrTx.lastLeg : t;
   const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !legs.some(r => r.d && r.d.bn);
   const af = AF && !t.void ? AF[lastLeg.id] : null;
 
   const obParts = [];
   if (!t.void) {
-    const obLegs = leg2 ? [leg2, t] : [t];
-    let anySettled = false;
-    obLegs.forEach(leg => {
-      const rem = R ? R[leg.id] : null;
-      const own = ['buy', 'sell', 'open', 'cv', 'tr'].includes(leg.k);
-      if (rem > 0) {
-        const unitNote = leg2 ? ` (${getUnitMeta(leg.u)[1]})` : '';
-        obParts.push(`<small class="${leg.v > 0 ? 'd' : 'c'}">${leg.v > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}${unitNote}: <b class="num">${formatUnitAmount(rem, leg.u)}</b> از ${formatUnitAmount(leg.v, leg.u)}</small>`);
-      } else if (rem === 0 && own) {
-        anySettled = true;
-      }
-    });
-    if (!obParts.length && anySettled) obParts.push('<small class="d">تسویه شد</small>');
+    if (isMultiBatch) {
+      let anySettled = false;
+      const byU = {};
+      const uOrder = [];
+      legs.forEach(leg => {
+        if (!byU[leg.u]) { byU[leg.u] = { u: leg.u, rem: 0, tot: 0, sign: leg.v >= 0 ? 1 : -1, hasRem: false, hasOwn: false }; uOrder.push(leg.u); }
+        const slot = byU[leg.u];
+        const rem = R ? R[leg.id] : null;
+        slot.tot += Math.abs(leg.v);
+        if (rem > 0) { slot.rem += rem; slot.hasRem = true; }
+        else if (rem === 0 && ['buy', 'sell', 'open', 'cv', 'tr'].includes(leg.k)) slot.hasOwn = true;
+      });
+      uOrder.forEach(uk => {
+        const slot = byU[uk];
+        if (slot.hasRem && slot.rem > 0) {
+          const unitNote = uOrder.length > 1 ? ` (${getUnitMeta(slot.u)[1]})` : '';
+          obParts.push(`<small class="${slot.sign > 0 ? 'd' : 'c'}">${slot.sign > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}${unitNote}: <b class="num">${formatUnitAmount(slot.rem, slot.u)}</b> از ${formatUnitAmount(slot.tot, slot.u)}</small>`);
+        } else if (slot.hasOwn) {
+          anySettled = true;
+        }
+      });
+      if (!obParts.length && anySettled) obParts.push('<small class="d">تسویه شد</small>');
+    } else {
+      const obLegs = leg2 ? [leg2, t] : [t];
+      let anySettled = false;
+      obLegs.forEach(leg => {
+        const rem = R ? R[leg.id] : null;
+        const own = ['buy', 'sell', 'open', 'cv', 'tr'].includes(leg.k);
+        if (rem > 0) {
+          const unitNote = leg2 ? ` (${getUnitMeta(leg.u)[1]})` : '';
+          obParts.push(`<small class="${leg.v > 0 ? 'd' : 'c'}">${leg.v > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}${unitNote}: <b class="num">${formatUnitAmount(rem, leg.u)}</b> از ${formatUnitAmount(leg.v, leg.u)}</small>`);
+        } else if (rem === 0 && own) {
+          anySettled = true;
+        }
+      });
+      if (!obParts.length && anySettled) obParts.push('<small class="d">تسویه شد</small>');
+    }
   }
   const obHtml = obParts.length ? `<div>${obParts.join('<br>')}</div>` : '';
 
-  const allEf = isMultiIrr ? legs.every(r => isEffectiveTx(r)) : !!(af && af.ef);
-  const someEf = isMultiIrr ? legs.some(r => isEffectiveTx(r)) : allEf;
+  const allEf = isMultiBatch ? legs.every(r => isEffectiveTx(r)) : !!(af && af.ef);
+  const someEf = isMultiBatch ? legs.some(r => isEffectiveTx(r)) : allEf;
   const hasAnyBn = legs.some(r => r.d && r.d.bn);
-  const noEffLabel = isMultiIrr
+  const noEffLabel = isMultiBatch
     ? (someEf ? ' — بخشی از این سند (چک در انتظار وصول / برگشتی) هنوز در حساب نیامده' : (hasAnyBn ? ' — چک برگشتی؛ بدون اثر در مانده' : ' — این سند هنوز در حساب نیامده'))
     : (t.d && t.d.bn ? ' — برگشت خورد؛ بدون اثر در مانده' : ' — این ردیف هنوز در حساب نیامده');
-  const showNoEffNote = af && (isMultiIrr ? !allEf : !af.ef);
+  const showNoEffNote = af && (isMultiBatch ? !allEf : !af.ef);
   const aft = t.void
     ? `<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.${t.mt ? ' · زمان ابطال: ' + formatJalaliDateTime(t.mt) : ''}</small></div>`
     : (af ? `<div class="aft"><div class="lbl">مانده حساب پس از این سند${showNoEffNote ? noEffLabel : ''}</div>${renderBalanceBadgeList(af.after)}</div>` : '');
 
-  const totalMultiSigned = isMultiIrr ? legs.reduce((s, r) => s + r.v, 0) : 0;
+  const multiUnitSums = isMultiBatch ? summarizeMultiBatchByUnit(legs) : [];
   const valsHtml = leg2
     ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
-    : isMultiIrr
-      ? `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(totalMultiSigned, 'irr')}</b><span class="kd">${toPersianDigits(legs.length)} مورد</span>`
+    : isMultiBatch
+      ? (multiUnitSums.length === 1
+          ? `<b class="num ${multiUnitSums[0].sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(multiUnitSums[0].sumSigned, multiUnitSums[0].u)}</b><span class="kd">${toPersianDigits(legs.length)} مورد</span>`
+          : `<div class="tx-pair-vals">${multiUnitSums.map(us => `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`).join('<span class="tx-pair-sep">+</span>')}</div><span class="kd">${toPersianDigits(legs.length)} مورد</span>`)
       : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
 
-  const detLines = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, isMultiIrr ? legs : null) : null;
+  const detLines = (leg2 || isMultiBatch) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? legs : null) : null;
   const detHtml = detLines
     ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
     : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
@@ -486,7 +512,7 @@ function renderPersonView() {
           </div>
           ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button>
         </div>
-        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><button class="${TX_BTN_CLASSES.cv} wide" style="margin-top:8px" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button><small class="hint">«حواله» داخل «دریافت» و «پرداخت» است.</small></div>
+        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><button class="${TX_BTN_CLASSES.cv} wide" style="margin-top:8px" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button><small class="hint">«حواله» (تکی یا چندموردی) داخل «دریافت» و «پرداخت» است.</small></div>
       </div>
     </div>`;
   } else if (PERSON_TAB === 'ob') {
@@ -768,7 +794,9 @@ function filterTransactions(q) {
     if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
       primaryByG[t.g] = 1;
     }
-    if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+    if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
+    const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
+    if (isBatchSearch) {
       const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       if (!multiIrrGroups[gk]) multiIrrGroups[gk] = [];
       multiIrrGroups[gk].push(t);
@@ -797,7 +825,8 @@ function filterTransactions(q) {
     .filter(t => {
       if (!showV && t.void) return false;
       if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return false;
-      if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+      const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
+      if (isBatchSearch) {
         const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
         if (multiPrimaryIdByKey[gk] && t.id !== multiPrimaryIdByKey[gk]) return false;
       }
@@ -824,7 +853,7 @@ function filterTransactions(q) {
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
         const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
-        const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq));
+        const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq)) || (mLegs && mLegs.some(ml => normalizeSearchText(getUnitMeta(ml.u)[1]).includes(nq)));
         const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq);
         if (!hitPerson && !hitParty && !hitDoc && !hitUnit && !hitNote) return false;
       }
@@ -840,12 +869,16 @@ function filterTransactions(q) {
     if (t.void) return;
     if (t.k === 'buy' && t.u === 'irr') buyIrr += Math.abs(t.v);
     if (t.k === 'sell' && t.u === 'irr') sellIrr += Math.abs(t.v);
-    if (t.d && t.d.it === 'g') goldMg += t.d.q || 0;
-    else if (t.d && t.d.tu === 'g') goldMg += t.d.tq || 0;
-    else if (t.u === 'g' && !(t.d && t.d.lg)) {
-      if (t.d && t.d.adj) goldMg += t.v;
-      else goldMg += Math.abs(t.v);
-    }
+    const mLegs = multiLegsByPrimaryId[t.id];
+    const unitRows = (mLegs && mLegs.length > 1) ? mLegs : [t];
+    unitRows.forEach(row => {
+      if (row.d && row.d.it === 'g') goldMg += row.d.q || 0;
+      else if (row.d && row.d.tu === 'g') goldMg += row.d.tq || 0;
+      else if (row.u === 'g' && !(row.d && row.d.lg)) {
+        if (row.d && row.d.adj) goldMg += row.v;
+        else goldMg += Math.abs(row.v);
+      }
+    });
   });
 
   return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg }, multiLegsByPrimaryId };
@@ -872,15 +905,17 @@ function renderSearchResults() {
       ? LEDGER_STATE.tx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && !!x.void === !!t.void && !(x.d && x.d.adj) && ((x.d && x.d.lg) || x.u !== 'irr'))
       : null;
     const mLegs = !leg2 && multiLegsByPrimaryId ? (multiLegsByPrimaryId[t.id] || null) : null;
-    const isMultiIrr = !!(mLegs && mLegs.length > 1);
-    const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !(isMultiIrr ? mLegs.some(r => r.d && r.d.bn) : (t.d && t.d.bn));
-    const totalMultiSigned = isMultiIrr ? mLegs.reduce((s, r) => s + r.v, 0) : 0;
+    const isMultiBatch = !!(mLegs && mLegs.length > 1);
+    const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !(isMultiBatch ? mLegs.some(r => r.d && r.d.bn) : (t.d && t.d.bn));
+    const multiUnitSums = isMultiBatch ? summarizeMultiBatchByUnit(mLegs) : [];
     const valsHtml = leg2
       ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
-      : isMultiIrr
-        ? `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(totalMultiSigned, 'irr')}</b><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`
+      : isMultiBatch
+        ? (multiUnitSums.length === 1
+            ? `<b class="num ${multiUnitSums[0].sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(multiUnitSums[0].sumSigned, multiUnitSums[0].u)}</b><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`
+            : `<div class="tx-pair-vals">${multiUnitSums.map(us => `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`).join('<span class="tx-pair-sep">+</span>')}</div><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`)
         : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
-    const detLines = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, isMultiIrr ? mLegs : null) : null;
+    const detLines = (leg2 || isMultiBatch) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? mLegs : null) : null;
     const detHtml = detLines
       ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
       : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');

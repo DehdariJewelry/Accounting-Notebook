@@ -93,6 +93,16 @@ function hasUnsavedFormChanges() {
         return amt > 0 || bVal.length > 0 || ckVal.length > 0;
       })) return true;
     }
+    if (FORM_STATE.multiTr && Array.isArray(FORM_STATE.multiTrItems)) {
+      if (FORM_STATE.multiTrItems.some((it, i) => {
+        const qEl = byId('mtr_q_' + i), bEl = byId('mtr_b_' + i);
+        const valOk = it.u === 'irr'
+          ? (qEl ? (+qEl.dataset.r > 0) : (+it.amtR > 0))
+          : (qEl ? String(qEl.value || '').trim().length > 0 : String(it.qStr || '').trim().length > 0);
+        const bVal = bEl ? String(bEl.value || '').trim() : String(it.b || '').trim();
+        return valOk || bVal.length > 0;
+      })) return true;
+    }
     return ['fq', 'fw', 'tot', 'mz', 'grt', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {

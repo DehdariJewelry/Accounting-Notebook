@@ -1,31 +1,75 @@
 // ================= شرح تراکنش، سند یکپارچه، ویرایش، ابطال و حذف کامل =================
 const isMultiMoneyLeg = t => !!(t && t.g != null && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
+const isMultiTrLeg = t => !!(t && t.g != null && t.k === 'tr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
+const isMultiBatchLeg = t => isMultiMoneyLeg(t) || isMultiTrLeg(t);
+
+function summarizeMultiBatchByUnit(legs) {
+  const order = [];
+  const byUnit = {};
+  (legs || []).forEach(r => {
+    if (!byUnit[r.u]) {
+      byUnit[r.u] = { u: r.u, sumSigned: 0, sumAbs: 0, effSigned: 0, effAbs: 0, count: 0 };
+      order.push(r.u);
+    }
+    const slot = byUnit[r.u];
+    slot.count += 1;
+    slot.sumSigned += r.v;
+    slot.sumAbs += Math.abs(r.v);
+    if (typeof isEffectiveTx !== 'function' || isEffectiveTx(r)) {
+      slot.effSigned += r.v;
+      slot.effAbs += Math.abs(r.v);
+    }
+  });
+  return order.map(u => byUnit[u]);
+}
 
 const buildUnifiedDocDetailLines = (t, leg2, legs) => {
   if (!t) return [];
   if (legs && legs.length > 1 && !leg2) {
     const lines = [];
     if (t.x) lines.push(t.x);
-    const totalV = legs.reduce((s, r) => s + Math.abs(r.v), 0);
-    const effV = legs.reduce((s, r) => s + (isEffectiveTx(r) ? Math.abs(r.v) : 0), 0);
-    const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
-    let hdr = `تعداد ${toPersianDigits(legs.length)} مورد ${kindLbl} در یک سند · مجموع کل ${formatUnitAmount(totalV, 'irr')}`;
-    if (effV !== totalV) {
-      hdr += ` · مؤثر در حساب ${formatUnitAmount(effV, 'irr')}`;
-    }
-    lines.push(hdr);
-    legs.forEach((r, idx) => {
-      const rd = r.d || {};
-      const pmLbl = normalizePaymentMethod(rd.pm || 'نقد');
-      let ckTxt = '';
-      if (pmLbl === 'چک') {
-        ckTxt = (rd.ck ? ' شماره ' + toPersianDigits(rd.ck) : '') +
-          (rd.cd ? ' · سررسید ' + formatJalaliText(rd.cd) : '') +
-          (rd.bn ? ' · برگشت خورد' : rd.cl ? ' · وصول شد' : rd.pend ? ' · در انتظار وصول' : '');
+    if (t.k === 'tr') {
+      const firstTo = legs.find(r => r.d && r.d.to);
+      const firstFrom = legs.find(r => r.d && r.d.from);
+      const dirTxt = firstTo
+        ? ('حواله به ' + getPersonName(firstTo.d.to))
+        : (firstFrom ? ('حواله از ' + getPersonName(firstFrom.d.from)) : 'حواله');
+      const unitSums = summarizeMultiBatchByUnit(legs);
+      const unitSumTxt = unitSums.map(us => formatUnitAmount(us.sumAbs, us.u)).join(' + ');
+      lines.push(`تعداد ${toPersianDigits(legs.length)} مورد ${dirTxt} در یک سند · مجموع ${unitSumTxt}`);
+      legs.forEach((r, idx) => {
+        const rd = r.d || {};
+        let rowTxt = formatUnitAmount(Math.abs(r.v), r.u);
+        if (r.u === 'irr' && rd.pm) {
+          rowTxt += ' · ' + normalizePaymentMethod(rd.pm);
+        } else if (rd.wt) {
+          rowTxt += ' · وزن ' + Number(rd.wt).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
+        }
+        const bTxt = rd.b ? ' · بابت ' + rd.b : '';
+        lines.push(`${toPersianDigits(idx + 1)}. ${rowTxt}${bTxt}`);
+      });
+    } else {
+      const totalV = legs.reduce((s, r) => s + Math.abs(r.v), 0);
+      const effV = legs.reduce((s, r) => s + (isEffectiveTx(r) ? Math.abs(r.v) : 0), 0);
+      const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+      let hdr = `تعداد ${toPersianDigits(legs.length)} مورد ${kindLbl} در یک سند · مجموع کل ${formatUnitAmount(totalV, 'irr')}`;
+      if (effV !== totalV) {
+        hdr += ` · مؤثر در حساب ${formatUnitAmount(effV, 'irr')}`;
       }
-      const bTxt = rd.b ? ' · بابت ' + rd.b : '';
-      lines.push(`${toPersianDigits(idx + 1)}. ${formatUnitAmount(Math.abs(r.v), 'irr')} · ${pmLbl}${ckTxt}${bTxt}`);
-    });
+      lines.push(hdr);
+      legs.forEach((r, idx) => {
+        const rd = r.d || {};
+        const pmLbl = normalizePaymentMethod(rd.pm || 'نقد');
+        let ckTxt = '';
+        if (pmLbl === 'چک') {
+          ckTxt = (rd.ck ? ' شماره ' + toPersianDigits(rd.ck) : '') +
+            (rd.cd ? ' · سررسید ' + formatJalaliText(rd.cd) : '') +
+            (rd.bn ? ' · برگشت خورد' : rd.cl ? ' · وصول شد' : rd.pend ? ' · در انتظار وصول' : '');
+        }
+        const bTxt = rd.b ? ' · بابت ' + rd.b : '';
+        lines.push(`${toPersianDigits(idx + 1)}. ${formatUnitAmount(Math.abs(r.v), 'irr')} · ${pmLbl}${ckTxt}${bTxt}`);
+      });
+    }
     if (legs.some(r => r.d && r.d.edOf)) lines.push('ویرایش‌شده');
     if (t.n) lines.push('توضیح: ' + t.n);
     if (t.vr) lines.push('دلیل ابطال: ' + t.vr);
@@ -158,7 +202,7 @@ function groupUnifiedDocuments(txList) {
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
       arr.push(t);
-    } else if (isMultiMoneyLeg(t)) {
+    } else if (isMultiBatchLeg(t)) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       let arr = multiByKey.get(key);
       if (!arr) { arr = []; multiByKey.set(key, arr); }
@@ -190,7 +234,8 @@ function groupUnifiedDocuments(txList) {
       main: legs[0],
       leg2: null,
       legs,
-      isMultiIrr: true,
+      isMultiIrr: legs[0].k !== 'tr',
+      isMultiBatch: true,
       firstLeg: legs[0],
       lastLeg: legs[legs.length - 1]
     });
@@ -199,7 +244,7 @@ function groupUnifiedDocuments(txList) {
   const emitted = new Set();
   const docs = [];
   txList.forEach(t => {
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isMultiMoneyLeg(t))) {
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isMultiBatchLeg(t))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       const doc = groupMap.get(key);
       if (doc) {
@@ -260,6 +305,10 @@ function editTransaction(id) {
     ? legs.filter(t => isMultiMoneyLeg(t) && t.k === x.k).sort((a, b) => a.t - b.t || a.id - b.id)
     : [];
   const isMultiEdit = multiIrrLegs.length > 1;
+  const multiTrSideLegs = !isFullDuo && isMultiTrLeg(x)
+    ? legs.filter(t => isMultiTrLeg(t) && t.p === x.p).sort((a, b) => a.t - b.t || a.id - b.id)
+    : [];
+  const isMultiTrEdit = multiTrSideLegs.length > 1;
 
   let main = x, otherMain = null;
   if (isFullDuo) {
@@ -267,6 +316,8 @@ function editTransaction(id) {
     else { main = buyMain; otherMain = sellMain; }
   } else if (isMultiEdit) {
     main = multiIrrLegs[0];
+  } else if (isMultiTrEdit) {
+    main = multiTrSideLegs[0];
   } else if (x.d && x.d.autoRcv && buyMain) {
     main = buyMain;
   } else {
@@ -278,7 +329,7 @@ function editTransaction(id) {
 
   const m = main.k || (main.v > 0 ? 'pay' : 'recv');
   const pmd = ['buy', 'sell', 'cv'].includes(m);
-  const other = !isFullDuo && m === 'tr' ? legs.find(t => t.g === main.g && t.id !== main.id) : null;
+  const other = !isFullDuo && m === 'tr' ? legs.find(t => t.g === main.g && t.p !== main.p) : null;
   const md = main.d || {};
   const isPayTrEdit = m === 'tr' && (md.from != null || main.v > 0);
   const trPid2 = m === 'tr' ? (other ? other.p : (isPayTrEdit ? (md.from || 0) : (md.to || 0))) : 0;
@@ -353,6 +404,20 @@ function editTransaction(id) {
       })
     : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }];
 
+  const editMultiTrItems = isMultiTrEdit
+    ? multiTrSideLegs.map(r => {
+        const rd = r.d || {};
+        const rDec = getUnitMeta(r.u)[3];
+        return {
+          u: r.u,
+          amtR: r.u === 'irr' ? Math.round(Math.abs(r.v)) : 0,
+          qStr: r.u === 'irr' ? '' : String(Math.abs(r.v) / (10 ** rDec)),
+          pm: normalizePaymentMethod(rd.pm || 'حواله بانکی'),
+          b: rd.b || ''
+        };
+      })
+    : [{ u: 'irr', amtR: 0, qStr: '', pm: 'حواله بانکی', b: '' }];
+
   NAV_STACK.push(snapshotNavEntry(['form', 'newperson', 'newshop', 'openbal'].includes(ACTIVE_VIEW)));
   ACTIVE_VIEW = 'form';
   FORM_STATE = {
@@ -374,6 +439,11 @@ function editTransaction(id) {
     multiItems: editMultiItems,
     multiDefPm: isMultiEdit ? editMultiItems[0].pm : 'حواله بانکی',
     multiDefB: '',
+    multiTr: isMultiTrEdit,
+    multiTrItems: editMultiTrItems,
+    multiTrDefU: isMultiTrEdit ? editMultiTrItems[0].u : 'irr',
+    multiTrDefPm: isMultiTrEdit ? editMultiTrItems[0].pm : 'حواله بانکی',
+    multiTrDefB: '',
     party: md.rf || md.pt || '',
     duo: isFullDuo,
     duoMode: duoMode0,
@@ -401,6 +471,16 @@ function populateEditForm(x, all) {
   const u = FORM_STATE.u, pmd = isPricedTransactionMode(), d = x.d || {}, dec = getUnitMeta(u)[3];
   const setVal = (i, v) => { const e = byId(i); if (e) e.value = v; };
   const setMoney = (i, r) => { const e = byId(i); if (e) setMoneyInputRial(e, r); };
+
+  if (FORM_STATE.multiTr) {
+    if (typeof renderMultiTrList === 'function') renderMultiTrList();
+    else if (typeof restoreMultiTrDom === 'function') restoreMultiTrDom();
+    if (typeof updateMultiTrSummary === 'function') updateMultiTrSummary();
+    setVal('fd', formatJalaliIso(x.t));
+    updateDateInputPreview('fd');
+    setVal('nt', x.n || '');
+    return;
+  }
 
   if (FORM_STATE.mode === 'cv') {
     if (u === 'irr') {

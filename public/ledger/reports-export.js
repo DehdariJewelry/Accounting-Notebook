@@ -125,7 +125,7 @@ function groupChronologicalLedgerDocs(rows) {
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
       arr.push(r);
-    } else if (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+    } else if (typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       let arr = multiByKey.get(key);
       if (!arr) { arr = []; multiByKey.set(key, arr); }
@@ -167,7 +167,8 @@ function groupChronologicalLedgerDocs(rows) {
   const docs = [];
   rows.forEach(r => {
     const t = r.t;
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)))) {
+    const isBatchDoc = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
+    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isBatchDoc)) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       const doc = docMap.get(key);
       if (doc) {
@@ -217,7 +218,7 @@ function buildStatementTableRowCells(r, withPerson, n) {
   const det = detText + (r.ef ? '' : (detText ? '\n' : '') + pendNote);
   const docTag = 'سند ' + formatTxDocNumber(t);
   const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
-  const totalMultiSigned = isMultiIrr ? legs.reduce((s, x) => s + x.v, 0) : 0;
+  const multiUnitSums = isMultiIrr ? summarizeMultiBatchByUnit(legs) : [];
   const amountCell = leg2
     ? {
         lines: [
@@ -227,10 +228,11 @@ function buildStatementTableRowCells(r, withPerson, n) {
       }
     : isMultiIrr
       ? {
-          lines: [
-            { x: formatUnitAmount(totalMultiSigned, 'irr'), c: r.ef ? getRowTone(t) : 'w', b: 1 },
-            { x: 'مجموع ' + toPersianDigits(legs.length) + ' مورد', c: 'm' }
-          ]
+          lines: multiUnitSums.map(us => ({
+            x: formatUnitAmount(us.sumSigned, us.u),
+            c: r.ef ? (us.sumSigned > 0 ? 'd' : 'c') : 'w',
+            b: 1
+          })).concat([{ x: 'مجموع ' + toPersianDigits(legs.length) + ' مورد', c: 'm' }])
         }
       : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
   return [

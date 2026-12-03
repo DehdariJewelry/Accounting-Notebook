@@ -472,10 +472,11 @@ function buildPersonShareSummary() {
         const det = buildUnifiedDocDetailLines(t, leg2).slice(0, 2).join(' · ');
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(leg2.v, leg2.u)} ⇄ ${formatUnitAmount(t.v, t.u)}${det ? ' — ' + det : ''}`);
       } else if (legs && legs.length > 1) {
-        const totalV = legs.reduce((s, r) => s + r.v, 0);
+        const unitSums = summarizeMultiBatchByUnit(legs);
+        const sumTxt = unitSums.map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ');
         const detLines = buildUnifiedDocDetailLines(t, null, legs);
         const head = detLines[0] || '';
-        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(totalV, 'irr')} (${toPersianDigits(legs.length)} مورد) ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${head ? ' — ' + head : ''}`);
+        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${sumTxt} (${toPersianDigits(legs.length)} مورد) ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${head ? ' — ' + head : ''}`);
       } else {
         const tag = t.d && t.d.bn ? (t.d.pend ? ' [برگشت خورد — بدون اثر]' : ' [برگشت خورد]') : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);

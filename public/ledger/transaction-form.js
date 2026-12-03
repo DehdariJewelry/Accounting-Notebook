@@ -215,6 +215,11 @@ function openTransactionForm(mode, pid, ret) {
     multiItems: [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
     multiDefPm: 'حواله بانکی',
     multiDefB: '',
+    multiTr: false,
+    multiTrItems: [{ u: 'irr', amtR: 0, qStr: '', pm: 'حواله بانکی', b: '' }],
+    multiTrDefU: 'irr',
+    multiTrDefPm: 'حواله بانکی',
+    multiTrDefB: '',
     party: '',
     duo: false,
     duoRcv: false,
@@ -269,6 +274,28 @@ function switchTransactionMode(mode) {
     u = cvDir === 'g2irr' ? 'g' : 'irr';
     tu = cvDir === 'g2irr' ? 'irr' : 'g';
   }
+  const wasMultiIrrOn = !!FORM_STATE.multiIrr && (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay');
+  const prevMultiItems = Array.isArray(FORM_STATE.multiItems) ? deepClone(FORM_STATE.multiItems) : [];
+  const prevMultiTrOn = !!FORM_STATE.multiTr && FORM_STATE.mode === 'tr';
+  const prevMultiTrItems = Array.isArray(FORM_STATE.multiTrItems) ? deepClone(FORM_STATE.multiTrItems) : [];
+  let nextMultiTr = prevMultiTrOn && mode === 'tr';
+  let nextMultiTrItems = prevMultiTrItems.length
+    ? prevMultiTrItems
+    : [{ u: 'irr', amtR: 0, qStr: '', pm: 'حواله بانکی', b: '' }];
+  if (mode === 'tr' && wasMultiIrrOn && !nextMultiTr) {
+    const filledIrr = prevMultiItems.filter(it => it && (+it.amtR > 0 || String(it.b || '').trim()));
+    const trEmpty = !nextMultiTrItems.some(it => it && (+it.amtR > 0 || String(it.qStr || '').trim() || String(it.b || '').trim()));
+    if (filledIrr.length && trEmpty) {
+      nextMultiTr = true;
+      nextMultiTrItems = prevMultiItems.map(it => ({
+        u: 'irr',
+        amtR: Math.round(+it.amtR || 0),
+        qStr: '',
+        pm: TR_IRR_METHODS.includes(normalizePaymentMethod(it.pm)) ? normalizePaymentMethod(it.pm) : 'حواله بانکی',
+        b: String(it.b || '')
+      }));
+    }
+  }
   FORM_STATE = {
     mode,
     baseMode: keepBase,
@@ -285,11 +312,16 @@ function switchTransactionMode(mode) {
     gm: FORM_STATE.gm || 'w',
     goldCoin: !!FORM_STATE.goldCoin && (mode === 'recv' || mode === 'pay' || mode === 'tr'),
     multiIrr: !!FORM_STATE.multiIrr && (mode === 'recv' || mode === 'pay'),
-    multiItems: Array.isArray(FORM_STATE.multiItems) && FORM_STATE.multiItems.length
-      ? deepClone(FORM_STATE.multiItems)
+    multiItems: prevMultiItems.length
+      ? prevMultiItems
       : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
     multiDefPm: FORM_STATE.multiDefPm || 'حواله بانکی',
     multiDefB: FORM_STATE.multiDefB || '',
+    multiTr: nextMultiTr,
+    multiTrItems: nextMultiTrItems,
+    multiTrDefU: FORM_STATE.multiTrDefU || 'irr',
+    multiTrDefPm: FORM_STATE.multiTrDefPm || 'حواله بانکی',
+    multiTrDefB: FORM_STATE.multiTrDefB || '',
     party: FORM_STATE.party || '',
     duo: (mode === 'buy' || mode === 'sell') ? !!FORM_STATE.duo : false,
     duoRcv: (mode === 'buy' || ((mode === 'sell') && !!FORM_STATE.duo)) ? !!FORM_STATE.duoRcv : false,
@@ -509,6 +541,9 @@ function captureFormDraft() {
   if (typeof isMultiIrrMode === 'function' && isMultiIrrMode() && typeof syncMultiItemsFromDom === 'function') {
     syncMultiItemsFromDom();
   }
+  if (typeof isMultiTrMode === 'function' && isMultiTrMode() && typeof syncMultiTrItemsFromDom === 'function') {
+    syncMultiTrItemsFromDom();
+  }
   const valOf = id => (byId(id) ? byId(id).value : undefined);
   const rialOf = id => (byId(id) ? Math.round(+byId(id).dataset.r || 0) : undefined);
   if (byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
@@ -562,7 +597,10 @@ function restoreFormDraft() {
     updateDateInputPreview('fcd');
   }
   setVal('fp_party', dr.fp_party);
-  if (typeof isMultiIrrMode === 'function' && isMultiIrrMode()) {
+  if (typeof isMultiTrMode === 'function' && isMultiTrMode()) {
+    if (typeof restoreMultiTrDom === 'function') restoreMultiTrDom();
+    if (typeof updateMultiTrSummary === 'function') updateMultiTrSummary();
+  } else if (typeof isMultiIrrMode === 'function' && isMultiIrrMode()) {
     if (typeof restoreMultiMoneyDom === 'function') restoreMultiMoneyDom();
     if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
   } else if (FORM_STATE.mode === 'cv') {
@@ -1669,9 +1707,407 @@ async function setIrrEntryMode(on) {
   }
 }
 
+const TR_IRR_METHODS = ['حواله بانکی', 'کارت به کارت', 'نقد', 'پوز'];
+const isMultiTrMode = () => !!(FORM_STATE.multiTr && FORM_STATE.mode === 'tr');
+
+function getMultiTrUnitLabel(u) {
+  if (u === 'irr') return 'پول (' + getCurrencyName() + ')';
+  const meta = getUnitMeta(u);
+  const name = u === 'g' ? 'طلا (آبشده)' : meta[1];
+  return meta[2] ? `${name} (${meta[2]})` : name;
+}
+
+function getOrderedMultiTrUnits() {
+  const units = (LEDGER_STATE && Array.isArray(LEDGER_STATE.units)) ? LEDGER_STATE.units : [];
+  const grpOrder = ['cash', 'g', 'cp', 'cb', 'cn', 'm'];
+  const out = [];
+  grpOrder.forEach(gk => {
+    units.forEach(u => {
+      if (getUnitGroup(u[0]) === gk) out.push(u[0]);
+    });
+  });
+  units.forEach(u => {
+    if (!out.includes(u[0])) out.push(u[0]);
+  });
+  return out;
+}
+
+function buildMultiTrUnitSelectHtml(id, selectedU, onchangeExpr) {
+  const ordered = getOrderedMultiTrUnits();
+  const sel = ordered.includes(selectedU) ? selectedU : (ordered[0] || 'irr');
+  const opts = ordered.map(u => `<option value="${escapeHtml(u)}"${u === sel ? ' selected' : ''}>${escapeHtml(getMultiTrUnitLabel(u))}</option>`).join('');
+  return `<select class="mtr-unit-sel" id="${id}" onchange="${onchangeExpr}">${opts}</select>`;
+}
+
+function createEmptyMultiTrItem(seed) {
+  const src = seed || {};
+  const validUnits = (LEDGER_STATE && Array.isArray(LEDGER_STATE.units)) ? LEDGER_STATE.units.map(u => u[0]) : ['irr', 'g'];
+  const defU = validUnits.includes(FORM_STATE.multiTrDefU) ? FORM_STATE.multiTrDefU : (validUnits.includes(FORM_STATE.u) ? FORM_STATE.u : 'irr');
+  const u = (src.u && validUnits.includes(src.u)) ? src.u : defU;
+  const pmNorm = normalizePaymentMethod(src.pm || FORM_STATE.multiTrDefPm || 'حواله بانکی');
+  return {
+    u,
+    amtR: Math.round(+src.amtR || 0),
+    qStr: String(src.qStr != null ? src.qStr : ''),
+    pm: TR_IRR_METHODS.includes(pmNorm) ? pmNorm : 'حواله بانکی',
+    b: String(src.b != null ? src.b : (FORM_STATE.multiTrDefB || '')),
+    overMax: !!src.overMax
+  };
+}
+
+function ensureMultiTrItems() {
+  if (!Array.isArray(FORM_STATE.multiTrItems) || !FORM_STATE.multiTrItems.length) {
+    FORM_STATE.multiTrItems = [createEmptyMultiTrItem()];
+  }
+  return FORM_STATE.multiTrItems;
+}
+
+function syncMultiTrItemsFromDom() {
+  if (!Array.isArray(FORM_STATE.multiTrItems)) return;
+  if (byId('mtr_def_u')) FORM_STATE.multiTrDefU = byId('mtr_def_u').value;
+  if (byId('mtr_def_b')) FORM_STATE.multiTrDefB = byId('mtr_def_b').value;
+  FORM_STATE.multiTrItems.forEach((it, idx) => {
+    const uEl = byId('mtr_u_' + idx);
+    if (uEl && uEl.value) it.u = uEl.value;
+    const qEl = byId('mtr_q_' + idx);
+    if (qEl) {
+      if (it.u === 'irr') {
+        it.overMax = qEl.dataset && qEl.dataset.overMax === '1';
+        it.amtR = it.overMax ? 0 : Math.round(+qEl.dataset.r || 0);
+      } else {
+        it.overMax = false;
+        it.qStr = String(qEl.value || '');
+      }
+    }
+    const bEl = byId('mtr_b_' + idx);
+    if (bEl) it.b = bEl.value;
+  });
+}
+
+function updateMultiTrCoinHint(idx, it) {
+  const cwEl = byId('mtr_cw_' + idx);
+  if (!cwEl || !it || !isCoinUnit(it.u)) return;
+  const c = Math.round(parseNumber(it.qStr || (byId('mtr_q_' + idx) ? byId('mtr_q_' + idx).value : '')));
+  const w = LEDGER_STATE.cw[it.u] || 0;
+  cwEl.textContent = c > 0
+    ? `وزن کل: ${(Math.round(c * w * 10000) / 10000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() })} گرم (${c.toLocaleString('fa-IR')} × ${w.toLocaleString('fa-IR')} گرم)`
+    : '';
+}
+
+function restoreMultiTrDom() {
+  const items = ensureMultiTrItems();
+  if (byId('mtr_def_u') && FORM_STATE.multiTrDefU) byId('mtr_def_u').value = FORM_STATE.multiTrDefU;
+  if (byId('mtr_def_b')) byId('mtr_def_b').value = FORM_STATE.multiTrDefB || '';
+  items.forEach((it, idx) => {
+    const uEl = byId('mtr_u_' + idx);
+    if (uEl) uEl.value = it.u;
+    const qEl = byId('mtr_q_' + idx);
+    if (qEl) {
+      if (it.u === 'irr') {
+        if (it.amtR > 0) setMoneyInputRial(qEl, it.amtR);
+        else {
+          qEl.value = '';
+          qEl.dataset.r = '0';
+          delete qEl.dataset.overMax;
+          updateMoneyWordsHint(qEl);
+        }
+      } else {
+        qEl.value = it.qStr || '';
+        if (qEl.value) formatNumericInput(qEl);
+        updateMultiTrCoinHint(idx, it);
+      }
+    }
+    const bEl = byId('mtr_b_' + idx);
+    if (bEl) bEl.value = it.b || '';
+  });
+}
+
+function onMultiTrMoneyInput(el) {
+  if (!el || !el.id || !el.id.startsWith('mtr_q_')) return;
+  const idx = +el.id.slice(6);
+  const items = ensureMultiTrItems();
+  if (items[idx]) {
+    items[idx].overMax = !!(el.dataset && el.dataset.overMax === '1');
+    items[idx].amtR = items[idx].overMax ? 0 : Math.round(+el.dataset.r || 0);
+  }
+  updateMultiTrSummary();
+}
+
+function onMultiTrQtyInput(idx, el) {
+  if (!el) return;
+  formatNumericInput(el);
+  const items = ensureMultiTrItems();
+  if (items[idx]) {
+    items[idx].qStr = String(el.value || '');
+    items[idx].overMax = false;
+    updateMultiTrCoinHint(idx, items[idx]);
+  }
+  updateMultiTrSummary();
+}
+
+function updateMultiTrSummary() {
+  const box = byId('mtr_sum');
+  if (!box) return;
+  const items = ensureMultiTrItems();
+  const order = [];
+  const totalsByUnit = {};
+  let filledCount = 0;
+  let hasOverMax = false;
+  let hasBadCoin = false;
+
+  items.forEach((it, idx) => {
+    const u = it.u || 'irr';
+    if (u === 'irr') {
+      const qEl = byId('mtr_q_' + idx);
+      const isOver = qEl ? (qEl.dataset && qEl.dataset.overMax === '1') : !!it.overMax;
+      if (isOver) hasOverMax = true;
+      const amt = qEl ? (isOver ? 0 : Math.round(+qEl.dataset.r || 0)) : Math.round(+it.amtR || 0);
+      if (amt > 0) {
+        filledCount += 1;
+        if (!totalsByUnit[u]) { totalsByUnit[u] = { u, val: 0, count: 0 }; order.push(u); }
+        totalsByUnit[u].val += amt;
+        totalsByUnit[u].count += 1;
+      }
+    } else {
+      const qEl = byId('mtr_q_' + idx);
+      const rawVal = qEl ? qEl.value : it.qStr;
+      const num = parseNumber(rawVal);
+      if (num > 0) {
+        if (isCoinUnit(u) && Math.abs(num - Math.round(num)) > 1e-9) hasBadCoin = true;
+        const scaled = Math.round(num * (10 ** getUnitMeta(u)[3]));
+        if (Number.isSafeInteger(scaled) && scaled > 0) {
+          filledCount += 1;
+          if (!totalsByUnit[u]) { totalsByUnit[u] = { u, val: 0, count: 0 }; order.push(u); }
+          totalsByUnit[u].val += scaled;
+          totalsByUnit[u].count += 1;
+        }
+      }
+    }
+  });
+
+  const payTr = isPayTransferMode();
+  const payerName = payTr ? (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'شخص دوم') : (FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'شخص اول');
+  const payeeName = payTr ? (FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'شخص اول') : (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'شخص دوم');
+  const dirTxt = `از «${payerName}» (کسر از حساب) ← به «${payeeName}» (افزودن به حساب)`;
+
+  const irrTotal = totalsByUnit.irr ? totalsByUnit.irr.val : 0;
+  if (irrTotal > MAX_SAFE_MONEY_RIAL) hasOverMax = true;
+  const isToman = LEDGER_STATE.cur === 'irt';
+  const wordsNum = isToman ? irrTotal : Math.floor(irrTotal / 10);
+  const wordsTxt = wordsNum >= 1 ? numberToPersianWords(wordsNum) + (isToman ? ' ریال' : ' تومان') : '';
+
+  const unitBadges = order.map(u => {
+    const slot = totalsByUnit[u];
+    return `<div class="mtr-sum-item"><span class="num">${getMultiTrUnitLabel(u)} (${toPersianDigits(slot.count)} مورد)</span><b class="num" style="color:var(--ac)">${formatUnitAmount(slot.val, u)}</b></div>`;
+  }).join('');
+
+  const warnHtml = [
+    hasOverMax ? '<div class="mi-sum-sub"><small class="c">مجموع یا یکی از مبالغ پولی از سقف مجاز محاسبات ایمن بیشتر است.</small></div>' : '',
+    hasBadCoin ? '<div class="mi-sum-sub"><small class="c">تعداد سکه در یکی از ردیف‌ها باید عدد صحیح باشد.</small></div>' : ''
+  ].join('');
+
+  box.innerHTML = `<div class="mi-sum-top">
+      <div class="mi-sum-lbl"><span>مجموع موارد حواله در این سند</span><small class="num">${toPersianDigits(filledCount)} مورد آماده ثبت از ${toPersianDigits(items.length)} ردیف</small></div>
+      <small style="font-weight:700;color:var(--fg)">${escapeHtml(dirTxt)}</small>
+    </div>
+    ${unitBadges ? `<div class="mtr-sum-grid">${unitBadges}</div>` : '<small style="display:block;margin-top:6px">مبالغ یا وزن/تعداد موارد را وارد کنید تا جمع کل نمایش داده شود.</small>'}
+    <small class="wd" style="min-height:1.5em;margin-top:4px">${escapeHtml(wordsTxt)}</small>
+    ${warnHtml}`;
+}
+
+function buildMultiTrListHtml() {
+  const items = ensureMultiTrItems();
+  return items.map((it, idx) => {
+    const u = it.u || 'irr';
+    const unitSel = `<div class="f"><label for="mtr_u_${idx}">نوع مورد / واحد</label>${buildMultiTrUnitSelectHtml('mtr_u_' + idx, u, `setMultiTrItemUnit(${idx},this.value)`)}</div>`;
+    let valHtml = '';
+    if (u === 'irr') {
+      valHtml = renderMoneyFieldHtml('mtr_q_' + idx, 'مبلغ');
+    } else {
+      const dec = getUnitMeta(u)[3];
+      const lbl = isCoinUnit(u) ? 'تعداد' : dec === 3 ? 'وزن (گرم)' : dec === 2 ? 'مبلغ' : 'تعداد';
+      const ph = isCoinUnit(u) ? 'مثلاً ۲' : dec === 3 ? 'مثلاً ۱۲/۵' : '۰';
+      valHtml = renderTextFieldHtml('mtr_q_' + idx, lbl, `value="${escapeHtml(it.qStr || '')}" placeholder="${ph}" inputmode="decimal" oninput="onMultiTrQtyInput(${idx},this)"`) +
+        (isCoinUnit(u) ? `<div class="eq" id="mtr_cw_${idx}"></div>` : '<small class="wd" style="min-height:1.2em"></small>');
+    }
+    const pmHtml = u === 'irr'
+      ? `<div class="mi-pm">${TR_IRR_METHODS.map(pmName => `<button type="button" class="chip${it.pm === pmName ? ' on' : ''}" onclick="setMultiTrItemPm(${idx},'${pmName}')">${pmName}</button>`).join('')}</div>`
+      : '';
+    return `<div class="mi-card" id="mtr_card_${idx}">
+      <div class="mi-head">
+        <b class="mi-num">مورد ${toPersianDigits(idx + 1)} <span class="kd">${escapeHtml(getMultiTrUnitLabel(u))}</span></b>
+        <div class="mi-acts">
+          <button type="button" class="sm" onclick="duplicateMultiTrItem(${idx})">تکرار ردیف</button>
+          ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMultiTrItem(${idx})">حذف</button>` : ''}
+        </div>
+      </div>
+      <div class="duo mtr-row-fields">${unitSel}<div>${valHtml}</div></div>
+      ${pmHtml}
+      ${renderTextFieldHtml('mtr_b_' + idx, 'بابت / شرح (اختیاری)', `value="${escapeHtml(it.b || '')}" placeholder="مثلاً حواله یا تحویل از شخص اول بابت شخص دوم"`, '')}
+    </div>`;
+  }).join('');
+}
+
+function renderMultiTrList() {
+  const box = byId('mtr_list');
+  if (!box) return;
+  box.innerHTML = buildMultiTrListHtml();
+  restoreMultiTrDom();
+  updateMultiTrSummary();
+}
+
+function setMultiTrDefaultUnit(u) {
+  syncMultiTrItemsFromDom();
+  FORM_STATE.multiTrDefU = u || 'irr';
+  if (byId('mtr_def_u')) byId('mtr_def_u').value = FORM_STATE.multiTrDefU;
+  const bar = byId('mtr_def_pm_wrap');
+  if (bar) bar.style.display = FORM_STATE.multiTrDefU === 'irr' ? '' : 'none';
+}
+
+function setMultiTrDefaultPm(pm) {
+  syncMultiTrItemsFromDom();
+  const n = normalizePaymentMethod(pm);
+  FORM_STATE.multiTrDefPm = TR_IRR_METHODS.includes(n) ? n : 'حواله بانکی';
+  const bar = byId('mtr_def_pm_bar');
+  if (bar) {
+    bar.innerHTML = TR_IRR_METHODS.map(x => `<button type="button" class="chip${FORM_STATE.multiTrDefPm === x ? ' on' : ''}" onclick="setMultiTrDefaultPm('${x}')">${x}</button>`).join('');
+  }
+}
+
+function applyMultiTrDefaultsToAll() {
+  syncMultiTrItemsFromDom();
+  const defU = FORM_STATE.multiTrDefU || 'irr';
+  const defPm = TR_IRR_METHODS.includes(normalizePaymentMethod(FORM_STATE.multiTrDefPm)) ? normalizePaymentMethod(FORM_STATE.multiTrDefPm) : 'حواله بانکی';
+  const defB = (byId('mtr_def_b') ? byId('mtr_def_b').value : (FORM_STATE.multiTrDefB || '')).trim();
+  FORM_STATE.multiTrDefB = defB;
+  const items = ensureMultiTrItems();
+  items.forEach(it => {
+    it.u = defU;
+    it.pm = defPm;
+    if (defB) it.b = defB;
+  });
+  renderMultiTrList();
+}
+
+function addMultiTrItem(count) {
+  syncMultiTrItemsFromDom();
+  const n = Math.max(1, Math.min(25, +count || 1));
+  const items = ensureMultiTrItems();
+  const last = items[items.length - 1] || {};
+  const seedU = last.u || FORM_STATE.multiTrDefU || 'irr';
+  const seedPm = TR_IRR_METHODS.includes(normalizePaymentMethod(last.pm)) ? normalizePaymentMethod(last.pm) : (FORM_STATE.multiTrDefPm || 'حواله بانکی');
+  const seedB = last.b != null && last.b !== '' ? last.b : (FORM_STATE.multiTrDefB || '');
+  const firstNewIdx = items.length;
+  for (let i = 0; i < n; i++) {
+    items.push(createEmptyMultiTrItem({ u: seedU, amtR: 0, qStr: '', pm: seedPm, b: seedB }));
+  }
+  renderMultiTrList();
+  if (n === 1) {
+    const newInp = byId('mtr_q_' + firstNewIdx);
+    if (newInp) { try { newInp.focus(); } catch (e) {} }
+  }
+}
+
+function duplicateMultiTrItem(idx) {
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  const src = items[idx];
+  if (!src) return;
+  items.splice(idx + 1, 0, createEmptyMultiTrItem(src));
+  renderMultiTrList();
+  const newInp = byId('mtr_q_' + (idx + 1));
+  if (newInp) { try { newInp.focus(); } catch (e) {} }
+}
+
+function removeMultiTrItem(idx) {
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  if (items.length <= 1) return;
+  items.splice(idx, 1);
+  renderMultiTrList();
+}
+
+function setMultiTrItemUnit(idx, u) {
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  if (!items[idx] || !u) return;
+  if (items[idx].u !== u) {
+    items[idx].u = u;
+    items[idx].amtR = 0;
+    items[idx].qStr = '';
+    items[idx].overMax = false;
+  }
+  renderMultiTrList();
+  const newInp = byId('mtr_q_' + idx);
+  if (newInp) { try { newInp.focus(); } catch (e) {} }
+}
+
+function setMultiTrItemPm(idx, pm) {
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  if (!items[idx]) return;
+  const n = normalizePaymentMethod(pm);
+  items[idx].pm = TR_IRR_METHODS.includes(n) ? n : 'حواله بانکی';
+  renderMultiTrList();
+}
+
+async function setTrEntryMode(on) {
+  const wantMulti = !!on;
+  if (!!FORM_STATE.multiTr === wantMulti) return;
+  if (wantMulti) {
+    const curU = FORM_STATE.u || 'irr';
+    const items = ensureMultiTrItems();
+    const firstIsBlank = items.length === 1 && !items[0].amtR && !String(items[0].qStr || '').trim() && !items[0].b;
+    if (firstIsBlank) {
+      if (curU === 'irr') {
+        const singleAmtR = byId('fq') ? Math.round(+byId('fq').dataset.r || 0) : 0;
+        const singleB = byId('fb') ? byId('fb').value : '';
+        items[0] = createEmptyMultiTrItem({ u: 'irr', amtR: singleAmtR, qStr: '', b: singleB });
+      } else if (curU === 'g') {
+        const wStr = byId('fw') ? byId('fw').value : '';
+        items[0] = createEmptyMultiTrItem({ u: 'g', amtR: 0, qStr: wStr, b: '' });
+      } else if (!isGoldBackedCoinMode()) {
+        const qStr = byId('fq') ? byId('fq').value : '';
+        items[0] = createEmptyMultiTrItem({ u: curU, amtR: 0, qStr, b: '' });
+      } else {
+        items[0] = createEmptyMultiTrItem({ u: curU });
+      }
+    }
+    FORM_STATE.multiTrDefU = curU;
+    FORM_STATE.goldCoin = false;
+    FORM_STATE.multiTr = true;
+    renderTransactionFields();
+    return;
+  }
+
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  const isItemFilled = it => it && (it.u === 'irr' ? it.amtR > 0 : parseNumber(it.qStr) > 0);
+  const extraFilled = items.filter((it, idx) => idx > 0 && isItemFilled(it)).length;
+  if (extraFilled > 0) {
+    const ok = await showConfirm(`در حالت حواله چندموردی، ${toPersianDigits(extraFilled + 1)} ردیف وارد شده است. با بازگشت به «ثبت تکی»، فقط مورد اول نگه داشته می‌شود. ادامه می‌دهید؟`);
+    if (!ok) return;
+  }
+  const first = items[0] || createEmptyMultiTrItem();
+  FORM_STATE.multiTr = false;
+  FORM_STATE.u = first.u || FORM_STATE.u || 'g';
+  renderTransactionFields();
+  if (FORM_STATE.u === 'irr') {
+    if (byId('fq') && first.amtR > 0) setMoneyInputRial(byId('fq'), first.amtR);
+    if (byId('fb')) byId('fb').value = first.b || '';
+  } else if (FORM_STATE.u === 'g') {
+    if (byId('fw') && first.qStr) { byId('fw').value = first.qStr; formatNumericInput(byId('fw')); }
+  } else if (byId('fq') && first.qStr) {
+    byId('fq').value = first.qStr;
+    formatNumericInput(byId('fq'));
+    recalculateFormTotals();
+  }
+}
+
 function renderTransactionFields() {
   if (byId('fp_party')) FORM_STATE.party = byId('fp_party').value;
   if (isMultiIrrMode()) syncMultiItemsFromDom();
+  if (isMultiTrMode()) syncMultiTrItemsFromDom();
   const u = FORM_STATE.u, g = getUnitGroup(u), pm = isPricedTransactionMode(), isCv = FORM_STATE.mode === 'cv', d = getUnitMeta(u)[3], ga = isGoldAmountMode();
   const duo = (a, b) => `<div class="duo">${a}${b}</div>`;
   const hideCash = pm && !isCv;
@@ -1702,6 +2138,41 @@ function renderTransactionFields() {
     return;
   }
 
+  const trMultiToggleHtml = FORM_STATE.mode === 'tr'
+    ? `<div class="cards two" style="margin-bottom:8px">
+        <button type="button" class="chip${FORM_STATE.multiTr ? '' : ' on'}" onclick="setTrEntryMode(false)">ثبت تکی</button>
+        <button type="button" class="chip${FORM_STATE.multiTr ? ' on' : ''}" onclick="setTrEntryMode(true)">ثبت چندموردی در یک سند</button>
+      </div>`
+    : '';
+
+  if (isMultiTrMode()) {
+    if (byId('tp')) byId('tp').innerHTML = '';
+    if (byId('sb')) byId('sb').innerHTML = '';
+    const defU = FORM_STATE.multiTrDefU || 'irr';
+    const defPm = TR_IRR_METHODS.includes(normalizePaymentMethod(FORM_STATE.multiTrDefPm)) ? normalizePaymentMethod(FORM_STATE.multiTrDefPm) : 'حواله بانکی';
+    byId('fl').innerHTML = trMultiToggleHtml +
+      `<div class="callout" style="margin-bottom:8px"><small>می‌توانید چند حواله (پولی، طلا، سکه، پارسیان یا ارز — از یک نوع یا ترکیبی) را پشت‌سرهم وارد کرده و همه را با هم در یک سند حواله از شخص اول به شخص دوم ثبت کنید.</small></div>` +
+      `<div class="mi-quick">
+        <div class="lbl" style="margin-bottom:4px">تنظیمات مشترک سریع <small style="font-weight:500">(اختیاری — برای ثبت پشت‌سرهم)</small></div>
+        <div class="duo mtr-row-fields" style="margin-bottom:6px">
+          <div class="f"><label for="mtr_def_u">واحد پیش‌فرض</label>${buildMultiTrUnitSelectHtml('mtr_def_u', defU, 'setMultiTrDefaultUnit(this.value)')}</div>
+          ${renderTextFieldHtml('mtr_def_b', 'بابت / شرح مشترک', `value="${escapeHtml(FORM_STATE.multiTrDefB || '')}" placeholder="مثلاً بابت تسویه / تحویل از شخص اول"`, '')}
+        </div>
+        <div id="mtr_def_pm_wrap" style="${defU === 'irr' ? '' : 'display:none'}">
+          <div class="cards" id="mtr_def_pm_bar" style="margin-bottom:6px">${TR_IRR_METHODS.map(pmName => `<button type="button" class="chip${defPm === pmName ? ' on' : ''}" onclick="setMultiTrDefaultPm('${pmName}')">${pmName}</button>`).join('')}</div>
+        </div>
+        <button type="button" class="sm" onclick="applyMultiTrDefaultsToAll()">اعمال به همه ردیف‌ها</button>
+      </div>` +
+      `<div class="mi-list" id="mtr_list"></div>` +
+      `<div class="mi-add-bar">
+        <button type="button" class="pri" onclick="addMultiTrItem(1)">+ افزودن مورد جدید</button>
+        <button type="button" onclick="addMultiTrItem(5)">+ افزودن ۵ ردیف</button>
+      </div>` +
+      `<div class="mi-sum" id="mtr_sum"></div>`;
+    renderMultiTrList();
+    return;
+  }
+
   if (byId('tp')) {
     byId('tp').innerHTML = UNIT_GROUPS.filter(x => !(hideCash && x[0] === 'cash'))
       .map(([x, n]) => `<button type="button" class="opt${x === g ? ' on' : ''}" onclick="selectFormUnit('${x === g ? u : GROUP_DEFAULT_UNITS[x]}')">${n}</button>`)
@@ -1714,7 +2185,7 @@ function renderTransactionFields() {
       : '';
   }
 
-  let f = '';
+  let f = trMultiToggleHtml;
   if (!pm && isCoinUnit(u)) {
     const gcOn = !!FORM_STATE.goldCoin;
     f += `<div class="cards two" style="margin-bottom:8px"><button type="button" class="chip${gcOn ? '' : ' on'}" onclick="toggleGoldBackedCoin(false)">ثبت تعدادی سکه</button><button type="button" class="chip${gcOn ? ' on' : ''}" onclick="toggleGoldBackedCoin(true)">طلایی کردن سکه (معادل ۷۵۰)</button></div>`;
@@ -1734,16 +2205,16 @@ function renderTransactionFields() {
   }
 
   if (u === 'g' && pm) {
-    f = `<div class="cards two"><button type="button" class="chip${ga ? '' : ' on'}" onclick="setGoldEntryMode('w')">ورود بر اساس وزن</button><button type="button" class="chip${ga ? ' on' : ''}" onclick="setGoldEntryMode('a')">ورود بر اساس مبلغ</button></div>`;
+    f += `<div class="cards two"><button type="button" class="chip${ga ? '' : ' on'}" onclick="setGoldEntryMode('w')">ورود بر اساس وزن</button><button type="button" class="chip${ga ? ' on' : ''}" onclick="setGoldEntryMode('a')">ورود بر اساس مبلغ</button></div>`;
     const mzGrtRow = duo(renderMoneyFieldHtml('mz', 'مظنه (قیمت مثقال)'), renderMoneyFieldHtml('grt', 'نرخ هر گرم طلا (۷۵۰)'));
     f += ga
       ? mzGrtRow + duo(renderMoneyFieldHtml('tot', 'مبلغ معامله'), renderTextFieldHtml('fw', 'وزن معادل (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="eq" style="display:none"></div><div class="eq" id="pg" style="display:none"></div>'
       : mzGrtRow + duo(renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals(\'fw\')"'), renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="pg" style="display:none"></div>';
   } else if (u === 'g' && isGoldWeightOnlyMode()) {
-    f = renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
+    f += renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
   } else if (u === 'g') {
     const labOpts = LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('');
-    f = '<div class="duo">' +
+    f += '<div class="duo">' +
       renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
       renderTextFieldHtml('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
       renderTextFieldHtml('fk', 'عیار *', 'value="750" inputmode="decimal" oninput="updateMeltedEquiv750()"') +
@@ -1782,12 +2253,12 @@ function renderTransactionFields() {
       }
       f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     } else {
-      f = renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+      f += renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     }
   } else {
     const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
     const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
-    f = pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw + buildExternalPartyFieldHtml();
+    f += pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw + buildExternalPartyFieldHtml();
   }
 
   byId('fl').innerHTML = f;
@@ -2001,6 +2472,120 @@ async function submitTransactionImpl() {
     }
     legs.forEach(x => LEDGER_STATE.tx.push(x));
     appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)} · ${formatUnitAmount(totalAmtR, 'irr')} (${toPersianDigits(validItems.length)} مورد در یک سند)${editReason ? ' — ' + editReason : ''}`);
+    saveLedger();
+    navigateTo('person', FORM_STATE.pid, { commit: true });
+    return;
+  }
+
+  if (isMultiTrMode()) {
+    syncMultiTrItemsFromDom();
+    const items = ensureMultiTrItems();
+    const badBOnly = items.findIndex(it => {
+      const hasVal = it.u === 'irr' ? it.amtR > 0 : parseNumber(it.qStr) > 0;
+      return !hasVal && String(it.b || '').trim().length > 0;
+    });
+    if (badBOnly >= 0) {
+      const qEl = byId('mtr_q_' + badBOnly);
+      if (qEl) qEl.focus();
+      return showAlert(`برای مورد ${toPersianDigits(badBOnly + 1)} که شرح وارد شده، مقدار معتبر را هم وارد کنید.`);
+    }
+    const prepared = [];
+    let emptyCnt = 0;
+    let totalIrrR = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const uItem = it.u || 'irr';
+      if (uItem === 'irr') {
+        if (it.overMax) {
+          if (byId('mtr_q_' + i)) byId('mtr_q_' + i).focus();
+          return showAlert(`مبلغ مورد ${toPersianDigits(i + 1)} از سقف مجاز محاسبات ایمن بیشتر است.`);
+        }
+        if (it.amtR <= 0) { emptyCnt += 1; continue; }
+        if (!Number.isSafeInteger(it.amtR) || it.amtR > MAX_SAFE_MONEY_RIAL) {
+          if (byId('mtr_q_' + i)) byId('mtr_q_' + i).focus();
+          return showAlert(`مبلغ مورد ${toPersianDigits(i + 1)} نامعتبر است.`);
+        }
+        totalIrrR += it.amtR;
+        const legD = { pm: TR_IRR_METHODS.includes(normalizePaymentMethod(it.pm)) ? normalizePaymentMethod(it.pm) : 'حواله بانکی' };
+        const bTxt = String(it.b || '').trim();
+        if (bTxt) legD.b = bTxt;
+        prepared.push({ u: 'irr', v: it.amtR, d: legD });
+      } else {
+        const qNum = parseNumber(it.qStr);
+        if (qNum <= 0) { emptyCnt += 1; continue; }
+        if (isCoinUnit(uItem) && Math.abs(qNum - Math.round(qNum)) > 1e-9) {
+          if (byId('mtr_q_' + i)) byId('mtr_q_' + i).focus();
+          return showAlert(`تعداد سکه در مورد ${toPersianDigits(i + 1)} باید عدد صحیح باشد.`);
+        }
+        const dec = getUnitMeta(uItem)[3];
+        const vInt = Math.round(qNum * (10 ** dec));
+        if (!Number.isSafeInteger(vInt) || vInt <= 0) {
+          if (byId('mtr_q_' + i)) byId('mtr_q_' + i).focus();
+          return showAlert(`مقدار مورد ${toPersianDigits(i + 1)} نامعتبر است.`);
+        }
+        const legD = {};
+        if (isCoinUnit(uItem)) {
+          legD.wt = Math.round(Math.round(qNum) * (LEDGER_STATE.cw[uItem] || 0) * 10000) / 10000;
+        }
+        const bTxt = String(it.b || '').trim();
+        if (bTxt) legD.b = bTxt;
+        prepared.push({ u: uItem, v: vInt, d: legD });
+      }
+    }
+    if (!prepared.length) {
+      if (byId('mtr_q_0')) byId('mtr_q_0').focus();
+      return showAlert('حداقل برای یک مورد، مقدار یا مبلغ معتبر بیشتر از صفر وارد کنید.');
+    }
+    if (totalIrrR > MAX_SAFE_MONEY_RIAL) {
+      return showAlert('مجموع مبالغ پولی واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
+    }
+    if (emptyCnt > 0) {
+      if (!await showConfirm(`${toPersianDigits(emptyCnt)} ردیف خالی است؛ ردیف‌های خالی نادیده گرفته شوند و ${toPersianDigits(prepared.length)} مورد در یک سند حواله ثبت شود؟`)) {
+        return;
+      }
+    }
+    if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
+
+    let editReason = '';
+    if (FORM_STATE.edit) {
+      const rs = await showPrompt('دلیل ویرایش (در ردپا ثبت می‌شود):', '');
+      if (rs === null) return;
+      if (!rs.trim()) return showAlert('ثبت دلیل ویرایش الزامی است.');
+      editReason = rs.trim();
+    }
+
+    const noteValMultiTr = byId('nt') ? byId('nt').value.trim() : '';
+    const mtCommit = Date.now();
+    const grpId = LEDGER_STATE.n++, txDoc = allocateDocNumber(ts);
+    const payTr = isPayTransferMode();
+    const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
+    const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;
+    const base = { t: ts, k: 'tr', doc: txDoc, n: noteValMultiTr, void: 0, mt: mtCommit };
+    const legs = [];
+    prepared.forEach((item, idx) => {
+      const sharedMeta = Object.assign({}, item.d, { batch: 1, bi: idx + 1, bnTotal: prepared.length });
+      legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p: payerPid, u: item.u, v: -item.v, d: Object.assign({ to: payeePid }, sharedMeta) }, base));
+      legs.push(Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p: payeePid, u: item.u, v: item.v, d: Object.assign({ from: payerPid }, sharedMeta) }, base));
+    });
+    if (FORM_STATE.edit) {
+      LEDGER_STATE.tx.forEach(t => {
+        if (FORM_STATE.edit.ids.indexOf(t.id) >= 0 && !t.void) {
+          t.void = 1;
+          t.vr = 'ویرایش شد: ' + editReason;
+          t.mt = mtCommit;
+        }
+      });
+      legs.forEach(x => { x.d = Object.assign({}, x.d, { edOf: FORM_STATE.edit.main }); });
+    }
+    legs.forEach(x => LEDGER_STATE.tx.push(x));
+    const unitSumMap = {};
+    const unitOrder = [];
+    prepared.forEach(it => {
+      if (!unitSumMap[it.u]) { unitSumMap[it.u] = 0; unitOrder.push(it.u); }
+      unitSumMap[it.u] += it.v;
+    });
+    const sumLogTxt = unitOrder.map(uk => formatUnitAmount(unitSumMap[uk], uk)).join(' + ');
+    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS.tr} · از ${getPersonName(payerPid)} به ${getPersonName(payeePid)} · ${sumLogTxt} (${toPersianDigits(prepared.length)} مورد در یک سند)${editReason ? ' — ' + editReason : ''}`);
     saveLedger();
     navigateTo('person', FORM_STATE.pid, { commit: true });
     return;

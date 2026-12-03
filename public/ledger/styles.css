@@ -746,6 +746,35 @@ details.wdt > summary::-webkit-details-marker { display: none; }
   padding-top: 4px;
   border-top: 1px dashed var(--bd);
 }
+.mtr-row-fields {
+  align-items: start;
+}
+.mtr-unit-sel {
+  width: 100%;
+  font-weight: 700;
+}
+.mtr-sum-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.mtr-sum-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+.mtr-sum-item span {
+  font-size: 12px;
+  color: var(--mut);
+}
+.mtr-sum-item b {
+  font-size: 14px;
+}
 
 .tbl-wrap { width: 100%; max-width: 100%; max-height: 68dvh; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--bd); border-radius: 10px; }
 table.rt { width: 100%; max-width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.55; font-variant-numeric: tabular-nums; }

@@ -68,7 +68,7 @@ function getPeopleTxHistoryIndex() {
     if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
       primaryByG[t.g] = 1;
     }
-    if (t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr') {
+    if (t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr')) {
       const bKey = (t.p || 0) + '|' + t.g;
       let arr = batchByPidG[bKey];
       if (!arr) { arr = []; batchByPidG[bKey] = arr; }
@@ -135,12 +135,18 @@ function getPeopleTxHistoryIndex() {
     if (e.lastTx) {
       const lt = e.lastTx;
       const lbl = TX_LABELS[lt.k] || (lt.v > 0 ? 'پرداخت' : 'دریافت');
-      const bList = (lt.g != null && !(lt.d && lt.d.adj) && !(lt.d && lt.d.rev) && !(lt.d && lt.d.autoRcv) && (lt.k === 'recv' || lt.k === 'pay') && lt.u === 'irr')
+      const bList = (lt.g != null && !(lt.d && lt.d.adj) && !(lt.d && lt.d.rev) && !(lt.d && lt.d.autoRcv) && (((lt.k === 'recv' || lt.k === 'pay') && lt.u === 'irr') || lt.k === 'tr'))
         ? batchByPidG[(lt.p || 0) + '|' + lt.g]
         : null;
-      if (bList && bList.length > 1 && bList.every(r => r.k === lt.k && r.u === 'irr')) {
-        const totV = bList.reduce((s, r) => s + r.v, 0);
-        e.lastSummary = `${lbl} ${formatUnitAmount(totV, 'irr')} (${toPersianDigits(bList.length)} مورد) · سند ${formatTxDocNumber(lt)}`;
+      if (bList && bList.length > 1 && bList.every(r => r.k === lt.k)) {
+        const uOrd = [], uMap = {};
+        bList.forEach(r => {
+          if (!uMap[r.u]) { uMap[r.u] = 0; uOrd.push(r.u); }
+          uMap[r.u] += r.v;
+        });
+        const unitSumsTxt = uOrd.map(uk => formatUnitAmount(uMap[uk], uk)).join(' + ');
+        const trDirTxt = lt.k === 'tr' ? ((lt.d && lt.d.to) ? ' به ' + getPersonName(lt.d.to) : (lt.d && lt.d.from) ? ' از ' + getPersonName(lt.d.from) : '') : '';
+        e.lastSummary = `${lbl}${trDirTxt} ${unitSumsTxt} (${toPersianDigits(bList.length)} مورد) · سند ${formatTxDocNumber(lt)}`;
       } else {
         const unitAmt = (lt.d && lt.d.it)
           ? `${formatUnitAmount(lt.v, lt.u)} (${getUnitMeta(lt.d.it)[1]})`

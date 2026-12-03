@@ -164,7 +164,7 @@ function computeFinancialAnalysis(scope) {
   LEDGER_STATE.tx.forEach(t => {
     if (t.void) return;
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
-    const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr';
+    const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr');
     const batchDocKey = isBatchDocLeg ? ((t.p || 0) + '|' + t.k + '|' + t.g) : '';
     if (!isBatchDocLeg || !countedBatchDocs.has(batchDocKey)) {
       if (isBatchDocLeg) countedBatchDocs.add(batchDocKey);
