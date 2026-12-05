@@ -84,20 +84,22 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
-    if (FORM_STATE.multiIrr && Array.isArray(FORM_STATE.multiItems)) {
+    if (typeof isMultiIrrMode === 'function' && isMultiIrrMode() && Array.isArray(FORM_STATE.multiItems)) {
       if (FORM_STATE.multiItems.some((it, i) => {
-        const qEl = byId('mi_q_' + i), bEl = byId('mi_b_' + i), ckEl = byId('mi_ck_' + i);
+        const qEl = byId('mi_q_' + i), bEl = byId('mi_b_' + i), ckEl = byId('mi_ck_' + i), cdEl = byId('mi_cd_' + i);
         const amt = qEl ? (+qEl.dataset.r || 0) : (+it.amtR || 0);
+        const over = qEl ? qEl.dataset.overMax === '1' : !!it.overMax;
         const bVal = bEl ? String(bEl.value || '').trim() : String(it.b || '').trim();
         const ckVal = ckEl ? String(ckEl.value || '').trim() : String(it.ck || '').trim();
-        return amt > 0 || bVal.length > 0 || ckVal.length > 0;
+        const cdVal = cdEl ? String(cdEl.value || '').trim() : String(it.cd || '').trim();
+        return amt > 0 || over || bVal.length > 0 || ckVal.length > 0 || cdVal.length > 0;
       })) return true;
     }
-    if (FORM_STATE.multiTr && Array.isArray(FORM_STATE.multiTrItems)) {
+    if (typeof isMultiTrMode === 'function' && isMultiTrMode() && Array.isArray(FORM_STATE.multiTrItems)) {
       if (FORM_STATE.multiTrItems.some((it, i) => {
         const qEl = byId('mtr_q_' + i), bEl = byId('mtr_b_' + i);
         const valOk = it.u === 'irr'
-          ? (qEl ? (+qEl.dataset.r > 0) : (+it.amtR > 0))
+          ? (qEl ? (+qEl.dataset.r > 0 || qEl.dataset.overMax === '1') : (+it.amtR > 0 || !!it.overMax))
           : (qEl ? String(qEl.value || '').trim().length > 0 : String(it.qStr || '').trim().length > 0);
         const bVal = bEl ? String(bEl.value || '').trim() : String(it.b || '').trim();
         return valOk || bVal.length > 0;

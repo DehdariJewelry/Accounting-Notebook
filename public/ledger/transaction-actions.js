@@ -396,13 +396,14 @@ function editTransaction(id) {
           b: rd.b || '',
           ck: rd.ck || '',
           cd: rd.cd ? formatJalaliIso(rd.cd) : '',
+          origCk: rd.ck || '',
           origCdTs: rd.cd || 0,
           origCl: rd.cl || 0,
           origPend: !!rd.pend,
           bn: rd.bn || 0
         };
       })
-    : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }];
+    : [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCk: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }];
 
   const editMultiTrItems = isMultiTrEdit
     ? multiTrSideLegs.map(r => {

@@ -209,6 +209,11 @@ function setCurrencyUnit(c) {
     if (typeof updateMultiMoneySummary === 'function') updateMultiMoneySummary();
   }
   if (ACTIVE_VIEW === 'form' && typeof isMultiTrMode === 'function' && isMultiTrMode()) {
+    const defU = byId('mtr_def_u');
+    if (defU && typeof getMultiTrUnitLabel === 'function') {
+      const irrOpt = defU.querySelector('option[value="irr"]');
+      if (irrOpt) irrOpt.textContent = getMultiTrUnitLabel('irr');
+    }
     if (typeof syncMultiTrItemsFromDom === 'function') syncMultiTrItemsFromDom();
     if (typeof renderMultiTrList === 'function') renderMultiTrList();
   }

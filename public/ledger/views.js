@@ -406,7 +406,7 @@ const renderTransactionCard = (docOrTx, R, AF) => {
       uOrder.forEach(uk => {
         const slot = byU[uk];
         if (slot.hasRem && slot.rem > 0) {
-          const unitNote = uOrder.length > 1 ? ` (${getUnitMeta(slot.u)[1]})` : '';
+          const unitNote = uOrder.length > 1 ? ` (${escapeHtml(getUnitMeta(slot.u)[1])})` : '';
           obParts.push(`<small class="${slot.sign > 0 ? 'd' : 'c'}">${slot.sign > 0 ? 'باقی‌مانده طلب ما' : 'باقی‌مانده بدهی ما'}${unitNote}: <b class="num">${formatUnitAmount(slot.rem, slot.u)}</b> از ${formatUnitAmount(slot.tot, slot.u)}</small>`);
         } else if (slot.hasOwn) {
           anySettled = true;
@@ -794,6 +794,9 @@ function filterTransactions(q) {
     if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
       primaryByG[t.g] = 1;
     }
+  });
+  LEDGER_STATE.tx.forEach(t => {
+    if (!showV && t.void) return;
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
     const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
     if (isBatchSearch) {

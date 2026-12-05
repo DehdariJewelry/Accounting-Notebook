@@ -1683,6 +1683,71 @@ test('T25: Multi-item transfer (دریافت و پرداخت حواله) unified
   assert.equal(res.balP2AfterRestore.irr, 20000000);
 });
 
+test('T26: Multi-item batch edit resets d.cl on replaced check, preserves filled transfer units on apply-defaults, and allows blank rows after +5', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = () => Promise.resolve('اصلاح چک و حواله');
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'مشتری اول', ob: { st: 'zero' } },
+        { id: 2, name: 'همکار دوم', ob: { st: 'zero' } }
+      ];
+      const ts0 = parseJalaliDate('1405/09/12');
+      LEDGER_STATE.tx = [
+        { id: 1, uid: 't1', g: 10, doc: '1405-0001', t: ts0, p: 1, k: 'recv', u: 'irr', v: -5000000, n: '', void: 0, mt: 1, d: { pm: 'چک', ck: '1111', cd: ts0, pend: 1, cl: 123456, batch: 1, bi: 1, bnTotal: 2 } },
+        { id: 2, uid: 't2', g: 10, doc: '1405-0001', t: ts0, p: 1, k: 'recv', u: 'irr', v: -2000000, n: '', void: 0, mt: 1, d: { pm: 'نقد', batch: 1, bi: 2, bnTotal: 2 } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Edit multiIrr batch and change check number 1111 -> 9999; new check must NOT keep old d.cl
+      editTransaction(1);
+      setMoneyInputRial(byId('mi_q_0'), 5000000);
+      setMoneyInputRial(byId('mi_q_1'), 2000000);
+      byId('mi_ck_0').value = '9999';
+      byId('mi_cd_0').value = '1405/09/12';
+      syncMultiItemsFromDom();
+      await submitTransaction();
+      const newCheckTx = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.ck === '9999');
+
+      // 2. Multi-transfer: filled gold row keeps unit 'g' when applyMultiTrDefaultsToAll() runs with defU='cb1',
+      // and adding 5 blank rows with a default description submits cleanly
+      ACTIVE_VIEW = 'form';
+      FORM_STATE = { mode: 'tr', baseMode: 'recv', pid: 1, pid2: 2, step: 2, u: 'irr', multiTr: true, multiTrDefU: 'cb1', multiTrDefPm: 'حواله بانکی', multiTrDefB: 'حواله مشترک', multiTrItems: [{ u: 'g', amtR: 0, qStr: '10', pm: 'حواله بانکی', b: 'طلای اولیه' }] };
+      renderApp();
+      byId('fd').value = '1405/09/12';
+      byId('mtr_q_0').value = '10';
+      onMultiTrQtyInput(0, byId('mtr_q_0'));
+      byId('mtr_b_0').value = 'طلای اولیه';
+      byId('mtr_def_b').value = 'حواله مشترک';
+      applyMultiTrDefaultsToAll();
+      const goldUnitPreserved = FORM_STATE.multiTrItems[0].u === 'g' && FORM_STATE.multiTrItems[0].qStr === '10';
+      addMultiTrItem(5);
+      await submitTransaction();
+      const trGoldLegs = LEDGER_STATE.tx.filter(t => !t.void && t.k === 'tr' && t.u === 'g');
+
+      return {
+        alerts,
+        newCheckCl: newCheckTx && newCheckTx.d ? newCheckTx.d.cl : -1,
+        newCheckPend: newCheckTx && newCheckTx.d ? newCheckTx.d.pend : 0,
+        goldUnitPreserved,
+        trGoldLegsCount: trGoldLegs.length
+      };
+    })();
+  `);
+
+  assert.equal(res.alerts.length, 0);
+  assert.equal(res.newCheckCl, 0);
+  assert.equal(res.newCheckPend, 1);
+  assert.equal(res.goldUnitPreserved, true);
+  assert.equal(res.trGoldLegsCount, 2);
+});
+
 
 
 
