@@ -918,6 +918,7 @@ small, .wd { color: var(--mut); }
 
 /* ---- چیدمان واکنش‌گرا برای تبلت، دسکتاپ و حالت افقی/عمودی ---- */
 .home-board,
+.home-main,
 .home-side,
 .form-grid,
 .form-col-main,
@@ -930,7 +931,41 @@ small, .wd { color: var(--mut); }
 .fin-charts-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; max-width: 100%; }
 .home-board { align-items: start; }
 .home-board .hc { margin-bottom: 0; }
+.home-main .card:last-child,
 .home-side .card:last-child { margin-bottom: 0; }
+.home-recent-card .top small { font-size: 11.5px; color: var(--mut); }
+.home-rec-list { display: flex; flex-direction: column; gap: 5px; }
+.home-rec-item {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  text-align: start;
+  background: var(--hd);
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--bd) 75%, transparent);
+  border-inline-start: 3px solid var(--ac);
+  border-radius: 9px;
+  padding: 7px 10px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.home-rec-item.k-buy { border-inline-start-color: var(--buy); }
+.home-rec-item.k-sell { border-inline-start-color: var(--sell); }
+.home-rec-item.k-recv { border-inline-start-color: var(--recv); }
+.home-rec-item.k-pay { border-inline-start-color: var(--pay); }
+.home-rec-item.k-cv { border-inline-start-color: var(--cv); }
+.home-rec-item:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ac) 7%, var(--hd));
+  border-color: color-mix(in srgb, var(--ac) 40%, var(--bd));
+  filter: none;
+}
+.home-rec-txt { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.home-rec-dt { flex: none; font-size: 11px; color: var(--mut); white-space: nowrap; font-weight: 600; }
 .form-grid { align-items: start; }
 .form-col-main .card:last-child,
 .form-col-side > :last-child { margin-bottom: 0; }

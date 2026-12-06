@@ -158,6 +158,10 @@ function sanitizeLedgerState(stateObj) {
         const cleanTo = String(t.d.pt).replace(/[<>&"`']/g, '').trim().slice(0, 80);
         if (cleanTo) t.d.pt = cleanTo; else delete t.d.pt;
       }
+      if (t.d.b != null) {
+        const cleanBabat = String(t.d.b).replace(/[<>&"`']/g, '').trim().slice(0, 120);
+        if (cleanBabat) t.d.b = cleanBabat; else delete t.d.b;
+      }
       if (t.doc != null) {
         const cleanDoc = stripHtmlChars(toLatin(t.doc)).trim().slice(0, 32);
         if (cleanDoc) t.doc = cleanDoc; else delete t.doc;

@@ -2149,3 +2149,201 @@ test('T29: Fixed purities (900 bank/non-bank coins, 750 Parsian) and legible act
   assert.match(css, /\.mob-pane\[class\*="mode-"\] \.opt\.on small[^{]*\{[^}]*color:\s*inherit/);
   assert.match(css, /\.opt\.on small,\s*\.chip\.on small\s*\{[^}]*color:\s*inherit/);
 });
+
+test('T30: Money recv/pay "بابت" identifies recipient/walk-in customer cleanly without altering people list or third-party balances', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = () => Promise.resolve();
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = () => Promise.resolve('تایید تست');
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'طرف حساب اصلی', ob: { st: 'zero' } },
+        { id: 2, name: 'همکار ثبت‌شده', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Single recv money from person 1 for an unregistered walk-in customer
+      openTransactionForm('recv', 1, 'person');
+      selectFormUnit('irr');
+      const recvSingleHtml = byId('fl') ? byId('fl').innerHTML : '';
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('fq'), 1000);
+      byId('fb').value = 'مشتری گذری آقای راد';
+      await submitTransaction();
+
+      // 2. Single pay money to person 1 for his walk-in customer
+      openTransactionForm('pay', 1, 'person');
+      selectFormUnit('irr');
+      const paySingleHtml = byId('fl') ? byId('fl').innerHTML : '';
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('fq'), 1000);
+      byId('fb').value = 'مشتری گذری خانم ساعدی';
+      await submitTransaction();
+
+      // 3. Single recv money from person 1 for a registered person name in 'بابت': must NOT modify person 2 balance
+      openTransactionForm('recv', 1, 'person');
+      selectFormUnit('irr');
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('fq'), 5000);
+      byId('fb').value = 'همکار ثبت‌شده';
+      await submitTransaction();
+
+      // 4. Multi-item recv form labels & saving walk-in 'بابت'
+      openTransactionForm('recv', 1, 'person');
+      selectFormUnit('irr');
+      await setIrrEntryMode(true);
+      const multiRecvHtml = byId('fl') ? byId('fl').innerHTML : '';
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('mi_q_0'), 2500);
+      onMultiMoneyInput(byId('mi_q_0'));
+      byId('mi_b_0').value = 'مشتری گذری چندموردی';
+      addMultiMoneyItem(1);
+      setMoneyInputRial(byId('mi_q_1'), 3500);
+      onMultiMoneyInput(byId('mi_q_1'));
+      byId('mi_b_1').value = 'مشتری گذری دوم';
+      syncMultiItemsFromDom();
+      await submitTransaction();
+
+      const peopleCountAfter = LEDGER_STATE.people.length;
+      const balP1 = getPersonBalance(1).irr || 0;
+      const balP2 = getPersonBalance(2).irr || 0;
+
+      // Search & people index hit for walk-in customer name
+      TX_SEARCH_FILTER = { name: 'آقای راد', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+      const srchSingle = filterTransactions(TX_SEARCH_FILTER);
+      TX_SEARCH_FILTER = { name: 'چندموردی', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+      const srchMulti = filterTransactions(TX_SEARCH_FILTER);
+      const histIdx = getPeopleTxHistoryIndex();
+
+      // Card, statement, CSV, share summary, audit log
+      ACTIVE_VIEW = 'person';
+      ACTIVE_PERSON_ID = 1;
+      PERSON_TAB = 'tx';
+      const personHtml = renderPersonView();
+      const stmtRep = buildPersonStatementReport(1, 0, Infinity);
+      const stmtTxt = renderReportTxt(stmtRep);
+      const stmtCsvTxt = stmtRep.csv().map(r => r.join(',')).join('\\n');
+      const shareTxt = buildPersonShareSummary();
+      const auditTxt = LEDGER_STATE.log.map(l => l.a).join('\\n');
+
+      // Edit restores d.b cleanly
+      const firstWalkInTx = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.b === 'مشتری گذری آقای راد');
+      if (firstWalkInTx) editTransaction(firstWalkInTx.id);
+      const editedFbVal = byId('fb') ? byId('fb').value : '';
+
+      return {
+        recvHasDatalist: recvSingleHtml.includes('id="dl_babat_people"') && recvSingleHtml.includes('نام دریافت‌کننده پول / مشتری گذری'),
+        payHasDatalist: paySingleHtml.includes('id="dl_babat_people"') && paySingleHtml.includes('نام مشتری گذری / دریافت‌کننده'),
+        multiNoConfusingSenderLabel: !multiRecvHtml.includes('واریزکننده') && !multiRecvHtml.includes('از طرف مشترک') && !multiRecvHtml.includes('حواله از شخص اول') && multiRecvHtml.includes('id="dl_babat_people"'),
+        peopleCountAfter,
+        balP1,
+        balP2,
+        srchSingleCount: srchSingle.items.length,
+        srchMultiCount: srchMulti.items.length,
+        histHasWalkIn: !!(histIdx[1] && histIdx[1].corpus.includes('آقای راد')),
+        personCardHasWalkIns: personHtml.includes('بابت مشتری گذری آقای راد') && personHtml.includes('بابت مشتری گذری خانم ساعدی'),
+        stmtHasWalkIn: stmtTxt.includes('مشتری گذری آقای راد') && stmtCsvTxt.includes('مشتری گذری خانم ساعدی'),
+        shareHasWalkIn: shareTxt.includes('بابت مشتری گذری آقای راد') && shareTxt.includes('بابت مشتری گذری چندموردی'),
+        auditHasWalkIn: auditTxt.includes('بابت مشتری گذری آقای راد') && auditTxt.includes('بابت مشتری گذری چندموردی'),
+        editedFbVal
+      };
+    })();
+  `);
+
+  assert.equal(res.recvHasDatalist, true);
+  assert.equal(res.payHasDatalist, true);
+  assert.equal(res.multiNoConfusingSenderLabel, true);
+  assert.equal(res.peopleCountAfter, 2);
+  // -1000 (recv) + 1000 (pay) - 5000 (recv) - 2500 - 3500 (multi recv) = -11000
+  assert.equal(res.balP1, -11000);
+  assert.equal(res.balP2, 0);
+  assert.equal(res.srchSingleCount, 1);
+  assert.equal(res.srchMultiCount, 1);
+  assert.equal(res.histHasWalkIn, true);
+  assert.equal(res.personCardHasWalkIns, true);
+  assert.equal(res.stmtHasWalkIn, true);
+  assert.equal(res.shareHasWalkIn, true);
+  assert.equal(res.auditHasWalkIn, true);
+  assert.equal(res.editedFbVal, 'مشتری گذری آقای راد');
+});
+
+test('T31: Home view displays last 10 transactions concisely between action buttons and financial quick card', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'شخص ۱', ob: { st: 'zero' } },
+        { id: 2, name: 'شخص ۲', ob: { st: 'zero' } },
+        { id: 3, name: 'شخص ۳', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      const d1 = parseJalaliDate('1405/09/15', 0);
+      LEDGER_STATE.tx = [
+        // Older than 10 -> should NOT be shown
+        { id: 1, g: 1, t: d1 + 100, k: 'pay', p: 1, u: 'irr', v: 5000, d: { pm: 'نقد' } },
+        { id: 2, g: 2, t: d1 + 200, k: 'pay', p: 1, u: 'irr', v: 6000, d: { pm: 'نقد' } },
+        // Excluded kinds: open, bounce, void
+        { id: 3, g: 3, t: d1 + 5000, k: 'open', p: 1, u: 'irr', v: 100000, d: {} },
+        { id: 4, g: 4, t: d1 + 6000, k: 'recv', p: 2, u: 'irr', v: -99999, void: 1, d: { pm: 'نقد' } },
+        // Top 10 active transactions (oldest of top 10 = id 5, newest = id 18)
+        { id: 5, g: 5, t: d1 + 1000, k: 'recv', p: 1, u: 'irr', v: -10000, d: { pm: 'نقد' } },
+        { id: 6, g: 6, t: d1 + 1100, k: 'sell', p: 2, u: 'irr', v: 50000, d: { it: 'g', q: 5000, r: 10000 } },
+        { id: 7, g: 6, t: d1 + 1101, k: 'sell', p: 2, u: 'g', v: -5000, d: { lg: 1 } },
+        { id: 8, g: 7, t: d1 + 1200, k: 'cv', p: 2, u: 'irr', v: 20000, d: { fromU: 'irr', tu: 'g', fq: 20000, q: 2000 } },
+        { id: 9, g: 7, t: d1 + 1201, k: 'cv', p: 2, u: 'g', v: 2000, d: { lg: 1 } },
+        // Transfer (2 legs, must appear once)
+        { id: 10, g: 8, t: d1 + 1300, k: 'tr', p: 1, u: 'irr', v: -70000, d: { to: 2, pm: 'حواله بانکی' } },
+        { id: 11, g: 8, t: d1 + 1301, k: 'tr', p: 2, u: 'irr', v: 70000, d: { from: 1, pm: 'حواله بانکی' } },
+        // Multi-item recv (2 legs, must appear once)
+        { id: 12, g: 9, t: d1 + 1400, k: 'recv', p: 2, u: 'irr', v: -30000, d: { pm: 'حواله بانکی', b: 'مشتری گذری', batch: 1, bi: 1, bnTotal: 2 } },
+        { id: 13, g: 9, t: d1 + 1401, k: 'recv', p: 2, u: 'irr', v: -20000, d: { pm: 'نقد', b: 'مشتری گذری', batch: 1, bi: 2, bnTotal: 2 } },
+        { id: 14, g: 10, t: d1 + 1500, k: 'pay', p: 3, u: 'irr', v: 15000, d: { pm: 'نقد' } },
+        // 4 exact patterns from user examples (newest 4)
+        { id: 15, g: 11, t: d1 + 1600, k: 'buy', p: 3, u: 'irr', v: 20000, d: { it: 'g', q: 20000, r: 1000, rcvG: 12 } },
+        { id: 16, g: 11, t: d1 + 1601, k: 'buy', p: 3, u: 'g', v: 20000, d: { lg: 1 } },
+        { id: 17, g: 12, t: d1 + 1602, k: 'recv', p: 3, u: 'g', v: -20000, d: { autoRcv: 1, linkBuyG: 11 } },
+        { id: 18, g: 13, t: d1 + 1700, k: 'buy', p: 1, u: 'irr', v: -3000, d: { it: 'cb1', q: 3, c: 3, r: 1000 } },
+        { id: 19, g: 13, t: d1 + 1701, k: 'buy', p: 1, u: 'cb1', v: 3, d: { lg: 1 } },
+        { id: 20, g: 14, t: d1 + 1800, k: 'recv', p: 2, u: 'irr', v: -20000, d: { pm: 'نقد', b: 'فلانی' } },
+        { id: 21, g: 15, t: d1 + 1900, k: 'pay', p: 1, u: 'cb1', v: 1, d: {} }
+      ];
+
+      const list = buildRecentHomeTxList(10);
+      const html = renderHomeView();
+      const idxHc = html.indexOf('class="hc"');
+      const idxRec = html.indexOf('home-recent-card');
+      const idxFin = html.indexOf('home-fin-card');
+
+      return {
+        count: list.length,
+        texts: list.map(x => x.text),
+        orderOk: idxHc >= 0 && idxRec > idxHc && idxFin > idxRec,
+        hasTitle: html.includes('۱۰ معامله آخر'),
+        excludesOldOrVoid: !html.includes('۹۹٬۹۹۹') && !html.includes('۱۰۰٬۰۰۰') && !html.includes('تحویل فیزیکی'),
+        trOccurrences: (html.match(/حواله ۷۰٬۰۰۰ ریال از شخص ۱ به شخص ۲/g) || []).length
+      };
+    })();
+  `);
+
+  assert.equal(res.count, 10);
+  assert.equal(res.orderOk, true);
+  assert.equal(res.hasTitle, true);
+  assert.equal(res.excludesOldOrVoid, true);
+  assert.equal(res.trOccurrences, 1);
+  assert.equal(res.texts[0], 'پرداخت ۱ عدد سکه تمام بانکی به شخص ۱');
+  assert.equal(res.texts[1], 'دریافت ۲۰٬۰۰۰ ریال بابت فلانی از شخص ۲');
+  assert.equal(res.texts[2], 'خرید ۳ عدد سکه تمام بانکی از شخص ۱ به ارزش هر عدد ۱٬۰۰۰ ریال مجموع ۳٬۰۰۰ ریال');
+  assert.equal(res.texts[3], 'خرید ۲۰ گرم طلا از شخص ۳ به نرخ هر گرم ۱٬۰۰۰ ریال به ارزش کل ۲۰٬۰۰۰ ریال');
+  assert.ok(res.texts[5].includes('دریافت ۵۰٬۰۰۰ ریال (۲ مورد) بابت مشتری گذری از شخص ۲'));
+  assert.ok(res.texts[6].includes('حواله ۷۰٬۰۰۰ ریال از شخص ۱ به شخص ۲'));
+  assert.ok(res.texts[7].includes('تسویه تبدیل ۲۰٬۰۰۰ ریال به ۲ گرم طلا با شخص ۲'));
+});
+
+

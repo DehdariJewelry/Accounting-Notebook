@@ -201,10 +201,12 @@ function matchesSmartPersonQuery(p, rawQuery, fieldMode, roleFilter, recentFilte
   }
   const nameParts = [p.name, p.fn, p.ln, p.biz].filter(Boolean).map(normalizeSearchText);
   if (fm === 'name') return nameParts.some(s => s.includes(nq));
-  const allParts = nameParts.concat(
-    [p.ph, p.nc, getPersonRoleLabel(p.role), p.note, stat.corpus].filter(Boolean).map(normalizeSearchText)
+  const profileParts = nameParts.concat(
+    [p.ph, p.nc, getPersonRoleLabel(p.role), p.note].filter(Boolean).map(normalizeSearchText)
   );
-  return allParts.some(s => s.includes(nq));
+  if (fm === 'profile') return profileParts.some(s => s.includes(nq));
+  if (profileParts.some(s => s.includes(nq))) return true;
+  return !!stat.corpus && stat.corpus.includes(nq);
 }
 
 const formatTxDocNumber = t => toPersianDigits((t && t.doc) ? t.doc : String((t && (t.g || t.id)) || ''));

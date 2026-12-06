@@ -1,10 +1,181 @@
 // ================= صفحات و رابط کاربری =================
+function formatConciseUnitQty(val, u) {
+  const absV = Math.abs(val || 0);
+  if (u === 'irr') return formatUnitAmount(absV, 'irr');
+  const meta = getUnitMeta(u);
+  if (isCoinUnit(u)) {
+    const coinLbl = u === 'c4' ? meta[1] : ('سکه ' + meta[1]);
+    return absV.toLocaleString('fa-IR') + ' عدد ' + coinLbl;
+  }
+  const dec = meta[3];
+  if (dec === 3) {
+    const qStr = (absV / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() });
+    return qStr + ' گرم ' + (u === 'g' ? 'طلا' : meta[1]);
+  }
+  return formatUnitAmount(absV, u);
+}
+
+function formatConciseHomeTxText(doc) {
+  const t = doc.t, leg2 = doc.leg2, legs = doc.legs || [t], d = t.d || {};
+  const pName = getPersonName(t.p);
+
+  if (t.k === 'tr' && legs.length > 1) {
+    const firstTo = legs.find(r => r.d && r.d.to);
+    const firstFrom = legs.find(r => r.d && r.d.from);
+    const fromName = firstTo ? getPersonName(firstTo.p) : (firstFrom ? getPersonName(firstFrom.d.from) : pName);
+    const toName = firstTo ? getPersonName(firstTo.d.to) : (firstFrom ? getPersonName(firstFrom.p) : '؟');
+    const unitSums = typeof summarizeMultiBatchByUnit === 'function' ? summarizeMultiBatchByUnit(legs) : [];
+    const sumTxt = unitSums.length
+      ? unitSums.map(us => formatConciseUnitQty(us.sumAbs, us.u)).join(' + ')
+      : formatConciseUnitQty(Math.abs(t.v), t.u);
+    return `حواله ${sumTxt} (${toPersianDigits(legs.length)} مورد) از ${fromName} به ${toName}`;
+  }
+
+  if (legs.length > 1 && t.k !== 'tr') {
+    const sumAbs = legs.reduce((s, r) => s + Math.abs(r.v), 0);
+    const verb = t.k === 'pay' ? 'پرداخت' : 'دریافت';
+    const prep = t.k === 'pay' ? 'به' : 'از';
+    const bNames = Array.from(new Set(legs.map(r => r.d && r.d.b).filter(Boolean)));
+    const bPart = bNames.length === 1
+      ? (' بابت ' + bNames[0])
+      : (bNames.length > 1 ? ` بابت ${bNames[0]} و ${toPersianDigits(bNames.length - 1)} مورد دیگر` : '');
+    return `${verb} ${formatUnitAmount(sumAbs, 'irr')} (${toPersianDigits(legs.length)} مورد)${bPart} ${prep} ${pName}`;
+  }
+
+  if (t.k === 'tr') {
+    const fromName = d.from ? getPersonName(d.from) : pName;
+    const toName = d.to ? getPersonName(d.to) : pName;
+    return `حواله ${formatConciseUnitQty(Math.abs(t.v), t.u)} از ${fromName} به ${toName}${d.b ? ' بابت ' + d.b : ''}`;
+  }
+
+  if (t.k === 'buy' || t.k === 'sell') {
+    const verb = t.k === 'buy' ? 'خرید' : 'فروش';
+    const prep = t.k === 'buy' ? 'از' : 'به';
+    const uItem = d.it || (leg2 && leg2.u) || t.u;
+    const qVal = d.q != null ? d.q : (leg2 ? Math.abs(leg2.v) : 0);
+    const totR = Math.abs(t.v);
+    if (!qVal || uItem === 'irr') {
+      return `${verb} ${formatUnitAmount(totR, 'irr')} ${prep} ${pName}`;
+    }
+    const qtyTxt = formatConciseUnitQty(qVal, uItem);
+    const dec = getUnitMeta(uItem)[3];
+    const unitRate = d.r || Math.round(totR / (qVal / (10 ** dec)));
+    if (isCoinUnit(uItem)) {
+      return `${verb} ${qtyTxt} ${prep} ${pName} به ارزش هر عدد ${formatUnitAmount(unitRate, 'irr')} مجموع ${formatUnitAmount(totR, 'irr')}`;
+    }
+    const rateLbl = dec === 3 ? 'به نرخ هر گرم' : 'به نرخ هر واحد';
+    return `${verb} ${qtyTxt} ${prep} ${pName} ${rateLbl} ${formatUnitAmount(unitRate, 'irr')} به ارزش کل ${formatUnitAmount(totR, 'irr')}`;
+  }
+
+  if (t.k === 'cv') {
+    if ((d.fromU === 'irr' && d.tu === 'g') || (d.fromU === 'g' && d.tu === 'irr')) {
+      const gVal = d.q != null ? d.q : (leg2 ? Math.abs(leg2.v) : 0);
+      const mVal = d.fromU === 'irr' ? (d.fq != null ? d.fq : Math.abs(t.v)) : (d.tq != null ? d.tq : Math.abs(t.v));
+      return d.fromU === 'irr'
+        ? `تسویه تبدیل ${formatUnitAmount(mVal, 'irr')} به ${formatConciseUnitQty(gVal, 'g')} با ${pName}`
+        : `تسویه تبدیل ${formatConciseUnitQty(gVal, 'g')} به ${formatUnitAmount(mVal, 'irr')} با ${pName}`;
+    }
+    if (d.tu) {
+      const fromTxt = d.fq ? formatConciseUnitQty(d.fq, d.fromU || t.u) : getUnitMeta(d.fromU || t.u)[1];
+      return `تبدیل ${fromTxt} به ${formatConciseUnitQty(d.tq || 0, d.tu)} با ${pName}`;
+    }
+    return `تبدیل / تسویه ${formatConciseUnitQty(Math.abs(t.v), t.u)} با ${pName}`;
+  }
+
+  const verb = t.k === 'pay' ? 'پرداخت' : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
+  const prep = t.k === 'pay' ? 'به' : 'از';
+  if (t.u === 'irr') {
+    return `${verb} ${formatUnitAmount(Math.abs(t.v), 'irr')}${d.b ? ' بابت ' + d.b : ''} ${prep} ${pName}`;
+  }
+  if (d.cg && Array.isArray(d.cg.items)) {
+    const ls = d.cg.items.map(it => it.c.toLocaleString('fa-IR') + ' ' + it.n).join(' + ');
+    return `${verb} ${ls} (طلایی ${formatNum(d.cg.eq)} گرم) ${prep} ${pName}`;
+  }
+  return `${verb} ${formatConciseUnitQty(Math.abs(t.v), t.u)} ${prep} ${pName}`;
+}
+
+function buildRecentHomeTxList(limit) {
+  const maxItems = Math.max(1, +limit || 10);
+  const activeTx = (LEDGER_STATE && Array.isArray(LEDGER_STATE.tx) ? LEDGER_STATE.tx : [])
+    .filter(t => t && !t.void && !(t.d && t.d.autoRcv) && !(t.d && t.d.adj) && t.k !== 'open' && t.k !== 'bounce');
+  if (!activeTx.length) return [];
+
+  const primaryByG = {};
+  activeTx.forEach(t => {
+    if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu))) {
+      primaryByG[t.g] = 1;
+    }
+  });
+
+  const byDocKey = new Map();
+  const docs = [];
+  activeTx.slice().sort((a, b) => a.t - b.t || a.id - b.id).forEach(t => {
+    if (t.g != null && primaryByG[t.g] && t.d && t.d.lg) return;
+    if (t.k === 'tr' && t.g != null) {
+      const trKey = 'tr|' + t.g;
+      let grp = byDocKey.get(trKey);
+      if (!grp) {
+        grp = { kind: 'tr', t, legs: [], leg2: null, hasPayerSide: false };
+        byDocKey.set(trKey, grp);
+        docs.push(grp);
+      }
+      if (t.v < 0) {
+        if (!grp.hasPayerSide) { grp.legs = []; grp.hasPayerSide = true; grp.t = t; }
+        grp.legs.push(t);
+      } else if (!grp.hasPayerSide) {
+        grp.legs.push(t);
+      }
+      return;
+    }
+    if (t.g != null && typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t)) {
+      const mKey = 'mi|' + (t.p || 0) + '|' + t.k + '|' + t.g;
+      let grp = byDocKey.get(mKey);
+      if (!grp) {
+        grp = { kind: t.k, t, legs: [], leg2: null };
+        byDocKey.set(mKey, grp);
+        docs.push(grp);
+      }
+      grp.legs.push(t);
+      return;
+    }
+    let leg2 = null;
+    if (t.g != null && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+      leg2 = activeTx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && ((x.d && x.d.lg) || x.u !== 'irr')) || null;
+    }
+    docs.push({ kind: t.k, t, legs: [t], leg2 });
+  });
+
+  const latestOf = doc => (doc.legs && doc.legs.length ? doc.legs[doc.legs.length - 1] : doc.t);
+  docs.sort((a, b) => (latestOf(b).t - latestOf(a).t) || (latestOf(b).id - latestOf(a).id));
+  return docs.slice(0, maxItems).map(doc => {
+    const t = doc.t;
+    const latest = latestOf(doc);
+    return {
+      id: t.id,
+      pid: t.p,
+      kind: t.k || (t.v > 0 ? 'pay' : 'recv'),
+      ts: latest.t,
+      text: formatConciseHomeTxText(doc)
+    };
+  });
+}
+
 function renderHomeView() {
   const now = Date.now(), checks = getOpenChecks(), t0 = startOfDayTs(now), holTxt = getTimestampHoliday(now);
   const fin = computeFinancialAnalysis('irr');
   const irrSum = fin.totalReceivable + fin.totalPayable;
   const rPct = irrSum > 0 ? Math.round((fin.totalReceivable / irrSum) * 100) : 50;
   const pPct = irrSum > 0 ? Math.max(0, 100 - rPct) : 50;
+  const recentTx = buildRecentHomeTxList(10);
+  const recentTxCard = `<div class="card home-recent-card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">۱۰ معامله آخر</div>
+      <small>مرور سریع برای پیشگیری از ثبت تکراری</small>
+    </div>
+    ${recentTx.length
+      ? `<div class="home-rec-list">${recentTx.map(it => `<button type="button" class="home-rec-item k-${escapeHtml(it.kind)}" onclick="navigateTo('person',${it.pid})"><span class="home-rec-txt num">${escapeHtml(it.text)}</span><small class="home-rec-dt num">${toPersianDigits(formatJalaliIso(it.ts))} · ${toPersianDigits(formatTimeHm(it.ts))}</small></button>`).join('')}</div>`
+      : '<small class="hint" style="margin:0">هنوز معامله‌ای ثبت نشده است.</small>'}
+  </div>`;
   const finQuickCard = `<div class="card home-fin-card">
     <div class="top" style="margin-bottom:6px">
       <div class="lbl" style="margin:0">نمای سریع مالی (بدهکاران و بستانکاران)</div>
@@ -25,7 +196,7 @@ function renderHomeView() {
     const hasCd = Number.isFinite(t.d.cd) && t.d.cd > 0;
     const n = hasCd ? Math.round((startOfDayTs(t.d.cd) - t0) / 864e5) : 0;
     const s = !hasCd ? ['بدون سررسید', 'w'] : (n < 0 ? ['سررسید گذشته', 'c'] : n === 0 ? ['امروز', 'w'] : n <= 7 ? ['تا ' + formatNum(n) + ' روز دیگر', 'w'] : ['', '']);
-    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span>${hasCd ? ' · ' + formatJalaliText(t.d.cd) : ''} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
+    return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span>${hasCd ? ' · ' + formatJalaliText(t.d.cd) : ''}${t.d.b ? ' · بابت ' + escapeHtml(t.d.b) : ''} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
   }).join('')}</div>` : '';
 
   return `<div class="mob-pane">
@@ -43,7 +214,10 @@ function renderHomeView() {
     </div>
     <div class="mob-scroll">
       <div class="home-board">
-        <div class="hc">${['buy', 'sell', 'recv', 'pay', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+        <div class="home-main">
+          <div class="hc">${['buy', 'sell', 'recv', 'pay', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+          ${recentTxCard}
+        </div>
         <div class="home-side">${finQuickCard}${checksCard}</div>
       </div>
     </div>
@@ -862,8 +1036,8 @@ function filterTransactions(q) {
         const pObj4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
         const leg2 = findPairedLeg2(t);
         const mLegs = multiLegsByPrimaryId[t.id] || null;
-        const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'all', 'all'));
-        const hitParty = t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)));
+        const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'profile', 'all'));
+        const hitParty = (t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.b && normalizeSearchText(t.d.b).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)))) || (mLegs && mLegs.some(ml => ml.d && ml.d.b && normalizeSearchText(ml.d.b).includes(nq)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
         const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq)) || (mLegs && mLegs.some(ml => normalizeSearchText(getUnitMeta(ml.u)[1]).includes(nq)));
         const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq);

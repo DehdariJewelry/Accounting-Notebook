@@ -1413,6 +1413,11 @@ function buildExternalPartyFieldHtml() {
     `<datalist id="dl_people">${opts}</datalist>`;
 }
 
+function buildBabatPeopleDatalistHtml() {
+  const opts = LEDGER_STATE.people.filter(p => !p.arch).map(p => `<option value="${escapeHtml(p.name)}"></option>`).join('');
+  return `<datalist id="dl_babat_people">${opts}</datalist>`;
+}
+
 function renderCvRateFieldHtml(fieldId, label, unitKey) {
   const saved = LEDGER_STATE.rt && LEDGER_STATE.rt[unitKey];
   const btn = saved
@@ -1565,6 +1570,9 @@ function buildMultiMoneyListHtml() {
            <button type="button" class="chip${it.cm === 'clear' ? ' on' : ''}" onclick="setMultiItemCm(${idx},'clear')">پس از وصول</button>
          </div>`
       : '';
+    const isPayMode = FORM_STATE.mode === 'pay';
+    const bLbl = isPayMode ? 'بابت (نام مشتری گذری / دریافت‌کننده — اختیاری)' : 'بابت (نام دریافت‌کننده پول / مشتری گذری — اختیاری)';
+    const bPh = isPayMode ? 'نام مشتری گذری او یا دریافت‌کننده پول' : 'نام دریافت‌کننده یا مشتری گذری که وجه بابت او دریافت شده';
     return `<div class="mi-card" id="mi_card_${idx}">
       <div class="mi-head">
         <b class="mi-num">مورد ${toPersianDigits(idx + 1)}</b>
@@ -1578,7 +1586,7 @@ function buildMultiMoneyListHtml() {
         ${PAYMENT_METHODS.map(pm => `<button type="button" class="chip${activePm === pm ? ' on' : ''}" onclick="setMultiItemPm(${idx},'${pm}')">${pm}</button>`).join('')}
       </div>
       ${checkHtml}
-      ${renderTextFieldHtml('mi_b_' + idx, 'بابت / واریزکننده (اختیاری)', `value="${escapeHtml(it.b || '')}" placeholder="مثلاً حواله از شخص اول یا شماره پیگیری"`, '')}
+      ${renderTextFieldHtml('mi_b_' + idx, bLbl, `list="dl_babat_people" value="${escapeHtml(it.b || '')}" placeholder="${bPh}"`, '')}
     </div>`;
   }).join('');
 }
@@ -2259,13 +2267,14 @@ function renderTransactionFields() {
       if (multiOn) {
         const defPm = normalizePaymentMethod(FORM_STATE.multiDefPm || 'حواله بانکی');
         const actionVerb = FORM_STATE.mode === 'recv' ? 'دریافت' : 'پرداخت';
+        const isPayDef = FORM_STATE.mode === 'pay';
         f = modeToggleHtml +
-          `<div class="callout" style="margin-bottom:8px"><small>می‌توانید چند ${actionVerb} (مثلاً ۱۰ حواله بانکی یا چک) را یک‌جا وارد کرده و همه را با هم در یک سند واحد ثبت کنید.</small></div>` +
+          `<div class="callout" style="margin-bottom:8px"><small>می‌توانید چند ${actionVerb} (مثلاً ۱۰ حواله بانکی یا چک) را یک‌جا وارد کرده و همه را با هم در یک سند واحد ثبت کنید. اگر وجه بابت شخص دیگری یا مشتری گذری است، نام دریافت‌کننده را در «بابت» بنویسید (بدون نیاز به ثبت در لیست اشخاص).</small></div>` +
           `<div class="mi-quick">
             <div class="lbl" style="margin-bottom:4px">تنظیمات مشترک سریع <small style="font-weight:500">(اختیاری — برای ثبت پشت‌سرهم)</small></div>
             <div class="cards" id="mi_def_pm_bar" style="margin-bottom:6px">${PAYMENT_METHODS.map(pmName => `<button type="button" class="chip${defPm === pmName ? ' on' : ''}" onclick="setMultiDefaultPm('${pmName}')">${pmName}</button>`).join('')}</div>
             <div class="row" style="margin:0;align-items:flex-end">
-              <div style="flex:1 1 180px;min-width:0">${renderTextFieldHtml('mi_def_b', 'بابت / از طرف مشترک', `value="${escapeHtml(FORM_STATE.multiDefB || '')}" placeholder="مثلاً حواله از شخص اول"`, '')}</div>
+              <div style="flex:1 1 180px;min-width:0">${renderTextFieldHtml('mi_def_b', 'بابت مشترک (نام دریافت‌کننده / مشتری گذری)', `list="dl_babat_people" value="${escapeHtml(FORM_STATE.multiDefB || '')}" placeholder="${isPayDef ? 'نام مشتری گذری او یا دریافت‌کننده پول' : 'نام دریافت‌کننده یا مشتری گذری'}"`, '')}</div>
               <button type="button" class="sm" onclick="applyMultiDefaultsToAll()">اعمال به همه ردیف‌ها</button>
             </div>
           </div>` +
@@ -2274,12 +2283,22 @@ function renderTransactionFields() {
             <button type="button" class="pri" onclick="addMultiMoneyItem(1)">+ افزودن مورد جدید</button>
             <button type="button" onclick="addMultiMoneyItem(5)">+ افزودن ۵ ردیف</button>
           </div>` +
-          `<div class="mi-sum" id="multi_irr_sum"></div>`;
+          `<div class="mi-sum" id="multi_irr_sum"></div>` +
+          buildBabatPeopleDatalistHtml();
         byId('fl').innerHTML = f;
         renderMultiMoneyList();
         return;
       }
-      f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+      const isPaySingle = FORM_STATE.mode === 'pay';
+      const bSingleLabel = isPaySingle ? 'بابت (نام مشتری گذری / دریافت‌کننده — اختیاری)' : 'بابت (نام دریافت‌کننده پول / مشتری گذری — اختیاری)';
+      const bSinglePlaceholder = isPaySingle ? 'نام مشتری گذری او یا شخصی که این مبلغ بابت او پرداخت شده' : 'نام شخص یا مشتری گذری که این مبلغ بابت او دریافت شده';
+      const bSingleHint = isPaySingle
+        ? 'مبلغ به طرف حساب انتخاب‌شده پرداخت می‌شود؛ در صورت پرداخت بابت مشتری گذری او، نامش را بنویسید (نیازی به ثبت در لیست اشخاص نیست و حساب شخص دیگری تغییر نمی‌کند).'
+        : 'مبلغ از طرف حساب انتخاب‌شده دریافت می‌شود؛ در صورت دریافت بابت شخص دیگر یا مشتری گذری، نامش را بنویسید (نیازی به ثبت در لیست اشخاص نیست و حساب شخص دیگری تغییر نمی‌کند).';
+      f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' +
+        renderTextFieldHtml('fb', bSingleLabel, `list="dl_babat_people" placeholder="${bSinglePlaceholder}"`, '') +
+        buildBabatPeopleDatalistHtml() +
+        `<small style="display:block;margin-top:4px;color:var(--m)">${bSingleHint}</small>`;
     } else {
       f += renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     }
@@ -2456,7 +2475,7 @@ async function submitTransactionImpl() {
         return showAlert(`مبلغ مورد ${toPersianDigits(i + 1)} نامعتبر است.`);
       }
       const legD = { pm: normalizePaymentMethod(it.pm || 'نقد') };
-      const bTxt = String(it.b || '').trim();
+      const bTxt = String(it.b || '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
       if (bTxt) legD.b = bTxt;
       if (legD.pm === 'چک') {
         legD.ck = String(it.ck || '').trim();
@@ -2502,7 +2521,9 @@ async function submitTransactionImpl() {
       legs.forEach(x => { x.d = Object.assign({}, x.d, { edOf: FORM_STATE.edit.main }); });
     }
     legs.forEach(x => LEDGER_STATE.tx.push(x));
-    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)} · ${formatUnitAmount(totalAmtR, 'irr')} (${toPersianDigits(validItems.length)} مورد در یک سند)${editReason ? ' — ' + editReason : ''}`);
+    const bNames = Array.from(new Set(legs.map(l => l.d && l.d.b).filter(Boolean)));
+    const bLogTxt = bNames.length ? ' · بابت ' + (bNames.length <= 2 ? bNames.join('، ') : `${bNames.slice(0, 2).join('، ')} و ${toPersianDigits(bNames.length - 2)} مورد دیگر`) : '';
+    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)} · ${formatUnitAmount(totalAmtR, 'irr')} (${toPersianDigits(validItems.length)} مورد در یک سند)${bLogTxt}${editReason ? ' — ' + editReason : ''}`);
     saveLedger();
     navigateTo('person', FORM_STATE.pid, { commit: true });
     return;
@@ -2789,7 +2810,7 @@ async function submitTransactionImpl() {
     queueLeg(payeePid, effU, q.v, Object.assign({ from: payerPid }, d));
   } else {
     if (effU === 'irr') {
-      const b = byId('fb').value.trim();
+      const b = (byId('fb') ? byId('fb').value : '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
       if (b) d.b = b;
       if (m === 'recv' || m === 'pay') {
         d.pm = normalizePaymentMethod(FORM_STATE.pm || 'نقد');
@@ -2851,7 +2872,8 @@ async function submitTransactionImpl() {
   const trLogTxt = m === 'tr'
     ? `${TX_LABELS.tr} · از ${getPersonName(isPayTransferMode() ? FORM_STATE.pid2 : FORM_STATE.pid)} به ${getPersonName(isPayTransferMode() ? FORM_STATE.pid : FORM_STATE.pid2)}`
     : `${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)}${wantBuyRcv ? ' (با تحویل کالا)' : ''}`;
-  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${trLogTxt} · ${formatUnitAmount(Math.abs(legs[0].v), legs[0].u)}${editReason ? ' — ' + editReason : ''}`);
+  const babatLog = (!isDuo && m !== 'tr' && effU === 'irr' && d.b) ? ' · بابت ' + d.b : '';
+  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${trLogTxt} · ${formatUnitAmount(Math.abs(legs[0].v), legs[0].u)}${babatLog}${editReason ? ' — ' + editReason : ''}`);
   saveLedger();
   navigateTo('person', FORM_STATE.pid, { commit: true });
 }

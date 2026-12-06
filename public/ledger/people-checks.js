@@ -476,10 +476,13 @@ function buildPersonShareSummary() {
         const sumTxt = unitSums.map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ');
         const detLines = buildUnifiedDocDetailLines(t, null, legs);
         const head = detLines[0] || '';
-        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${sumTxt} (${toPersianDigits(legs.length)} مورد) ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${head ? ' — ' + head : ''}`);
+        const bNames = Array.from(new Set(legs.map(r => r.d && r.d.b).filter(Boolean)));
+        const bPart = bNames.length ? ' — بابت ' + bNames.slice(0, 3).join('، ') + (bNames.length > 3 ? '…' : '') : '';
+        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${sumTxt} (${toPersianDigits(legs.length)} مورد) ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${bPart}${head ? ' — ' + head : ''}`);
       } else {
         const tag = t.d && t.d.bn ? (t.d.pend ? ' [برگشت خورد — بدون اثر]' : ' [برگشت خورد]') : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
-        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${tag}`);
+        const bNote = t.d && t.d.b ? ' — بابت ' + t.d.b : '';
+        lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${bNote}${tag}`);
       }
     });
   }
