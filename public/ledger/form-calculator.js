@@ -57,7 +57,9 @@ function getCoinGroupCodes(g) {
 
 function readGoldCoinData() {
   const g = getUnitGroup(FORM_STATE.u), codes = getCoinGroupCodes(g);
-  const k = getFixedCoinPurity(FORM_STATE.u) || 900;
+  const k = (FORM_STATE.edit && FORM_STATE.editCoinPurity > 0)
+    ? FORM_STATE.editCoinPurity
+    : (getFixedCoinPurity(FORM_STATE.u) || 900);
   const items = [];
   let rawW = 0;
   codes.forEach(c => {

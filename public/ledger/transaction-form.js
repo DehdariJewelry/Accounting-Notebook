@@ -2227,10 +2227,12 @@ function renderTransactionFields() {
     if (gcOn) {
       byId('sb').innerHTML = '';
       const codes = getCoinGroupCodes(g);
-      const fixedK = getFixedCoinPurity(u) || 900;
+      const stdK = getFixedCoinPurity(u) || 900;
+      const fixedK = (FORM_STATE.edit && FORM_STATE.editCoinPurity > 0) ? FORM_STATE.editCoinPurity : stdK;
+      const kNote = fixedK !== stdK ? 'عیار ثبت‌شده سند' : 'ثابت';
       f += `<div class="gc-box"><div class="lbl">تعداد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'} (تمام، نیم یا ربع)</div>` +
         codes.map(c => `<div class="gc-row"><b>${escapeHtml(getUnitMeta(c)[1])}</b><div><label for="gcq_${c}" style="font-size:12px">تعداد *</label><input class="n" id="gcq_${c}" placeholder="وارد کنید" inputmode="numeric" oninput="updateGoldCoinSummary()"></div><div><label for="gcw_${c}" style="font-size:12px">وزن هر عدد (گرم)</label><input class="n" id="gcw_${c}" value="${LEDGER_STATE.cw[c] || 0}" inputmode="decimal" oninput="updateGoldCoinSummary()"></div></div>`).join('') +
-        `<div class="eq" id="gc_k_info" style="margin-top:8px">عیار استاندارد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'}: <b class="num">${toPersianDigits(fixedK)}</b> (ثابت)</div>` +
+        `<div class="eq" id="gc_k_info" style="margin-top:8px">عیار استاندارد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'}: <b class="num">${toPersianDigits(fixedK)}</b> (${kNote})</div>` +
         `<div id="gc_sum" style="margin-top:8px"></div></div>` +
         buildExternalPartyFieldHtml();
       byId('fl').innerHTML = f;
@@ -2298,7 +2300,7 @@ function renderTransactionFields() {
       f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' +
         renderTextFieldHtml('fb', bSingleLabel, `list="dl_babat_people" placeholder="${bSinglePlaceholder}"`, '') +
         buildBabatPeopleDatalistHtml() +
-        `<small style="display:block;margin-top:4px;color:var(--m)">${bSingleHint}</small>`;
+        `<small style="display:block;margin-top:4px;color:var(--mut)">${bSingleHint}</small>`;
     } else {
       f += renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     }
@@ -2561,7 +2563,7 @@ async function submitTransactionImpl() {
         }
         totalIrrR += it.amtR;
         const legD = { pm: TR_IRR_METHODS.includes(normalizePaymentMethod(it.pm)) ? normalizePaymentMethod(it.pm) : 'حواله بانکی' };
-        const bTxt = String(it.b || '').trim();
+        const bTxt = String(it.b || '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
         if (bTxt) legD.b = bTxt;
         prepared.push({ u: 'irr', v: it.amtR, d: legD });
       } else {
@@ -2581,7 +2583,7 @@ async function submitTransactionImpl() {
         if (isCoinUnit(uItem)) {
           legD.wt = Math.round(Math.round(qNum) * (LEDGER_STATE.cw[uItem] || 0) * 10000) / 10000;
         }
-        const bTxt = String(it.b || '').trim();
+        const bTxt = String(it.b || '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
         if (bTxt) legD.b = bTxt;
         prepared.push({ u: uItem, v: vInt, d: legD });
       }
@@ -2803,6 +2805,10 @@ async function submitTransactionImpl() {
     queueLeg(FORM_STATE.pid, 'irr', s1 * tot, d);
     queueLeg(FORM_STATE.pid, u, ig * q.v, { lg: 1, wt: d.wt });
   } else if (m === 'tr') {
+    if (effU === 'irr') {
+      const b = (byId('fb') ? byId('fb').value : '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
+      if (b) d.b = b;
+    }
     const payTr = isPayTransferMode();
     const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
     const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;

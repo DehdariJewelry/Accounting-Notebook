@@ -28,7 +28,11 @@ function formatConciseHomeTxText(doc) {
     const sumTxt = unitSums.length
       ? unitSums.map(us => formatConciseUnitQty(us.sumAbs, us.u)).join(' + ')
       : formatConciseUnitQty(Math.abs(t.v), t.u);
-    return `حواله ${sumTxt} (${toPersianDigits(legs.length)} مورد) از ${fromName} به ${toName}`;
+    const bNames = Array.from(new Set(legs.map(r => r.d && r.d.b).filter(Boolean)));
+    const bPart = bNames.length === 1
+      ? (' بابت ' + bNames[0])
+      : (bNames.length > 1 ? ` بابت ${bNames[0]} و ${toPersianDigits(bNames.length - 1)} مورد دیگر` : '');
+    return `حواله ${sumTxt} (${toPersianDigits(legs.length)} مورد)${bPart} از ${fromName} به ${toName}`;
   }
 
   if (legs.length > 1 && t.k !== 'tr') {
@@ -1257,16 +1261,21 @@ function renderPositionReportBody() {
       ? `${toPersianDigits(unpricedNames.length)} کالا بدون نرخ روز`
       : `ارزش‌گذاری با نرخ روز (${pnlLabel(totals.unrealizedIrr)})`;
 
+  const fmtSignedPct = v => `\u2066${v > 0 ? '+' : v < 0 ? '−' : ''}${toPersianDigits(Math.abs(v))}٪\u2069`;
   const nw = totals.netWeight;
   const nwEq = nw ? nw.e : 0;
-  const duoParts = Object.keys(totals.duoWeightByUnit || {})
+  const duoPartsHtml = Object.keys(totals.duoWeightByUnit || {})
     .filter(uk => totals.duoWeightByUnit[uk])
-    .map(uk => `${totals.duoWeightByUnit[uk] > 0 ? '+' : '−'}${formatUnitAmount(totals.duoWeightByUnit[uk], uk)}`);
+    .map(uk => {
+      const val = totals.duoWeightByUnit[uk];
+      const cls = val > 0 ? 'd' : 'c';
+      return `<b class="num ${cls}">\u2066${val > 0 ? '+' : '−'}${escapeHtml(formatUnitAmount(Math.abs(val), uk))}\u2069</b>`;
+    });
 
   const kpi4Html = totals.hasWeightActivity
     ? `<div class="kpi2-box fin-kpi">
         <small>خالص کالایی معاملات (معادل ۷۵۰)</small>
-        <b class="num ${Math.abs(nwEq) < 1e-9 ? '' : (nwEq > 0 ? 'd' : 'c')}">${Math.abs(nwEq) < 1e-9 ? '۰ گرم (تسویه)' : `${nwEq > 0 ? '+' : '−'}${formatNum(Math.abs(nwEq))} گرم`}</b>
+        <b class="num ${Math.abs(nwEq) < 1e-9 ? '' : (nwEq > 0 ? 'd' : 'c')}">${Math.abs(nwEq) < 1e-9 ? '۰ گرم (تسویه)' : `\u2066${nwEq > 0 ? '+' : '−'}${formatNum(Math.abs(nwEq))}\u2069 گرم`}</b>
         <small>${nwEq > 0 ? 'مازاد خرید کالا' : nwEq < 0 ? 'مازاد فروش (کسری)' : 'تراز وزنی متعادل'}</small>
       </div>`
     : `<div class="kpi2-box fin-kpi">
@@ -1279,7 +1288,7 @@ function renderPositionReportBody() {
     <div class="kpi2-box fin-kpi ${pnlCls(totals.realizedIrr)}">
       <small>سود / زیان محقق</small>
       <b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)}</b>
-      <small>${totals.marginPct != null ? `حاشیه سود: ${totals.marginPct > 0 ? '+' : ''}${toPersianDigits(totals.marginPct)}٪` : pnlLabel(totals.realizedIrr)}</small>
+      <small>${totals.marginPct != null ? `حاشیه سود: ${fmtSignedPct(totals.marginPct)}` : pnlLabel(totals.realizedIrr)}</small>
     </div>
     <div class="kpi2-box fin-kpi ${unrlCls}">
       <small>سود / زیان شناور (نرخ روز)</small>
@@ -1296,7 +1305,7 @@ function renderPositionReportBody() {
 
   const duoStrip = totals.duoVarCount > 0
     ? `<div class="fin-substrip">
-        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoParts.length ? `تفاوت کالایی <b class="num ${totals.duoWeightEq750 >= 0 ? 'd' : 'c'}">${escapeHtml(duoParts.join(' · '))}</b>` : ''}</span>
+        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoPartsHtml.length ? `تفاوت کالایی ${duoPartsHtml.join(' · ')}` : ''}</span>
         ${isSignificantMoney(totals.duoMoneyProfitIrr) ? `<span class="num">تفاوت پولی: <b class="${pnlCls(totals.duoMoneyProfitIrr)}">${fmtSignedIrr(totals.duoMoneyProfitIrr)}</b></span>` : ''}
       </div>`
     : '';
@@ -1310,7 +1319,7 @@ function renderPositionReportBody() {
     ${kpiGrid}${duoStrip}${unpricedWarn}
     <div class="tbl-wrap" style="margin-top:8px"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود محقق</th><th>سود شناور (نرخ روز)</th><th>جمع کل</th></tr></thead><tbody>` +
     (comp.byItem.map(it => {
-      const mTxt = it.marginPct != null ? ` (${it.marginPct > 0 ? '+' : ''}${toPersianDigits(it.marginPct)}٪)` : '';
+      const mTxt = it.marginPct != null ? ` (${fmtSignedPct(it.marginPct)})` : '';
       const unrlCell = it.netQ === 0
         ? '<small>۰ (بسته)</small>'
         : (it.unrealizedIrr == null
@@ -1327,32 +1336,34 @@ function renderPositionReportBody() {
     }).join('') || '<tr><td colspan="6"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
 
   h += `</tbody></table></div>
-    <div class="b" style="margin-top:8px"><span>جمع سود و زیان محقق</span><b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)} <small>${pnlLabel(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${toPersianDigits(totals.marginPct)}٪` : ''}</small></b></div>
+    <div class="b" style="margin-top:8px"><span>جمع سود و زیان محقق</span><b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)} <small>${pnlLabel(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${fmtSignedPct(totals.marginPct)}` : ''}</small></b></div>
     ${totals.hasAnyOpenPosition && (hasAllOpenPriced || totals.unrealizedIrr !== 0) ? `<div class="b"><span>جمع سود و زیان کل (محقق + شناور)</span><b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)} <small>${pnlLabel(totals.netTotalIrr)}</small></b></div>` : ''}
     <small>سود محقق بر اساس میانگین موزون معاملات بسته‌شده و سود شناور با مقایسه مانده باز و نرخ روز محاسبه می‌شود.</small>
   </div>`;
 
   if (comp.byPerson.length) {
     const topPeople = comp.byPerson.slice(0, 12);
-    const maxPersonMag = topPeople.reduce((mx, x) => Math.max(mx, Math.abs(x.realizedIrr), x.volumeIrr > 0 ? 1 : 0), 1);
+    const maxPnlMag = Math.max(1, ...topPeople.map(x => Math.abs(x.realizedIrr)));
+    const maxVolMag = Math.max(1, ...topPeople.map(x => x.volumeIrr));
     h += `<div class="card">
       <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">پُرسودترین و پُرحجم‌ترین طرف‌های حساب</div><small>${toPersianDigits(comp.byPerson.length)} طرف معامله</small></div>
       <div class="fin-bars">
         ${topPeople.map(p => {
           const hasPnl = isSignificantMoney(p.realizedIrr);
           const mag = hasPnl ? Math.abs(p.realizedIrr) : p.volumeIrr;
-          const baseMax = hasPnl ? Math.max(1, topPeople.reduce((m, x) => Math.max(m, Math.abs(x.realizedIrr)), 1)) : maxPersonMag;
-          const pct = Math.max(4, Math.round((mag / baseMax) * 100));
+          const baseMax = hasPnl ? maxPnlMag : maxVolMag;
+          const pct = Math.min(100, Math.max(4, Math.round((mag / baseMax) * 100)));
           const cls = hasPnl ? pnlCls(p.realizedIrr) : 'ac';
           return `<button type="button" class="fin-bar-btn" onclick="navigateTo('person',${p.id})">
             <div class="fin-bar-head">
               <span class="fin-bar-name">${escapeHtml(p.name)} <span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(p.roleLabel)}</span></span>
-              <span class="num fin-bar-num ${cls}"><b>${fmtSignedIrr(p.realizedIrr)}</b>${p.marginPct != null ? ` <small>(${toPersianDigits(p.marginPct)}٪)</small>` : ''}<span class="fin-bar-chev" aria-hidden="true">‹</span></span>
+              <span class="num fin-bar-num ${cls}"><b>${fmtSignedIrr(p.realizedIrr)}</b>${p.marginPct != null ? ` <small>(${fmtSignedPct(p.marginPct)})</small>` : ''}<span class="fin-bar-chev" aria-hidden="true">‹</span></span>
             </div>
             <div class="fin-pm-stats">
               <span>${toPersianDigits(p.trades)} معامله</span>
               ${p.buyIrr > 0 ? `<span class="num">خرید: ${formatUnitAmount(roundMoneyByCurrency(p.buyIrr), 'irr')}</span>` : ''}
               ${p.sellIrr > 0 ? `<span class="num">فروش: ${formatUnitAmount(roundMoneyByCurrency(p.sellIrr), 'irr')}</span>` : ''}
+              ${p.cvIrr > 0 ? `<span class="num">تبدیل: ${formatUnitAmount(roundMoneyByCurrency(p.cvIrr), 'irr')}</span>` : ''}
             </div>
             <div class="fin-bar-track"><div class="fin-bar-fill ${cls}" style="width:${pct}%"></div></div>
           </button>`;

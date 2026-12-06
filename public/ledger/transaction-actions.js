@@ -436,6 +436,7 @@ function editTransaction(id) {
     cm: md.pend ? 'clear' : 'now',
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
+    editCoinPurity: (md.cg && md.cg.k > 0) ? md.cg.k : 0,
     multiIrr: isMultiEdit,
     multiItems: editMultiItems,
     multiDefPm: isMultiEdit ? editMultiItems[0].pm : 'حواله بانکی',

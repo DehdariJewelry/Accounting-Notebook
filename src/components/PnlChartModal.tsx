@@ -123,12 +123,16 @@ interface ChartPoint {
   key: string;
   label: string;
   pnl: number;
+  pnlIrr: number;
   cumPnl: number;
   trades: number;
   buy: number;
+  buyIrr: number;
   sell: number;
+  sellIrr: number;
   cv: number;
   closedCost: number;
+  closedCostIrr: number;
   marginPct: number | null;
 }
 
@@ -230,15 +234,14 @@ function jalaliKeyToEpochDays(key: string, endOfMonth = false): number | null {
   if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
   const jy = parts[0];
   const jm = parts[1];
-  const jd =
-    parts.length >= 3 && Number.isFinite(parts[2])
-      ? parts[2]
-      : endOfMonth
-        ? jm <= 6
-          ? 31
-          : 30
-        : 1;
-  return jalaliToEpochDays(jy, jm, jd);
+  if (parts.length >= 3 && Number.isFinite(parts[2])) {
+    return jalaliToEpochDays(jy, jm, parts[2]);
+  }
+  if (endOfMonth) {
+    if (jm === 12) return jalaliToEpochDays(jy + 1, 1, 1) - 1;
+    return jalaliToEpochDays(jy, jm, jm <= 6 ? 31 : 30);
+  }
+  return jalaliToEpochDays(jy, jm, 1);
 }
 
 function csvCell(v: string | number | null | undefined): string {
@@ -461,7 +464,17 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
     let filtered = raw;
     if (dateRange !== 'all' && raw.length > 0) {
       const todayKey = data.todayJalali || '';
-      const todayYear = todayKey.slice(0, 4);
+      let todayYear = todayKey.slice(0, 4);
+      if (!/^\d{4}$/.test(todayYear)) {
+        try {
+          const yMatch = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric' })
+            .format(new Date())
+            .match(/\d{4}/);
+          if (yMatch) todayYear = yMatch[0];
+        } catch {
+          todayYear = '';
+        }
+      }
       const todayDays =
         (todayKey ? jalaliKeyToEpochDays(todayKey, false) : null) ??
         Math.floor(Date.now() / 86400000);
@@ -478,46 +491,60 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
       }
     }
 
-    let runningCum = 0;
+    let runningCumIrr = 0;
     return filtered.map((b) => {
+      runningCumIrr += b.pnlIrr;
       const pnl = Math.round(b.pnlIrr / div);
-      runningCum += pnl;
-      const closedCost = Math.round((b.closedCostIrr ?? 0) / div);
+      const closedCostIrr = b.closedCostIrr ?? 0;
+      const closedCost = Math.round(closedCostIrr / div);
+      const cumPnl =
+        dateRange === 'all' && Number.isFinite(b.cumPnlIrr)
+          ? Math.round(b.cumPnlIrr / div)
+          : Math.round(runningCumIrr / div);
       return {
         key: b.key,
         label: b.label,
         pnl,
-        cumPnl: runningCum,
+        pnlIrr: b.pnlIrr,
+        cumPnl,
         trades: b.trades,
         buy: Math.round(b.buyIrr / div),
+        buyIrr: b.buyIrr,
         sell: Math.round(b.sellIrr / div),
+        sellIrr: b.sellIrr,
         cv: Math.round((b.cvIrr ?? 0) / div),
         closedCost,
+        closedCostIrr,
         marginPct: b.marginPct ?? null,
       };
     });
   }, [data, effectiveUnit, granularity, dateRange, div]);
 
   const stats = useMemo(() => {
-    const windowRealized = series.reduce((acc, pt) => acc + pt.pnl, 0);
-    const windowClosedCost = series.reduce((acc, pt) => acc + pt.closedCost, 0);
-    const windowBuy = series.reduce((acc, pt) => acc + pt.buy, 0);
-    const windowSell = series.reduce((acc, pt) => acc + pt.sell, 0);
+    const windowRealizedIrr = series.reduce((acc, pt) => acc + pt.pnlIrr, 0);
+    const windowClosedCostIrr = series.reduce((acc, pt) => acc + pt.closedCostIrr, 0);
+    const windowBuyIrr = series.reduce((acc, pt) => acc + pt.buyIrr, 0);
+    const windowSellIrr = series.reduce((acc, pt) => acc + pt.sellIrr, 0);
+    const windowRealized = Math.round(windowRealizedIrr / div);
+    const windowClosedCost = Math.round(windowClosedCostIrr / div);
+    const windowBuy = Math.round(windowBuyIrr / div);
+    const windowSell = Math.round(windowSellIrr / div);
     const totalTrades = series.reduce((acc, pt) => acc + pt.trades, 0);
 
-    const useFullTotal = dateRange === 'all' && effectiveUnit === 'all' && data;
     const totalPnl =
-      useFullTotal && !series.length
-        ? Math.round((data?.totalRealizedIrr ?? 0) / div)
-        : windowRealized;
+      dateRange === 'all' && effectiveUnit === 'all' && data
+        ? Math.round((data.totalRealizedIrr ?? 0) / div)
+        : dateRange === 'all' && activeItemMeta
+          ? Math.round(activeItemMeta.realizedIrr / div)
+          : windowRealized;
 
     const fullMarginPct =
       dateRange === 'all'
         ? activeItemMeta
           ? activeItemMeta.marginPct
           : comprehensive?.totals?.marginPct ?? null
-        : windowClosedCost > 0
-          ? Math.round((windowRealized / windowClosedCost) * 1000) / 10
+        : windowClosedCostIrr > 0
+          ? Math.round((windowRealizedIrr / windowClosedCostIrr) * 1000) / 10
           : null;
 
     let best: ChartPoint | null = null;
@@ -677,11 +704,15 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
   };
 
   const totals = comprehensive?.totals;
-  const maxPersonMag = byPerson.reduce(
+  const visiblePeople = byPerson.slice(0, 12);
+  const maxPersonMag = visiblePeople.reduce(
     (mx, p) => Math.max(mx, Math.abs(Math.round(p.realizedIrr / div))),
     1
   );
   const weightNetEq = totals?.netWeight?.e ?? 0;
+  const hasNonZeroDuoByUnit = Object.values(totals?.duoWeightByUnit ?? {}).some(
+    (val) => typeof val === 'number' && Math.abs(val) > 1e-9
+  );
 
   return (
     <div
@@ -1010,11 +1041,15 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                     {formatMoney(stats.combinedTotalPnl, unitLabel, true)}
                   </div>
                   <div className={`mt-0.5 text-[11px] ${mutedTextCls}`}>
-                    {totals?.hasWeightActivity
-                      ? `خالص کالایی: ${weightNetEq >= 0 ? '+' : '−'}${toPersianDigits(
-                          Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
-                        )} گرم ۷۵۰`
-                      : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
+                    {activeItemMeta
+                      ? `خالص: ${activeItemMeta.netQFmt}`
+                      : totals?.hasWeightActivity
+                        ? Math.abs(weightNetEq) < 1e-9
+                          ? 'خالص کالایی: ۰ گرم ۷۵۰ (تسویه)'
+                          : `خالص کالایی: \u2066${weightNetEq > 0 ? '+' : '−'}${toPersianDigits(
+                              Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
+                            )}\u2069 گرم ۷۵۰`
+                        : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
                   </div>
                 </>
               ) : (
@@ -1067,17 +1102,19 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           </div>
 
           {/* Variable Two-Sided Trade Weight Profit Strip (if any) */}
-          {totals && totals.duoVarCount > 0 && viewMode !== 'breakdown' && (
+          {totals && totals.duoVarCount > 0 && viewMode !== 'breakdown' && effectiveUnit === 'all' && dateRange === 'all' && (
             <div
               className={`${rCard} border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${boxCls}`}
             >
               <span>
                 <strong>معاملات دوطرفه متغیر ({toPersianDigits(totals.duoVarCount)} مورد):</strong>{' '}
                 {totals.duoWeightEq750 !== undefined && Math.abs(totals.duoWeightEq750) > 1e-9
-                  ? `تفاوت کالایی معادل ۷۵۰: ${totals.duoWeightEq750 > 0 ? '+' : '−'}${toPersianDigits(
+                  ? `تفاوت کالایی معادل ۷۵۰: \u2066${totals.duoWeightEq750 > 0 ? '+' : '−'}${toPersianDigits(
                       Math.abs(totals.duoWeightEq750).toLocaleString('en-US', { maximumFractionDigits: 3 })
-                    )} گرم`
-                  : 'تراز کالایی متعادل'}
+                    )}\u2069 گرم`
+                  : hasNonZeroDuoByUnit
+                    ? 'دارای تفاوت کالایی غیرطلایی (جزئیات در گزارش تراز)'
+                    : 'تراز کالایی متعادل'}
               </span>
               {totals.duoMoneyProfitIrr !== 0 && (
                 <span className="font-bold tabular-nums">
@@ -1218,11 +1255,12 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {byPerson.slice(0, 12).map((p) => {
+                    {visiblePeople.map((p) => {
                       const pnlVal = Math.round(p.realizedIrr / div);
                       const buyVal = Math.round(p.buyIrr / div);
                       const sellVal = Math.round(p.sellIrr / div);
-                      const pctWidth = Math.max(4, Math.round((Math.abs(pnlVal) / maxPersonMag) * 100));
+                      const cvVal = Math.round((p.cvIrr ?? 0) / div);
+                      const pctWidth = Math.min(100, Math.max(4, Math.round((Math.abs(pnlVal) / maxPersonMag) * 100)));
                       return (
                         <div
                           key={p.id}
@@ -1263,6 +1301,7 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                           <div className={`mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] tabular-nums ${mutedTextCls}`}>
                             {buyVal > 0 && <span>خرید: {formatMoney(buyVal, unitLabel)}</span>}
                             {sellVal > 0 && <span>فروش: {formatMoney(sellVal, unitLabel)}</span>}
+                            {cvVal > 0 && <span>تبدیل: {formatMoney(cvVal, unitLabel)}</span>}
                           </div>
                           <div
                             className={`mt-2 h-1.5 w-full overflow-hidden rounded-full ${

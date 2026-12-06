@@ -2346,4 +2346,87 @@ test('T31: Home view displays last 10 transactions concisely between action butt
   assert.ok(res.texts[7].includes('تسویه تبدیل ۲۰٬۰۰۰ ریال به ۲ گرم طلا با شخص ۲'));
 });
 
+test('T32: Audit fixes — legacy d.cg purity preserved on edit, single/multi transfer Babat persisted & sanitized, and position report bar widths clamped', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = () => Promise.resolve('اصلاح تست');
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 50;
+      LEDGER_STATE.people = [
+        { id: 1, name: 'همکار الف', role: 'co', ob: { st: 'zero' } },
+        { id: 2, name: 'مشتری ب', role: 'cust', ob: { st: 'zero' } }
+      ];
+      const ts0 = parseJalaliDate('1405/09/15');
+      // 1. Historical gold-backed coin tx with custom purity 895 (2 coins * 8.13g * 895 / 750 = 19.404g -> 19404 mg)
+      LEDGER_STATE.tx = [
+        {
+          id: 1, uid: 'cg1', g: 1, doc: '1405-0001', t: ts0, p: 1, k: 'recv', u: 'g', v: -19404, n: 'قدیمی', void: 0, mt: 1,
+          d: { cg: { grp: 'cb', items: [{ u: 'cb1', n: 'تمام بانکی', c: 2, w: 8.13 }], w: 16.26, k: 895, eq: 19.404 } }
+        },
+        // Open buy with 0 realized PnL and huge volume to verify progress bar clamp <= 100%
+        { id: 2, uid: 'b1', g: 2, doc: '1405-0002', t: ts0, p: 2, k: 'buy', u: 'irr', v: -500000000, n: '', void: 0, mt: 2, d: { it: 'g', q: 10000, r: 50000000, m: 216583333 } },
+        { id: 3, uid: 'b2', g: 2, doc: '1405-0002', t: ts0, p: 2, k: 'buy', u: 'g', v: 10000, n: '', void: 0, mt: 2, d: { lg: 1 } }
+      ];
+
+      editTransaction(1);
+      byId('gcq_cb1').value = '2';
+      byId('gcw_cb1').value = '8.13';
+      byId('fd').value = '1405/09/15';
+      byId('nt').value = 'ویرایش یادداشت';
+      await submitTransaction();
+      const editedCg = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.cg);
+
+      // 2. Single-money transfer persists sanitized Babat on both legs
+      ACTIVE_VIEW = 'form';
+      FORM_STATE = { mode: 'tr', baseMode: 'recv', pid: 1, pid2: 2, step: 2, u: 'irr', multiTr: false };
+      renderApp();
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('fq'), 7500000);
+      byId('fb').value = '  <بابت تست> "مشتری"  ';
+      await submitTransaction();
+      const trLegs = LEDGER_STATE.tx.filter(t => !t.void && t.k === 'tr');
+
+      // 3. Multi-leg transfer concise home text includes Babat
+      const multiTrDoc = {
+        t: { id: 90, g: 90, t: ts0, k: 'tr', p: 1, u: 'irr', v: -100000, d: { to: 2, b: 'بابت حواله گروهی', batch: 1 } },
+        legs: [
+          { id: 90, g: 90, t: ts0, k: 'tr', p: 1, u: 'irr', v: -100000, d: { to: 2, b: 'بابت حواله گروهی', batch: 1 } },
+          { id: 91, g: 90, t: ts0, k: 'tr', p: 1, u: 'g', v: -5000, d: { to: 2, b: 'بابت حواله گروهی', batch: 1 } }
+        ]
+      };
+      const conciseMultiTr = formatConciseHomeTxText(multiTrDoc);
+
+      // 4. Position report bar widths never exceed 100%
+      const repHtml = renderPositionReportBody();
+      const widths = Array.from(repHtml.matchAll(/class="fin-bar-fill[^"]*" style="width:(\\d+)%"/g)).map(m => Number(m[1]));
+
+      return {
+        alertsLen: alerts.length,
+        editedCgK: editedCg && editedCg.d && editedCg.d.cg ? editedCg.d.cg.k : 0,
+        editedCgV: editedCg ? editedCg.v : 0,
+        trLegsCount: trLegs.length,
+        trBabats: trLegs.map(t => t.d && t.d.b),
+        conciseMultiTr,
+        maxBarWidth: widths.length ? Math.max(...widths) : 0
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsLen, 0);
+  assert.equal(res.editedCgK, 895);
+  assert.equal(res.editedCgV, -19404);
+  assert.equal(res.trLegsCount, 2);
+  assert.equal(res.trBabats[0], 'بابت تست مشتری');
+  assert.equal(res.trBabats[1], 'بابت تست مشتری');
+  assert.ok(res.conciseMultiTr.includes('بابت حواله گروهی'));
+  assert.ok(res.maxBarWidth > 0 && res.maxBarWidth <= 100);
+});
+
+
 

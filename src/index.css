@@ -283,6 +283,11 @@
 }
 
 @media print {
+  html {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
   body[data-pnl-modal="1"] {
     height: auto !important;
     overflow: visible !important;
@@ -310,6 +315,27 @@
     background: #ffffff !important;
     color: #0f172a !important;
     border: 1px solid #cbd5e1 !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog * {
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#e6edf7\],
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#f3f8ff\],
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#cbd5e1\] {
+    color: #0f172a !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#94a3b8\],
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#b8c7dc\] {
+    color: #475569 !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#4ade80\] {
+    color: #15803d !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog .text-\[\#f87171\] {
+    color: #b91c1c !important;
   }
   body[data-pnl-modal="1"] .pnl-print-scroll {
     overflow: visible !important;

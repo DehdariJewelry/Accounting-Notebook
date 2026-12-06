@@ -371,17 +371,19 @@ export default function App() {
           onLoad={handleIframeLoad}
         />
       </Suspense>
-      <UpdateBanner
-        visible={showBanner && !showSplash && !whatsNewOpen}
-        updating={updating}
-        hasUnsavedChanges={ledgerDirty}
-        updateError={updateError}
-        currentVersion={currentVersion}
-        remoteVersion={remoteVersion}
-        remoteReleaseNotes={remoteReleaseNotes}
-        onUpdate={() => void handleApplyUpdate()}
-        onDismiss={dismissBanner}
-      />
+      <div className="no-print">
+        <UpdateBanner
+          visible={showBanner && !showSplash && !whatsNewOpen}
+          updating={updating}
+          hasUnsavedChanges={ledgerDirty}
+          updateError={updateError}
+          currentVersion={currentVersion}
+          remoteVersion={remoteVersion}
+          remoteReleaseNotes={remoteReleaseNotes}
+          onUpdate={() => void handleApplyUpdate()}
+          onDismiss={dismissBanner}
+        />
+      </div>
       <SplashScreen visible={showSplash} />
       <WhatsNewModal
         open={whatsNewOpen && !showSplash}
@@ -400,8 +402,10 @@ export default function App() {
           />
         </Suspense>
       )}
-      <PWAInstallButton />
-      <OfflineIndicator />
+      <div className="no-print">
+        <PWAInstallButton />
+        <OfflineIndicator />
+      </div>
     </>
   );
 }
