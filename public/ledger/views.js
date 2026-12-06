@@ -203,6 +203,29 @@ function renderHomeView() {
     return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span>${hasCd ? ' · ' + formatJalaliText(t.d.cd) : ''}${t.d.b ? ' · بابت ' + escapeHtml(t.d.b) : ''} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
   }).join('')}</div>` : '';
 
+  const bakGuard = typeof getBackupGuardStatus === 'function' ? getBackupGuardStatus() : { needed: false };
+  const bakGuardCard = bakGuard.needed
+    ? `<div class="card bak-guard-card">
+        <div class="top" style="margin-bottom:4px">
+          <div class="lbl" style="margin:0;color:var(--w)">یادآور پشتیبان‌گیری</div>
+          <button type="button" class="pri sm" onclick="downloadShopBackup()">دانلود فوری پشتیبان</button>
+        </div>
+        <small>${bakGuard.lastBakJalali
+          ? `از آخرین پشتیبان (${toPersianDigits(bakGuard.lastBakJalali)}) تاکنون <b>${toPersianDigits(bakGuard.unbackedCount)}</b> ردیف جدید ثبت شده است.`
+          : `تاکنون فایل پشتیبانی برای این مغازه دانلود نشده است (${toPersianDigits(bakGuard.unbackedCount)} ردیف ثبت‌شده).`}</small>
+      </div>`
+    : '';
+
+  const pendAssays = LEDGER_STATE.tx
+    .filter(t => !t.void && t.d && t.d.g && t.d.g.pendAssay)
+    .sort((a, b) => b.t - a.t || b.id - a.id);
+  const pendAssayCard = pendAssays.length
+    ? `<div class="card" style="border-color:color-mix(in srgb,var(--w) 50%,var(--bd))">
+        <div class="lbl" style="color:var(--w)">آبشده‌های به شرط ری (${formatNum(pendAssays.length)})</div>
+        ${pendAssays.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatNum(t.d.g.w)} گرم</span> <small>(عیار موقت ${toPersianDigits(t.d.g.k)}${t.d.g.lab ? ' · ' + escapeHtml(t.d.g.lab) : ''})</small></span><button type="button" class="pri sm" onclick="editTransaction(${t.id})">ثبت جواب قطعی ری</button></div>`).join('')}
+      </div>`
+    : '';
+
   return `<div class="mob-pane">
     <div class="home-hero">
       <div class="home-shop-row">
@@ -219,10 +242,10 @@ function renderHomeView() {
     <div class="mob-scroll">
       <div class="home-board">
         <div class="home-main">
-          <div class="hc">${['buy', 'sell', 'recv', 'pay', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
+          <div class="hc">${['buy', 'sell', 'recv', 'pay', 'tr', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
           ${recentTxCard}
         </div>
-        <div class="home-side">${finQuickCard}${checksCard}</div>
+        <div class="home-side">${finQuickCard}${bakGuardCard}${pendAssayCard}${checksCard}</div>
       </div>
     </div>
   </div>`;
@@ -230,7 +253,7 @@ function renderHomeView() {
 
 function renderTransactionFormView() {
   const m = FORM_STATE.mode;
-  const themeKey = m === 'tr' ? (FORM_STATE.baseMode === 'pay' ? 'pay' : 'recv') : m;
+  const themeKey = m === 'tr' ? 'tr' : m;
   const payGroup = ['recv', 'pay', 'tr'].includes(m);
   const subOpsBar = payGroup
     ? `<div class="cards" id="ops_mode" style="margin-top:6px"><button type="button" class="opt${m === 'tr' ? ' on' : ''}" onclick="toggleSubTransactionMode('tr')">${TX_LABELS.tr}</button></div>`
@@ -260,6 +283,7 @@ function renderTransactionFormView() {
       <div class="form-grid">
         <div class="form-col-main">
           <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
+          ${m === 'tr' ? `<div class="tr-flow-bar" id="tr_flow_banner">${typeof buildTransferFlowBannerHtml === 'function' ? buildTransferFlowBannerHtml() : ''}</div>` : ''}
           ${FORM_STATE.edit ? '<div class="callout"><small>ویرایش کامل معامله: تمام مراحل، طرف حساب، نوع معامله، متغیرها و وضعیت تحویل کالا قابل تغییر است. پس از ثبت، دلیل ویرایش پرسیده می‌شود و ردیف قبلی با حفظ سابقه ابطال می‌گردد.</small></div>' : ''}
           ${editModeBar}
           ${m === 'cv'
@@ -269,12 +293,22 @@ function renderTransactionFormView() {
         <div class="form-col-side">
           ${m === 'tr' ? `<div class="card" id="pp2_card"><div class="lbl">${isPayTransferMode() ? 'از شخص (پرداخت‌کننده — کسر از حساب)' : 'به شخص (دریافت‌کننده — افزودن به حساب)'}</div><div id="pp2"></div></div>` : ''}
           ${(m === 'buy' || m === 'sell') ? `<div class="card" id="buy_rcv_card" style="display:none"></div><div class="card duo-card${FORM_STATE.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
-          <details class="card" id="dtl"><summary><span>تاریخ: <b id="dsum">${formatJalaliFull(Date.now())}</b></span><small>تاریخ / توضیح</small></summary><div style="margin-top:6px">${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}</div></details>
+          <div class="card" id="dtl">
+            <div class="top" style="margin-bottom:4px">
+              <div class="lbl" style="margin:0">تاریخ و توضیح سند</div>
+              <div class="cards" style="margin:0">
+                <button type="button" class="sm" onclick="setQuickFormDate(0)">امروز</button>
+                <button type="button" class="sm" onclick="setQuickFormDate(-1)">دیروز</button>
+              </div>
+            </div>
+            ${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}
+            ${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}
+          </div>
           ${m === 'tr' ? `<p class="hint">${trHint}</p>` : (MODE_HINTS[m] ? `<p class="hint">${MODE_HINTS[m]}</p>` : '')}
         </div>
       </div>
     </div>
-    <div class="subbar"><div class="subbar-actions"><button type="button" class="wide ${TX_BTN_CLASSES[m]}" onclick="submitTransaction()">${FORM_STATE.edit ? 'ثبت ویرایش' : 'ثبت ' + TX_LABELS[m]}</button><button type="button" class="wide bad" onclick="cancelTransactionForm()">انصراف</button></div></div>
+    <div class="subbar"><div id="form_impact_bar" class="impact-bar"></div><div class="subbar-actions"><button type="button" class="wide ${TX_BTN_CLASSES[m]}" onclick="submitTransaction()">${FORM_STATE.edit ? 'ثبت ویرایش' : 'ثبت ' + TX_LABELS[m]}</button><button type="button" class="wide bad" onclick="cancelTransactionForm()">انصراف</button></div></div>
   </div>`;
 }
 
@@ -699,7 +733,7 @@ function renderPersonView() {
           </div>
           ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button>
         </div>
-        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><button class="${TX_BTN_CLASSES.cv} wide" style="margin-top:8px" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button><small class="hint">«حواله» (تکی یا چندموردی) داخل «دریافت» و «پرداخت» است.</small></div>
+        <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><div class="duo" style="margin-top:8px"><button class="${TX_BTN_CLASSES.tr}" onclick="openTransactionForm('tr',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.tr}</button><button class="${TX_BTN_CLASSES.cv}" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button></div></div>
       </div>
     </div>`;
   } else if (PERSON_TAB === 'ob') {
@@ -734,6 +768,9 @@ function renderPersonView() {
           <button onclick="printCurrentPage()">چاپ کارنامه</button>
           <button onclick="showTextModal(buildPersonShareSummary())">متن برای ارسال</button>
           <button onclick="openEditPersonView(${p.id})">ویرایش مشخصات و نقش</button>
+          ${p.lockTs > 0
+            ? `<button onclick="clearPersonSettlementLock(${p.id})">باز کردن قفل تسویه (${toPersianDigits(formatJalaliIso(p.lockTs))})</button>`
+            : `<button onclick="setPersonSettlementLock(${p.id})">قفل تاریخ تسویه حساب</button>`}
           ${p.arch ? `<button onclick="unarchivePerson(${p.id});navigateTo('person')">بازگردانی از بایگانی</button>` : '<button onclick="archiveActivePerson()">بایگانی شخص</button>'}
         </div>
         <button class="bad wide" style="margin-top:8px" onclick="deleteActivePerson()">حذف کامل شخص</button>
@@ -748,7 +785,7 @@ function renderPersonView() {
     </div>`;
   }
 
-  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${escapeHtml(p.name)}${p.arch ? ' <small>(بایگانی)</small>' : ''}</h2></div>${tabs}${body}</div>`;
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${escapeHtml(p.name)}${p.arch ? ' <small>(بایگانی)</small>' : ''}${p.lockTs > 0 ? ` <span class="lock-badge">🔒 قفل تا ${toPersianDigits(formatJalaliIso(p.lockTs))}</span>` : ''}</h2></div>${tabs}${body}</div>`;
 }
 
 function printCurrentPage() { window.print(); }
@@ -1216,7 +1253,37 @@ function renderPeriodReportBody() {
 }
 
 function renderMarketRatesFields() {
-  return `<div class="duo">${LEDGER_STATE.units.filter(u => u[0] !== 'irr').map(u => renderMoneyFieldHtml('rt_' + u[0], escapeHtml(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="saveMarketRateInput('${u[0]}',this)"`)).join('')}</div><p class="hint" style="margin-top:6px">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری گزارش‌ها خودکار به‌روز می‌شود.</p>`;
+  const rtTs = LEDGER_STATE.rtTs || 0;
+  const rtFreshTxt = rtTs
+    ? `آخرین به‌روزرسانی نرخ روز: ${toPersianDigits(formatJalaliTimestamp(rtTs))}`
+    : 'زمان به‌روزرسانی نرخ روز ثبت نشده است';
+  return `<div class="top" style="margin-bottom:6px"><small>${escapeHtml(rtFreshTxt)}</small><button type="button" class="pri sm" onclick="syncRatesFromLatestTrades()">بروزرسانی از آخرین معاملات</button></div><div class="duo">${LEDGER_STATE.units.filter(u => u[0] !== 'irr').map(u => renderMoneyFieldHtml('rt_' + u[0], escapeHtml(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="saveMarketRateInput('${u[0]}',this)"`)).join('')}</div><p class="hint" style="margin-top:6px">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری گزارش‌ها خودکار به‌روز می‌شود.</p>`;
+}
+
+function openPnlCardexModal(unitCode) {
+  const steps = computeItemPnlCardex(unitCode);
+  const titleUnit = unitCode && unitCode !== 'all'
+    ? (unitCode === 'g' ? 'طلا (آبشده)' : getUnitMeta(unitCode)[1])
+    : 'همه کالاها';
+  const fmtSigned = v => {
+    const rv = roundMoneyByCurrency(v);
+    const sig = isSignificantMoney(v);
+    return `\u2066${sig ? (rv > 0 ? '+' : '−') : ''}${formatUnitAmount(rv, 'irr')}\u2069`;
+  };
+  const rowsHtml = steps.slice().reverse().map(st => {
+    const pCls = isSignificantMoney(st.deltaPnlIrr) ? (st.deltaPnlIrr > 0 ? 'd' : 'c') : '';
+    return `<tr>
+      <td data-label="تاریخ" class="num">${toPersianDigits(st.dateIso)}<br><small>سند ${escapeHtml(st.doc)}</small></td>
+      <td data-label="شخص">${escapeHtml(st.personName)}<br><small>${escapeHtml(st.kindLabel)}${unitCode === 'all' ? ' · ' + escapeHtml(st.unitName) : ''}</small></td>
+      <td data-label="مقدار / نرخ" class="num">${escapeHtml(st.qtyFmt)}<br><small>فی ${formatUnitAmount(st.rateIrr, 'irr')}</small></td>
+      <td data-label="میانگین بعد" class="num">${formatUnitAmount(st.avgAfterIrr, 'irr')}<br><small>مانده ${escapeHtml(st.netQAfterFmt)}</small></td>
+      <td data-label="سود این ردیف" class="num ${pCls}"><b>${isSignificantMoney(st.deltaPnlIrr) ? fmtSigned(st.deltaPnlIrr) : '—'}</b></td>
+    </tr>`;
+  }).join('');
+  const html = `<div class="top" style="margin-bottom:6px"><h3 style="margin:0">کاردکس ریز محاسبه سود · ${escapeHtml(titleUnit)}</h3><small>${toPersianDigits(steps.length)} معامله</small></div>
+    <p class="hint" style="margin:0 0 8px">ردیف‌به‌ردیف نحوه ساخته شدن میانگین قیمت خرید/فروش و سود محقق هر معامله (جدیدترین بالا).</p>
+    <div class="tbl-wrap" style="max-height:58dvh;overflow:auto"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب</th><th>مقدار / نرخ</th><th>میانگین بعد</th><th>سود این ردیف</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5"><small>معامله‌ای برای نمایش وجود ندارد.</small></td></tr>'}</tbody></table></div>`;
+  openDialog('', { html, al: 1, okLbl: 'بستن' });
 }
 
 function renderPositionReportBody() {
@@ -1235,7 +1302,7 @@ function renderPositionReportBody() {
     return `\u2066${prefix}${formatUnitAmount(rv, 'irr')}\u2069`;
   };
 
-  let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
+  let h = '<div class="card"><div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">تراز کل طلب و بدهی اشخاص (پوزیشن مغازه)</div><small>شامل اول دوره، خرید/فروش و دریافت/پرداخت</small></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
     (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
       const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = n === 0 ? 0 : computeUnitValueIrr(k, n);
       if (x != null) tv += x;
@@ -1284,11 +1351,20 @@ function renderPositionReportBody() {
         <small>${toPersianDigits(totals.tradeCount)} معامله قیمت‌گذاری‌شده</small>
       </div>`;
 
+  const fmtGoldEqSub = gEq => (gEq != null && Number.isFinite(gEq))
+    ? ` · معادل \u2066${gEq > 0 ? '+' : gEq < 0 ? '−' : ''}${formatNum(Math.abs(gEq))}\u2069 گرم ۷۵۰`
+    : '';
+  const rtTs = totals.ratesUpdatedAt || 0;
+  const rtStale = hasAnyMarketRates() && (!rtTs || (Date.now() - rtTs) > 864e5);
+  const rtFreshWarn = rtStale
+    ? `<div class="fin-warn"><span>نرخ روز ${rtTs ? 'مربوط به ' + toPersianDigits(formatJalaliTimestamp(rtTs)) + ' است و ممکن است قدیمی باشد' : 'تاریخ به‌روزرسانی ندارد'}.</span><button type="button" class="sm pri" onclick="syncRatesFromLatestTrades()">بروزرسانی از آخرین معاملات</button></div>`
+    : '';
+
   const kpiGrid = `<div class="fin-kpi-grid" style="margin-top:8px">
     <div class="kpi2-box fin-kpi ${pnlCls(totals.realizedIrr)}">
       <small>سود / زیان محقق</small>
       <b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)}</b>
-      <small>${totals.marginPct != null ? `حاشیه سود: ${fmtSignedPct(totals.marginPct)}` : pnlLabel(totals.realizedIrr)}</small>
+      <small>${totals.marginPct != null ? `حاشیه سود: ${fmtSignedPct(totals.marginPct)}` : pnlLabel(totals.realizedIrr)}${fmtGoldEqSub(totals.realizedGoldEq750)}</small>
     </div>
     <div class="kpi2-box fin-kpi ${unrlCls}">
       <small>سود / زیان شناور (نرخ روز)</small>
@@ -1298,24 +1374,24 @@ function renderPositionReportBody() {
     <div class="kpi2-box fin-kpi ${pnlCls(totals.netTotalIrr)}">
       <small>سود خالص کل (محقق + شناور)</small>
       <b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)}</b>
-      <small>${totals.hasAnyOpenPosition && !hasAllOpenPriced ? 'نیازمند تکمیل نرخ روز' : `${pnlLabel(totals.netTotalIrr)} جامع`}</small>
+      <small>${totals.hasAnyOpenPosition && !hasAllOpenPriced ? 'نیازمند تکمیل نرخ روز' : `${pnlLabel(totals.netTotalIrr)} جامع`}${fmtGoldEqSub(totals.netTotalGoldEq750)}</small>
     </div>
     ${kpi4Html}
   </div>`;
 
   const duoStrip = totals.duoVarCount > 0
     ? `<div class="fin-substrip">
-        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoPartsHtml.length ? `تفاوت کالایی ${duoPartsHtml.join(' · ')}` : ''}</span>
+        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoPartsHtml.length ? `تفاوت کالایی ${duoPartsHtml.join(' · ')}` : ''}${isSignificantMoney(totals.duoWeightApproxIrr) ? ` <small>(ارزش تقریبی ${fmtSignedIrr(totals.duoWeightApproxIrr)})</small>` : ''}</span>
         ${isSignificantMoney(totals.duoMoneyProfitIrr) ? `<span class="num">تفاوت پولی: <b class="${pnlCls(totals.duoMoneyProfitIrr)}">${fmtSignedIrr(totals.duoMoneyProfitIrr)}</b></span>` : ''}
       </div>`
     : '';
 
   const unpricedWarn = unpricedNames.length
-    ? `<div class="fin-warn"><span>برای محاسبه سود/زیان شناور پوزیشن باز <b>${escapeHtml(unpricedNames.join('، '))}</b> نرخ روز ثبت نشده است.</span><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت نرخ روز</button></div>`
-    : '';
+    ? `<div class="fin-warn"><span>برای محاسبه سود/زیان شناور پوزیشن باز <b>${escapeHtml(unpricedNames.join('، '))}</b> نرخ روز ثبت نشده است.</span><span class="cards" style="margin:0"><button type="button" class="sm pri" onclick="syncRatesFromLatestTrades()">پر کردن از آخرین معاملات</button><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت دستی نرخ</button></span></div>`
+    : rtFreshWarn;
 
   h += `<div class="card">
-    <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان جامع معاملات</div><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></div>
+    <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات خرید و فروش (کاردکس میانگین موزون)</div><span class="cards" style="margin:0"><button type="button" class="sm" onclick="openPnlCardexModal('all')">کاردکس کل</button><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></span></div>
     ${kpiGrid}${duoStrip}${unpricedWarn}
     <div class="tbl-wrap" style="margin-top:8px"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود محقق</th><th>سود شناور (نرخ روز)</th><th>جمع کل</th></tr></thead><tbody>` +
     (comp.byItem.map(it => {
@@ -1325,10 +1401,11 @@ function renderPositionReportBody() {
         : (it.unrealizedIrr == null
           ? '<small>ثبت نشده</small>'
           : `<span class="${pnlCls(it.unrealizedIrr)}">${fmtSignedIrr(it.unrealizedIrr)}</span>`);
+      const netSideLbl = it.netQ > 0 ? 'موجودی خرید باز' : it.netQ < 0 ? 'پیش‌فروش / تعهد خرید باز' : 'تسویه';
       return `<tr>
-        <td data-label="کالا">${escapeHtml(it.name)}</td>
-        <td data-label="خالص خرید−فروش" class="num">${escapeHtml(it.netQFmt)} <small>${it.netQ > 0 ? 'خرید خالص' : it.netQ < 0 ? 'فروش خالص' : 'تسویه'}</small></td>
-        <td data-label="میانگین قیمت" class="num">${formatUnitAmount(it.avgPriceIrr, 'irr')} <small>/ ${it.dec === 3 ? 'گرم' : 'واحد'}${it.netQ < 0 ? ' (باز)' : ''}</small></td>
+        <td data-label="کالا">${escapeHtml(it.name)} <button type="button" class="sm" style="min-height:26px;padding:2px 7px;font-size:11.5px;margin-inline-start:4px" onclick="openPnlCardexModal('${escapeHtml(it.u)}')">کاردکس</button></td>
+        <td data-label="خالص خرید−فروش" class="num">${escapeHtml(it.netQFmt)} <small>${netSideLbl}</small></td>
+        <td data-label="میانگین قیمت" class="num">${formatUnitAmount(it.avgPriceIrr, 'irr')} <small>/ ${it.dec === 3 ? 'گرم' : 'واحد'}${it.netQ < 0 ? ' (پیش‌فروش)' : ''}</small></td>
         <td data-label="سود محقق" class="num ${pnlCls(it.realizedIrr)}">${fmtSignedIrr(it.realizedIrr)} <small>${pnlLabel(it.realizedIrr)}${mTxt}</small></td>
         <td data-label="سود شناور (نرخ روز)" class="num">${unrlCell}</td>
         <td data-label="جمع کل" class="num ${pnlCls(it.totalIrr)}"><b>${fmtSignedIrr(it.totalIrr)}</b></td>
@@ -1597,14 +1674,85 @@ function renderFinancialAnalysisBody() {
   </div>`;
 }
 
+let DAILY_RECON_DATE = '';
+
+function setDailyReconDate(offsetOrIso) {
+  if (typeof offsetOrIso === 'number') {
+    const base = DAILY_RECON_DATE && parseJalaliDate(DAILY_RECON_DATE) ? new Date(parseJalaliDate(DAILY_RECON_DATE)) : new Date();
+    if (offsetOrIso === 0) {
+      DAILY_RECON_DATE = getTodayJalali();
+    } else {
+      base.setDate(base.getDate() + offsetOrIso);
+      DAILY_RECON_DATE = formatJalaliIso(base.getTime());
+    }
+  } else if (typeof offsetOrIso === 'string' && parseJalaliDate(offsetOrIso)) {
+    DAILY_RECON_DATE = formatJalaliIso(parseJalaliDate(offsetOrIso));
+  }
+  renderApp();
+}
+
+function pickDailyReconDate() {
+  openCalendarPicker(DAILY_RECON_DATE || getTodayJalali()).then(v => {
+    if (v) setDailyReconDate(v);
+  });
+}
+
+function renderDailyReconciliationBody() {
+  const rec = computeDailyReconciliation(DAILY_RECON_DATE || getTodayJalali());
+  const netCls = !isSignificantMoney(rec.cashNetIrr) ? '' : (rec.cashNetIrr > 0 ? 'd' : 'c');
+  const netPrefix = isSignificantMoney(rec.cashNetIrr) ? (rec.cashNetIrr > 0 ? '+' : '−') : '';
+  return `<div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">تراز و مغایرت‌گیری روزانه (صندوق، بانک و گاوصندوق)</div>
+      <small class="num">${formatJalaliFull(rec.dayTs)}</small>
+    </div>
+    <div class="cards" style="margin-bottom:6px">
+      <button type="button" class="sm" onclick="setDailyReconDate(-1)">روز قبل</button>
+      <button type="button" class="sm pri" onclick="setDailyReconDate(0)">امروز</button>
+      <button type="button" class="sm" onclick="setDailyReconDate(1)">روز بعد</button>
+      <button type="button" class="sm" onclick="pickDailyReconDate()">انتخاب از تقویم</button>
+    </div>
+    <div class="fin-kpi-grid">
+      <div class="kpi2-box fin-kpi d"><small>ورودی پول امروز (دریافت)</small><b class="num d">${formatUnitAmount(roundMoneyByCurrency(rec.cashInIrr), 'irr')}</b></div>
+      <div class="kpi2-box fin-kpi c"><small>خروجی پول امروز (پرداخت)</small><b class="num c">${formatUnitAmount(roundMoneyByCurrency(rec.cashOutIrr), 'irr')}</b></div>
+      <div class="kpi2-box fin-kpi ${netCls}"><small>خالص جریان نقدی امروز</small><b class="num ${netCls}">\u2066${netPrefix}${formatUnitAmount(roundMoneyByCurrency(rec.cashNetIrr), 'irr')}\u2069</b></div>
+      <div class="kpi2-box fin-kpi"><small>تعداد اسناد ثبت‌شده</small><b class="num">${toPersianDigits(rec.docs.length)} سند</b>${rec.pendingCheckCount ? `<small class="w">${toPersianDigits(rec.pendingCheckCount)} چک معلق</small>` : ''}</div>
+    </div>
+  </div>
+  <div class="fin-charts-grid">
+    <div class="card">
+      <div class="lbl">تفکیک ورودی و خروجی پول بر اساس روش پرداخت</div>
+      ${rec.cashByPm.length
+        ? rec.cashByPm.map(x => `<div class="r"><span><b>${escapeHtml(x.pm)}</b> <small>(${toPersianDigits(x.count)} مورد)</small></span><span class="num"><span class="d">+${formatUnitAmount(roundMoneyByCurrency(x.inIrr), 'irr')}</span> · <span class="c">−${formatUnitAmount(roundMoneyByCurrency(x.outIrr), 'irr')}</span></span></div>`).join('')
+        : '<small>در این روز دریافت یا پرداخت پولی مؤثر ثبت نشده است.</small>'}
+    </div>
+    <div class="card">
+      <div class="lbl">ورودی و خروجی فیزیکی طلا، سکه و ارز (دریافت / پرداخت)</div>
+      ${rec.physByUnit.length
+        ? rec.physByUnit.map(x => `<div class="r"><span><b>${escapeHtml(getUnitMeta(x.u)[1])}</b> <small>(${toPersianDigits(x.count)} مورد)</small></span><span class="num"><span class="d">ورود: ${formatUnitAmount(x.inV, x.u)}</span> · <span class="c">خروج: ${formatUnitAmount(x.outV, x.u)}</span></span></div>`).join('')
+        : '<small>در این روز دریافت یا پرداخت فیزیکی طلا/سکه/ارز ثبت نشده است.</small>'}
+    </div>
+  </div>
+  ${rec.tradeByUnit.length ? `<div class="card"><div class="lbl">خلاصه خرید و فروش قیمت‌گذاری‌شده امروز</div>${rec.tradeByUnit.map(x => `<div class="r"><span><b>${escapeHtml(getUnitMeta(x.u)[1])}</b></span><span class="num"><span class="d">خرید: ${formatUnitAmount(x.buyQ, x.u)}</span> · <span class="c">فروش: ${formatUnitAmount(x.sellQ, x.u)}</span></span></div>`).join('')}</div>` : ''}
+  <div class="card">
+    <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">اسناد ثبت‌شده در این روز</div><small>${toPersianDigits(rec.docs.length)} سند</small></div>
+    ${rec.docs.length
+      ? rec.docs.map(doc => {
+          const t = doc.main;
+          return `<div class="r"><span><b>${escapeHtml(getPersonName(t.p))}</b> · <small>${escapeHtml(TX_LABELS[t.k] || '')} · سند ${formatTxDocNumber(t)}</small></span><button type="button" class="sm" onclick="navigateTo('person',${t.p})">مشاهده حساب</button></div>`;
+        }).join('')
+      : '<small>هیچ سندی در این تاریخ ثبت نشده است.</small>'}
+  </div>`;
+}
+
 function renderReportsView() {
-  const tabs = [['per', 'دوره‌ای'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  const tabs = [['per', 'دوره‌ای'], ['daily', 'تراز روزانه'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
   if (!tabs.some(x => x[0] === REPORT_TAB)) REPORT_TAB = 'per';
   ACTIVE_REPORT_DOC = null;
   return `<div class="mob-pane">
     <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
     <div class="cards seg">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
-    <div class="mob-scroll">${({ per: renderPeriodReportBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
+    <div class="mob-scroll">${({ per: renderPeriodReportBody, daily: renderDailyReconciliationBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
   </div>`;
 }
 

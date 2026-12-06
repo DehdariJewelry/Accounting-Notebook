@@ -94,6 +94,33 @@ export interface ComprehensiveTotals {
   duoMoneyProfitIrr: number;
   duoWeightByUnit?: Record<string, number>;
   duoWeightEq750?: number;
+  duoWeightApproxIrr?: number;
+  refGoldMazanehIrr?: number;
+  realizedGoldEq750?: number | null;
+  netTotalGoldEq750?: number | null;
+  ratesUpdatedAt?: number;
+}
+
+export interface PnlCardexStep {
+  id: number;
+  doc: string;
+  t: number;
+  dateIso: string;
+  pid: number;
+  personName: string;
+  kind: string;
+  kindLabel: string;
+  isBuy: boolean;
+  u: string;
+  unitName: string;
+  qtyFmt: string;
+  rateIrr: number;
+  totIrr: number;
+  avgAfterIrr: number;
+  netQAfter: number;
+  netQAfterFmt: string;
+  deltaPnlIrr: number;
+  cumPnlIrr: number;
 }
 
 export interface ComprehensivePnlData {
@@ -111,11 +138,14 @@ export interface ChartSyncPayload {
   corner?: 'circle' | 'round' | 'rect';
   todayJalali?: string;
   hasMarketRates?: boolean;
+  ratesUpdatedAt?: number;
+  ratesStale?: boolean;
   txCount: number;
   totalRealizedIrr: number;
   daily: PnlBucket[];
   monthly: PnlBucket[];
   unitSeries?: Record<string, { daily: PnlBucket[]; monthly: PnlBucket[] }>;
+  cardex?: PnlCardexStep[];
   comprehensive?: ComprehensivePnlData;
 }
 
@@ -137,12 +167,13 @@ interface ChartPoint {
 }
 
 type DateRangePreset = 'all' | '7d' | '30d' | '90d' | 'year';
-type ChartViewMode = 'pnl' | 'volume' | 'breakdown';
+type ChartViewMode = 'pnl' | 'volume' | 'breakdown' | 'cardex';
 
 interface PnlChartModalProps {
   open: boolean;
   onClose: () => void;
   data: ChartSyncPayload | null;
+  onSyncRatesFromTrades?: () => void;
 }
 
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
@@ -402,7 +433,12 @@ const DATE_RANGE_OPTIONS: Array<{ key: DateRangePreset; label: string }> = [
   { key: 'year', label: 'امسال' },
 ];
 
-export default function PnlChartModal({ open, onClose, data }: PnlChartModalProps) {
+export default function PnlChartModal({
+  open,
+  onClose,
+  data,
+  onSyncRatesFromTrades,
+}: PnlChartModalProps) {
   const [granularity, setGranularity] = useState<'day' | 'month'>('day');
   const [showCumulative, setShowCumulative] = useState<boolean>(true);
   const [dateRange, setDateRange] = useState<DateRangePreset>('all');
@@ -861,9 +897,20 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                   <Layers className="h-4 w-4" aria-hidden="true" />
                   <span>تفکیک کالا و اشخاص</span>
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'cardex'}
+                  onClick={() => setViewMode('cardex')}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 ${rCtrl} px-3 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                    viewMode === 'cardex' ? activeSegCls : idleSegCls
+                  }`}
+                >
+                  <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  <span>کاردکس سود</span>
+                </button>
               </div>
 
-              {viewMode !== 'breakdown' && (
+              {viewMode !== 'breakdown' && viewMode !== 'cardex' && (
                 <div className="flex flex-wrap items-center gap-2">
                   <div className={`inline-flex ${rCtrl} border p-1 ${segWrapCls}`}>
                     <button
@@ -1043,13 +1090,17 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
                   <div className={`mt-0.5 text-[11px] ${mutedTextCls}`}>
                     {activeItemMeta
                       ? `خالص: ${activeItemMeta.netQFmt}`
-                      : totals?.hasWeightActivity
-                        ? Math.abs(weightNetEq) < 1e-9
-                          ? 'خالص کالایی: ۰ گرم ۷۵۰ (تسویه)'
-                          : `خالص کالایی: \u2066${weightNetEq > 0 ? '+' : '−'}${toPersianDigits(
-                              Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
-                            )}\u2069 گرم ۷۵۰`
-                        : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
+                      : totals?.netTotalGoldEq750 != null && Number.isFinite(totals.netTotalGoldEq750)
+                        ? `معادل \u2066${totals.netTotalGoldEq750 > 0 ? '+' : totals.netTotalGoldEq750 < 0 ? '−' : ''}${toPersianDigits(
+                            Math.abs(totals.netTotalGoldEq750).toLocaleString('en-US', { maximumFractionDigits: 3 })
+                          )}\u2069 گرم ۷۵۰ (به مظنه مرجع)`
+                        : totals?.hasWeightActivity
+                          ? Math.abs(weightNetEq) < 1e-9
+                            ? 'خالص کالایی: ۰ گرم ۷۵۰ (تسویه)'
+                            : `خالص کالایی: \u2066${weightNetEq > 0 ? '+' : '−'}${toPersianDigits(
+                                Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
+                              )}\u2069 گرم ۷۵۰`
+                          : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
                   </div>
                 </>
               ) : (
@@ -1101,6 +1152,35 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
             </div>
           </div>
 
+          {/* Rates Freshness / Quick Sync Strip */}
+          {onSyncRatesFromTrades &&
+            ((totals && totals.hasAnyOpenPosition && !totals.hasAllOpenPriced) || data?.ratesStale) && (
+              <div
+                className={`no-print ${rCard} border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  isDarkSurface
+                    ? 'border-[#b45309]/60 bg-[#451a03]/30 text-[#fde68a]'
+                    : 'border-[#f59e0b]/60 bg-[#fffbeb] text-[#92400e]'
+                }`}
+              >
+                <span>
+                  {totals && totals.hasAnyOpenPosition && !totals.hasAllOpenPriced
+                    ? 'برای محاسبه سود شناور همه پوزیشن‌های باز، نرخ روز تکمیل نشده است.'
+                    : 'نرخ روز بیش از ۲۴ ساعت است که به‌روزرسانی نشده و ممکن است قدیمی باشد.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSyncRatesFromTrades}
+                  className={`min-h-[32px] ${rCtrl} border px-3 py-1 text-xs font-bold cursor-pointer ${
+                    isDarkSurface
+                      ? 'border-[#f59e0b] bg-[#b45309] text-white hover:bg-[#d97706]'
+                      : 'border-[#d97706] bg-[#d97706] text-white hover:bg-[#b45309]'
+                  }`}
+                >
+                  بروزرسانی نرخ روز از آخرین معاملات
+                </button>
+              </div>
+            )}
+
           {/* Variable Two-Sided Trade Weight Profit Strip (if any) */}
           {totals && totals.duoVarCount > 0 && viewMode !== 'breakdown' && effectiveUnit === 'all' && dateRange === 'all' && (
             <div
@@ -1125,7 +1205,103 @@ export default function PnlChartModal({ open, onClose, data }: PnlChartModalProp
           )}
 
           {/* Main View Content */}
-          {viewMode === 'breakdown' ? (
+          {viewMode === 'cardex' ? (
+            <div className={`${rCard} border p-3 sm:p-4 ${boxCls}`}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold">
+                  کاردکس ریز محاسبه سود (میانگین موزون)
+                  {activeItemMeta ? ` · ${activeItemMeta.name}` : ''}
+                </h3>
+                <span className={`text-xs ${mutedTextCls}`}>
+                  جدیدترین معاملات قیمت‌گذاری‌شده و اثر دقیق هر ردیف روی سود محقق
+                </span>
+              </div>
+              {(() => {
+                const rawCardex = data?.cardex ?? [];
+                const filteredCardex =
+                  effectiveUnit === 'all'
+                    ? rawCardex
+                    : rawCardex.filter((st) => st.u === effectiveUnit);
+                if (filteredCardex.length === 0) {
+                  return (
+                    <p className={`py-8 text-center text-xs ${mutedTextCls}`}>
+                      معامله قیمت‌گذاری‌شده‌ای برای نمایش در کاردکس وجود ندارد.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs sm:text-sm border-collapse tabular-nums">
+                      <thead>
+                        <tr
+                          className={`border-b text-right ${
+                            isDarkSurface ? 'border-[#253247] text-[#94a3b8]' : 'border-[#e2e8f0] text-[#64748b]'
+                          }`}
+                        >
+                          <th className="py-2 px-2 font-bold">تاریخ / سند</th>
+                          <th className="py-2 px-2 font-bold">طرف حساب</th>
+                          <th className="py-2 px-2 font-bold">عملیات / کالا</th>
+                          <th className="py-2 px-2 font-bold">مقدار / فی</th>
+                          <th className="py-2 px-2 font-bold">میانگین بعد</th>
+                          <th className="py-2 px-2 font-bold">سود محقق ردیف</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredCardex.map((st) => {
+                          const dPnl = Math.round(st.deltaPnlIrr / div);
+                          return (
+                            <tr
+                              key={st.id}
+                              className={`border-b last:border-b-0 ${
+                                isDarkSurface ? 'border-[#1e293b]' : 'border-[#f1f5f9]'
+                              }`}
+                            >
+                              <td className="py-2 px-2">
+                                <div className="font-bold">{toPersianDigits(st.dateIso)}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>سند {st.doc}</div>
+                              </td>
+                              <td className="py-2 px-2 font-semibold">{st.personName}</td>
+                              <td className="py-2 px-2">
+                                <span className={st.isBuy ? 'font-bold text-[#10b981]' : 'font-bold text-[#f59e0b]'}>
+                                  {st.kindLabel}
+                                </span>
+                                <div className={`text-[11px] ${mutedTextCls}`}>{st.unitName}</div>
+                              </td>
+                              <td className="py-2 px-2">
+                                <div>{st.qtyFmt}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>
+                                  فی {formatMoney(Math.round(st.rateIrr / div), unitLabel)}
+                                </div>
+                              </td>
+                              <td className="py-2 px-2">
+                                <div>{formatMoney(Math.round(st.avgAfterIrr / div), unitLabel)}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>مانده: {st.netQAfterFmt}</div>
+                              </td>
+                              <td
+                                className={`py-2 px-2 font-extrabold ${
+                                  dPnl > 0
+                                    ? isDarkSurface
+                                      ? 'text-[#4ade80]'
+                                      : 'text-[#15803d]'
+                                    : dPnl < 0
+                                      ? isDarkSurface
+                                        ? 'text-[#f87171]'
+                                        : 'text-[#b91c1c]'
+                                      : mutedTextCls
+                                }`}
+                              >
+                                {dPnl !== 0 ? formatMoney(dPnl, unitLabel, true) : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : viewMode === 'breakdown' ? (
             <div className="space-y-3">
               {/* Breakdown by Item */}
               <div className={`${rCard} border p-3 sm:p-4 ${boxCls}`}>

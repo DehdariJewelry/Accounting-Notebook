@@ -2428,5 +2428,175 @@ test('T32: Audit fixes — legacy d.cg purity preserved on edit, single/multi tr
   assert.ok(res.maxBarWidth > 0 && res.maxBarWidth <= 100);
 });
 
+test('T33: Phase 1 & 2 — standalone Transfer + swap parties, live impact preview, syncRatesFromLatestTrades, gold-750 PnL, and Cardex', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 20;
+      LEDGER_STATE.people = [
+        { id: 1, name: 'همکار یک', role: 'colleague', ob: { st: 'zero' } },
+        { id: 2, name: 'مشتری دو', role: 'customer', ob: { st: 'zero' } }
+      ];
+      const ts1 = parseJalaliDate('1405/09/10');
+      const ts2 = parseJalaliDate('1405/09/12');
+      // Buy 10g at mazaneh 216,590,000 (50,000,000/g) -> total 500,000,000
+      // Sell 5g at mazaneh 238,249,000 (55,000,000/g) -> total 275,000,000 -> realized PnL = +25,000,000
+      LEDGER_STATE.tx = [
+        { id: 1, uid: 'b1', g: 1, doc: '1405-0001', t: ts1, p: 1, k: 'buy', u: 'irr', v: -500000000, n: '', void: 0, mt: 1, d: { it: 'g', q: 10000, r: 50000000, m: 216590000 } },
+        { id: 2, uid: 'b2', g: 1, doc: '1405-0001', t: ts1, p: 1, k: 'buy', u: 'g', v: 10000, n: '', void: 0, mt: 1, d: { lg: 1 } },
+        { id: 3, uid: 's1', g: 2, doc: '1405-0002', t: ts2, p: 2, k: 'sell', u: 'irr', v: 275000000, n: '', void: 0, mt: 2, d: { it: 'g', q: 5000, r: 55000000, m: 238249000 } },
+        { id: 4, uid: 's2', g: 2, doc: '1405-0002', t: ts2, p: 2, k: 'sell', u: 'g', v: -5000, n: '', void: 0, mt: 2, d: { lg: 1 } }
+      ];
+
+      const homeHtml = renderHomeView();
+      const homeHasTr = homeHtml.includes("openTransactionForm('tr')");
+
+      // Open standalone Transfer, set pid=1, pid2=2, swap parties, verify impact preview
+      openTransactionForm('tr', 1, 'home');
+      FORM_STATE.pid2 = 2;
+      swapTransferParties();
+      const swappedPid1 = FORM_STATE.pid;
+      const swappedPid2 = FORM_STATE.pid2;
+      byId('fd').value = '1405/09/10';
+      byId('fw').value = '2';
+      updateFormBalancePreview();
+      const impactHtml = byId('form_impact_bar').innerHTML;
+
+      // Sync market rates from latest trades + verify gold-750 equivalent PnL and Cardex
+      const syncedCnt = syncRatesFromLatestTrades(true);
+      const comp = computeComprehensivePnl();
+      const cardex = computeItemPnlCardex('g');
+
+      return {
+        alertsLen: alerts.length,
+        homeHasTr,
+        swappedPid1,
+        swappedPid2,
+        impactHasArrow: impactHtml.includes('←'),
+        impactHasDateWarn: impactHtml.includes('غیر از امروز') || impactHtml.includes('در آینده'),
+        syncedCnt,
+        syncedGoldRate: LEDGER_STATE.rt.g || 0,
+        rtTsSet: (LEDGER_STATE.rtTs || 0) > 0,
+        realizedIrr: comp.totals.realizedIrr,
+        realizedGoldEq750: comp.totals.realizedGoldEq750,
+        cardexLen: cardex.length,
+        cardexLastDelta: cardex[cardex.length - 1] ? cardex[cardex.length - 1].deltaPnlIrr : 0
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsLen, 0);
+  assert.equal(res.homeHasTr, true);
+  assert.equal(res.swappedPid1, 2);
+  assert.equal(res.swappedPid2, 1);
+  assert.equal(res.impactHasArrow, true);
+  assert.equal(res.impactHasDateWarn, true);
+  assert.equal(res.syncedCnt, 1);
+  assert.equal(res.syncedGoldRate, 238249000);
+  assert.equal(res.rtTsSet, true);
+  assert.equal(res.realizedIrr, 25000000);
+  assert.ok(res.realizedGoldEq750 > 0.45 && res.realizedGoldEq750 < 0.46);
+  assert.equal(res.cardexLen, 2);
+  assert.equal(res.cardexLastDelta, 25000000);
+});
+
+test('T34: Phase 3 — settlement date lock blocks submit/edit/void, pending assay works without stamp, backup guard triggers, and daily reconciliation totals match', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 30;
+      const tsLocked = parseJalaliDate('1405/09/10');
+      const tsAfter = parseJalaliDate('1405/09/15');
+      LEDGER_STATE.people = [
+        { id: 1, name: 'بنکدار قفل‌شده', role: 'wholesaler', ob: { st: 'zero' }, lockTs: endOfDayTs(tsLocked) }
+      ];
+      LEDGER_STATE.tx = [
+        { id: 1, uid: 'x1', g: 1, doc: '1405-0001', t: tsLocked, p: 1, k: 'recv', u: 'irr', v: -10000000, n: '', void: 0, mt: 1, d: { pm: 'نقد' } },
+        { id: 2, uid: 'x2', g: 2, doc: '1405-0002', t: tsAfter, p: 1, k: 'recv', u: 'irr', v: -20000000, n: '', void: 0, mt: 2, d: { pm: 'حواله بانکی' } },
+        { id: 3, uid: 'x3', g: 3, doc: '1405-0003', t: tsAfter, p: 1, k: 'pay', u: 'irr', v: 5000000, n: '', void: 0, mt: 3, d: { pm: 'کارت به کارت' } },
+        { id: 4, uid: 'x4', g: 4, doc: '1405-0004', t: tsAfter, p: 1, k: 'recv', u: 'irr', v: -1000000, n: '', void: 0, mt: 4, d: { pm: 'نقد' } },
+        { id: 5, uid: 'x5', g: 5, doc: '1405-0005', t: tsAfter, p: 1, k: 'recv', u: 'irr', v: -1000000, n: '', void: 0, mt: 5, d: { pm: 'نقد' } }
+      ];
+
+      // 1. Settlement lock blocks edit and void on locked date, and blocks new submit on locked date
+      editTransaction(1);
+      const editBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+      await toggleVoidTransaction(1);
+      const voidBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      openTransactionForm('recv', 1, 'person');
+      FORM_STATE.u = 'irr';
+      renderTransactionFields();
+      byId('fd').value = '1405/09/10';
+      setMoneyInputRial(byId('fq'), 3000000);
+      await submitTransaction();
+      const submitBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      // 2. Pending assay melted gold submits cleanly without stamp on date after lock, and shows in Home view
+      openTransactionForm('recv', 1, 'person');
+      FORM_STATE.u = 'g';
+      FORM_STATE.pendAssay = true;
+      renderTransactionFields();
+      byId('fd').value = '1405/09/15';
+      byId('fw').value = '10';
+      byId('fs').value = '';
+      byId('fk').value = '750';
+      await submitTransaction();
+      const assayTx = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.g && t.d.g.pendAssay);
+      const homeHtml = renderHomeView();
+
+      // 3. Backup guard triggers when >= 5 tx with no backup yet
+      const bakGuard = getBackupGuardStatus();
+
+      // 4. Daily reconciliation for 1405/09/15
+      const daily = computeDailyReconciliation('1405/09/15');
+
+      return {
+        alertsAfterAssay: alerts.length,
+        editBlocked,
+        voidBlocked,
+        submitBlocked,
+        assaySaved: !!(assayTx && assayTx.v === -10000 && assayTx.d.g.pendAssay === 1),
+        homeHasAssayCard: homeHtml.includes('آبشده‌های به شرط ری'),
+        homeHasBakGuard: homeHtml.includes('یادآور پشتیبان‌گیری'),
+        bakGuardNeeded: bakGuard.needed,
+        dailyCashIn: daily.cashInIrr,
+        dailyCashOut: daily.cashOutIrr,
+        dailyCashNet: daily.cashNetIrr,
+        dailyGoldIn: (daily.physByUnit.find(x => x.u === 'g') || {}).inV || 0
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsAfterAssay, 0);
+  assert.equal(res.editBlocked, true);
+  assert.equal(res.voidBlocked, true);
+  assert.equal(res.submitBlocked, true);
+  assert.equal(res.assaySaved, true);
+  assert.equal(res.homeHasAssayCard, true);
+  assert.equal(res.homeHasBakGuard, true);
+  assert.equal(res.bakGuardNeeded, true);
+  assert.equal(res.dailyCashIn, 22000000);
+  assert.equal(res.dailyCashOut, 5000000);
+  assert.equal(res.dailyCashNet, 17000000);
+  assert.equal(res.dailyGoldIn, 10000);
+});
+
+
 
 

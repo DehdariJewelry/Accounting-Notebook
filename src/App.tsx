@@ -399,6 +399,7 @@ export default function App() {
             open={chartOpen}
             onClose={() => setChartOpen(false)}
             data={chartData}
+            onSyncRatesFromTrades={() => postToLedger({ type: 'gl:sync-rates-from-trades' })}
           />
         </Suspense>
       )}

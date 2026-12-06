@@ -268,6 +268,10 @@ function editTransaction(id) {
   if (x.k === 'open') return openOpeningBalanceView(x.p, 'person');
   if (x.k === 'bounce' || (x.d && x.d.adj)) return showAlert('این ردیف مستقیم قابل ویرایش نیست.');
   if (x.d && x.d.bn) return showAlert('چک برگشتی قابل ویرایش نیست.');
+  if (typeof getPersonLockError === 'function') {
+    const lockErr = getPersonLockError(x.p, x.t);
+    if (lockErr) return showAlert(lockErr);
+  }
 
   const groupSet = new Set();
   if (x.g != null) groupSet.add(x.g);
@@ -437,6 +441,7 @@ function editTransaction(id) {
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
     editCoinPurity: (md.cg && md.cg.k > 0) ? md.cg.k : 0,
+    pendAssay: !!(md.g && md.g.pendAssay),
     multiIrr: isMultiEdit,
     multiItems: editMultiItems,
     multiDefPm: isMultiEdit ? editMultiItems[0].pm : 'حواله بانکی',
@@ -570,6 +575,8 @@ function populateEditForm(x, all) {
   setVal('nt', x.n || '');
   if (FORM_STATE.duo && typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
   if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
+  if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 let TX_ACTION_LOCK = 0;
@@ -587,6 +594,10 @@ async function toggleVoidTransaction(id) {
 async function toggleVoidTransactionImpl(id) {
   const x = LEDGER_STATE.tx.find(t => t.id === id);
   if (!x) return;
+  if (typeof getPersonLockError === 'function') {
+    const lockErr = getPersonLockError(x.p, x.t);
+    if (lockErr) return showAlert(lockErr);
+  }
   const own = !!(x.d && x.d.adj);
   const newVoid = x.void ? 0 : 1;
 
@@ -757,6 +768,10 @@ async function permanentlyDeleteTransaction(id) {
 async function permanentlyDeleteTransactionImpl(id) {
   const x = LEDGER_STATE.tx.find(t => t.id === id);
   if (!x) return;
+  if (typeof getPersonLockError === 'function') {
+    const lockErr = getPersonLockError(x.p, x.t);
+    if (lockErr) return showAlert(lockErr);
+  }
   if (!x.void) return showAlert('فقط تراکنش‌های باطل‌شده را می‌توان به‌صورت کامل حذف کرد.');
   const own = !!(x.d && x.d.adj);
 

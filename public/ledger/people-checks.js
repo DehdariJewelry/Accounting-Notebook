@@ -488,3 +488,42 @@ function buildPersonShareSummary() {
   }
   return lines.join('\n');
 }
+
+function getPersonLockError(pid, ts) {
+  if (!pid || !ts || !LEDGER_STATE || !Array.isArray(LEDGER_STATE.people)) return '';
+  const p = LEDGER_STATE.people.find(x => x.id === pid);
+  if (!p || !(p.lockTs > 0)) return '';
+  if (ts <= p.lockTs) {
+    return `حساب «${p.name}» تا تاریخ ${toPersianDigits(formatJalaliIso(p.lockTs))} قفل تسویه شده است. برای ثبت یا تغییر سند در این بازه، ابتدا قفل تسویه را از «ابزار حساب» باز کنید.`;
+  }
+  return '';
+}
+
+async function setPersonSettlementLock(pid) {
+  const p = LEDGER_STATE.people.find(x => x.id === pid);
+  if (!p) return;
+  const initialDate = p.lockTs > 0 ? formatJalaliIso(p.lockTs) : getTodayJalali();
+  const picked = await openCalendarPicker(initialDate);
+  if (!picked) return;
+  const ts = parseJalaliDate(picked);
+  if (!ts) return showAlert('تاریخ انتخابی نامعتبر است.');
+  const lockEnd = endOfDayTs(ts);
+  p.lockTs = lockEnd;
+  p.mt = Date.now();
+  appendAuditLog(`قفل تسویه حساب ${p.name} تا تاریخ ${formatJalaliIso(lockEnd)}`);
+  saveLedger();
+  renderApp();
+  if (typeof toast === 'function') toast(`حساب «${p.name}» تا ${toPersianDigits(formatJalaliIso(lockEnd))} قفل شد.`);
+}
+
+async function clearPersonSettlementLock(pid) {
+  const p = LEDGER_STATE.people.find(x => x.id === pid);
+  if (!p || !(p.lockTs > 0)) return;
+  if (!await showConfirm(`آیا از باز کردن قفل تسویه حساب «${p.name}» (قفل‌شده تا ${toPersianDigits(formatJalaliIso(p.lockTs))}) مطمئن هستید؟`)) return;
+  delete p.lockTs;
+  p.mt = Date.now();
+  appendAuditLog(`باز کردن قفل تسویه حساب ${p.name}`);
+  saveLedger();
+  renderApp();
+  if (typeof toast === 'function') toast(`قفل تسویه حساب «${p.name}» باز شد.`);
+}

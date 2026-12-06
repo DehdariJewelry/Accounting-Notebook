@@ -130,6 +130,9 @@ function sanitizeLedgerState(stateObj) {
       if (p.ob && typeof p.ob === 'object' && ['pending', 'zero', 'set'].includes(p.ob.st)) {
         cleanPerson.ob = { st: p.ob.st, at: Math.round(+p.ob.at) || 0 };
       }
+      if (isFiniteNum(p.lockTs) && +p.lockTs > 0) {
+        cleanPerson.lockTs = Math.round(+p.lockTs);
+      }
       return cleanPerson;
     })
     .filter(p => {
@@ -262,6 +265,11 @@ function sanitizeLedgerState(stateObj) {
   stateObj.rt = safeCopyObj(stateObj.rt);
   for (const k in stateObj.rt) {
     if (!(stateObj.rt[k] >= 0)) delete stateObj.rt[k];
+  }
+  if (isFiniteNum(stateObj.rtTs) && +stateObj.rtTs > 0) {
+    stateObj.rtTs = Math.round(+stateObj.rtTs);
+  } else {
+    delete stateObj.rtTs;
   }
   stateObj.dead = safeCopyObj(stateObj.dead);
 

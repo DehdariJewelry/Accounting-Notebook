@@ -380,6 +380,21 @@ function updateDateInputPreview(id) {
     const sumEl = byId(id === 'fd' ? 'dsum' : 'ob_dsum');
     if (sumEl) sumEl.textContent = ts ? formatJalaliFull(ts) + (getTimestampHoliday(ts) ? ' (تعطیل رسمی)' : '') : 'نامعتبر';
   }
+  if (id === 'fd' && typeof updateFormBalancePreview === 'function') {
+    updateFormBalancePreview();
+  }
+}
+
+function setQuickFormDate(offsetDays) {
+  const target = new Date();
+  target.setHours(12, 0, 0, 0);
+  target.setDate(target.getDate() + (Math.round(+offsetDays) || 0));
+  const iso = formatJalaliIso(target.getTime());
+  const fdEl = byId('fd');
+  if (fdEl) {
+    fdEl.value = iso;
+    updateDateInputPreview('fd');
+  }
 }
 
 function pickDateForInput(id) {

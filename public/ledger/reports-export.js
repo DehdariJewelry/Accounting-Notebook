@@ -1717,9 +1717,25 @@ async function downloadShopBackup() {
   });
   if (!ok) return;
   saveBlob(new Blob([r.text], { type: 'application/json;charset=utf-8' }), r.name);
-  try { localStorage.setItem(getShopBackupKey(), JSON.stringify({ t: r.body.created, j: r.body.createdJalali, name: r.name, counts: r.body.counts })); } catch (e) {}
+  const maxTxId = (LEDGER_STATE.tx || []).reduce((mx, t) => Math.max(mx, +t.id || 0), 0);
+  try { localStorage.setItem(getShopBackupKey(), JSON.stringify({ t: r.body.created, j: r.body.createdJalali, name: r.name, counts: r.body.counts, maxTxId })); } catch (e) {}
   renderApp();
   await showAlert(`✔ فایل پشتیبان مغازه «${getActiveShop().name}» ساخته و راستی‌آزمایی شد.\nنام فایل: ${r.name}\nحجم: حدود ${formatNum(Math.max(1, Math.round(r.text.length / 1024)))} کیلوبایت\n${formatNum(r.body.counts.people)} شخص، ${formatNum(r.body.counts.tx)} تراکنش\nکد کنترل (SHA-256): ${r.body.checksum.slice(0, 16)}…\n\nفایل را روی فلش یا فضای ابری نگه دارید.`);
+}
+
+function getBackupGuardStatus() {
+  const activeTx = (LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) ? LEDGER_STATE.tx.filter(t => !t.void) : [];
+  if (!activeTx.length) return { needed: false, unbackedCount: 0, lastBakJalali: '', hoursSince: 0 };
+  let lb = null;
+  try { lb = JSON.parse(localStorage.getItem(getShopBackupKey()) || 'null'); } catch (e) {}
+  const lastTs = lb && lb.t ? +lb.t : 0;
+  const lastMaxId = lb && lb.maxTxId ? +lb.maxTxId : 0;
+  const unbackedCount = lastMaxId
+    ? activeTx.filter(t => t.id > lastMaxId).length
+    : (lastTs ? activeTx.filter(t => (t.mt || t.t) > lastTs).length : activeTx.length);
+  const hoursSince = lastTs ? Math.max(0, (Date.now() - lastTs) / 36e5) : Infinity;
+  const needed = unbackedCount >= 10 || (hoursSince >= 24 && unbackedCount > 0) || (!lb && activeTx.length >= 5);
+  return { needed, unbackedCount, lastBakJalali: lb && lb.j ? lb.j : '', hoursSince };
 }
 
 async function verifyBackupFile(e) {

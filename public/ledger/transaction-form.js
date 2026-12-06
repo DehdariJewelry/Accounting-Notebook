@@ -448,9 +448,11 @@ function selectFormPerson(id, fieldKey) {
   renderPersonSelector(fieldKey);
   if (fieldKey === 'pid' && FORM_STATE.mode === 'cv') renderTransactionFields();
   if (fieldKey === 'pid') renderBuyDeliveryCard();
+  if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
   if (typeof isMultiTrMode === 'function' && isMultiTrMode() && typeof updateMultiTrSummary === 'function') {
     updateMultiTrSummary();
   }
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function getPeoplePickerMetrics() {
@@ -657,6 +659,7 @@ function renderPersonSelector(fieldKey) {
     : `${searchBar}<div class="pp-list pl-scroll" id="pl${fieldKey}"></div>`;
   if (!person) filterFormPeopleList(fieldKey);
   updateTopPersonCard();
+  if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
   updateTwoSidedPreview();
 }
 
@@ -685,6 +688,7 @@ function renderBuyDeliveryCard() {
 function setBuyDeliveryState(confirmed) {
   FORM_STATE.duoRcv = !!confirmed;
   renderBuyDeliveryCard();
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function setTwoSidedMode(mode) {
@@ -1195,6 +1199,7 @@ function computeTwoSidedTrade() {
 }
 
 function updateTwoSidedPreview() {
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
   const sellerNameRcv = FORM_STATE.mode === 'buy'
     ? (FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'فروشنده')
     : (FORM_STATE.pid2 ? getPersonName(FORM_STATE.pid2) : 'فروشنده (شخص دوم)');
@@ -1334,6 +1339,7 @@ function renderPaymentMethodFields() {
     if (byId('fck')) byId('fck').value = prevCheckNum;
     if (byId('fcd')) { byId('fcd').value = prevCheckDate; updateDateInputPreview('fcd'); }
   }
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function initConvertSourceBalance() {
@@ -1556,6 +1562,7 @@ function updateMultiMoneySummary() {
     </div>
     <small class="wd" style="min-height:1.5em;margin-top:2px">${escapeHtml(wordsTxt)}</small>
     ${pendLine}${warnLine}`;
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function buildMultiMoneyListHtml() {
@@ -1942,6 +1949,205 @@ function updateMultiTrSummary() {
     ${unitBadges ? `<div class="mtr-sum-grid">${unitBadges}</div>` : '<small style="display:block;margin-top:6px">مبالغ یا وزن/تعداد موارد را وارد کنید تا جمع کل نمایش داده شود.</small>'}
     <small class="wd" style="min-height:1.5em;margin-top:4px">${escapeHtml(wordsTxt)}</small>
     ${warnHtml}`;
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+function buildTransferFlowBannerHtml() {
+  if (!FORM_STATE || FORM_STATE.mode !== 'tr') return '';
+  const payTr = isPayTransferMode();
+  const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
+  const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;
+  const payerName = payerPid ? getPersonName(payerPid) : 'انتخاب نشده';
+  const payeeName = payeePid ? getPersonName(payeePid) : 'انتخاب نشده';
+  return `<div class="tr-flow-sides">
+      <span class="tr-flow-box"><small>از (کسر):</small> <b class="${payerPid ? 'c' : ''}">${escapeHtml(payerName)}</b></span>
+      <span class="tr-flow-arrow" aria-hidden="true">←</span>
+      <span class="tr-flow-box"><small>به (افزودن):</small> <b class="${payeePid ? 'd' : ''}">${escapeHtml(payeeName)}</b></span>
+    </div>
+    <button type="button" class="sm" onclick="swapTransferParties()">⇅ جابه‌جایی طرفین</button>`;
+}
+
+function updateTransferFlowBanner() {
+  const el = byId('tr_flow_banner');
+  if (!el) return;
+  if (!FORM_STATE || FORM_STATE.mode !== 'tr') {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  el.style.display = '';
+  el.innerHTML = buildTransferFlowBannerHtml();
+}
+
+function swapTransferParties() {
+  if (!FORM_STATE || FORM_STATE.mode !== 'tr') return;
+  if (FORM_STATE.pid && FORM_STATE.pid2) {
+    const tmp = FORM_STATE.pid;
+    FORM_STATE.pid = FORM_STATE.pid2;
+    FORM_STATE.pid2 = tmp;
+  } else {
+    FORM_STATE.baseMode = isPayTransferMode() ? 'recv' : 'pay';
+  }
+  renderPersonSelector('pid');
+  renderPersonSelector('pid2');
+  updateTransferFlowBanner();
+  if (isMultiTrMode()) updateMultiTrSummary();
+  updateFormBalancePreview();
+}
+
+function updateFormBalancePreview() {
+  const box = byId('form_impact_bar');
+  if (!box || !FORM_STATE || ACTIVE_VIEW !== 'form' || FORM_STATE.step === 1) {
+    if (box) box.innerHTML = '';
+    return;
+  }
+  const m = FORM_STATE.mode, u = FORM_STATE.u;
+  const excludedIds = FORM_STATE.edit && Array.isArray(FORM_STATE.edit.ids) ? FORM_STATE.edit.ids : [];
+  const getBaseBal = (pid, uk) => {
+    if (!pid) return 0;
+    return excludedIds.length ? getBalanceExcludingTx(pid, uk, excludedIds) : (getPersonBalance(pid)[uk] || 0);
+  };
+  const fmtBal = (v, uk) => {
+    const sig = uk === 'irr' ? isSignificantMoney(v) : Math.abs(v) > 0;
+    if (!sig) return '۰ (تسویه)';
+    return `${formatUnitAmount(v, uk)} <small>(${formatBalanceDirection(v)})</small>`;
+  };
+  const deltas = [];
+  const addDelta = (pid, uk, dv, note) => {
+    if (!pid || !uk || !dv) return;
+    let slot = deltas.find(x => x.pid === pid && x.u === uk);
+    if (!slot) {
+      slot = { pid, u: uk, dv: 0, note: note || '' };
+      deltas.push(slot);
+    }
+    slot.dv += dv;
+    if (note && !slot.note) slot.note = note;
+  };
+  let extraNote = '';
+
+  try {
+    if (m === 'cv' && FORM_STATE.pid) {
+      const c = computeConvertPreviewData();
+      if (c && c.bSrc && c.srcQ > 0 && c.dstQ > 0) {
+        const srcSign = c.bSrc > 0 ? -1 : 1;
+        addDelta(FORM_STATE.pid, c.u, srcSign * c.srcQ);
+        addDelta(FORM_STATE.pid, c.tu, -srcSign * c.dstQ);
+      }
+    } else if (isMultiIrrMode() && FORM_STATE.pid) {
+      const items = ensureMultiMoneyItems();
+      let effTotal = 0, pendTotal = 0;
+      items.forEach((it, idx) => {
+        const qEl = byId('mi_q_' + idx);
+        const amt = qEl ? (qEl.dataset && qEl.dataset.overMax === '1' ? 0 : Math.round(+qEl.dataset.r || 0)) : Math.round(+it.amtR || 0);
+        if (amt > 0) {
+          if (normalizePaymentMethod(it.pm) === 'چک' && it.cm === 'clear') pendTotal += amt;
+          else effTotal += amt;
+        }
+      });
+      if (effTotal > 0) addDelta(FORM_STATE.pid, 'irr', (m === 'pay' ? 1 : -1) * effTotal);
+      if (pendTotal > 0) extraNote = `چک معلق (پس از وصول): ${formatUnitAmount(pendTotal, 'irr')}`;
+    } else if (isMultiTrMode() && FORM_STATE.pid && FORM_STATE.pid2 && FORM_STATE.pid !== FORM_STATE.pid2) {
+      const payTr = isPayTransferMode();
+      const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
+      const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;
+      const items = ensureMultiTrItems();
+      items.forEach((it, idx) => {
+        const uk = it.u || 'irr';
+        if (uk === 'irr') {
+          const qEl = byId('mtr_q_' + idx);
+          const amt = qEl ? (qEl.dataset && qEl.dataset.overMax === '1' ? 0 : Math.round(+qEl.dataset.r || 0)) : Math.round(+it.amtR || 0);
+          if (amt > 0) { addDelta(payerPid, 'irr', -amt); addDelta(payeePid, 'irr', amt); }
+        } else {
+          const qEl = byId('mtr_q_' + idx);
+          const qNum = parseNumber(qEl ? qEl.value : it.qStr);
+          const vInt = qNum > 0 ? Math.round(qNum * (10 ** getUnitMeta(uk)[3])) : 0;
+          if (vInt > 0) { addDelta(payerPid, uk, -vInt); addDelta(payeePid, uk, vInt); }
+        }
+      });
+    } else if ((m === 'buy' || m === 'sell') && FORM_STATE.duo && FORM_STATE.pid) {
+      const dc = computeTwoSidedTrade();
+      const sellerPid = m === 'buy' ? FORM_STATE.pid : FORM_STATE.pid2;
+      const buyerPid = m === 'buy' ? FORM_STATE.pid2 : FORM_STATE.pid;
+      if (dc.active && dc.buyTot > 0 && dc.buyQ > 0 && sellerPid) {
+        addDelta(sellerPid, 'irr', -dc.buyTot);
+        if (!FORM_STATE.duoRcv) addDelta(sellerPid, u, dc.buyQ);
+      }
+      if (dc.active && dc.sellTot > 0 && dc.sellQ > 0 && buyerPid) {
+        addDelta(buyerPid, 'irr', dc.sellTot);
+        addDelta(buyerPid, u, -dc.sellQ);
+      }
+    } else if ((m === 'buy' || m === 'sell') && FORM_STATE.pid) {
+      const q = readFormQuantityData();
+      const tot = byId('tot') ? Math.round(+byId('tot').dataset.r || 0) : 0;
+      if (tot > 0 && q.v > 0) {
+        addDelta(FORM_STATE.pid, 'irr', (m === 'sell' ? 1 : -1) * tot);
+        if (!(m === 'buy' && FORM_STATE.duoRcv)) {
+          addDelta(FORM_STATE.pid, u, (m === 'buy' ? 1 : -1) * q.v);
+        }
+      }
+    } else if (m === 'tr' && FORM_STATE.pid && FORM_STATE.pid2 && FORM_STATE.pid !== FORM_STATE.pid2) {
+      const q = readFormQuantityData();
+      const effU = isGoldBackedCoinMode() ? 'g' : u;
+      if (q.v > 0) {
+        const payTr = isPayTransferMode();
+        const payerPid = payTr ? FORM_STATE.pid2 : FORM_STATE.pid;
+        const payeePid = payTr ? FORM_STATE.pid : FORM_STATE.pid2;
+        addDelta(payerPid, effU, -q.v);
+        addDelta(payeePid, effU, q.v);
+      }
+    } else if ((m === 'recv' || m === 'pay') && FORM_STATE.pid) {
+      const q = readFormQuantityData();
+      const effU = isGoldBackedCoinMode() ? 'g' : u;
+      const isPendChk = effU === 'irr' && normalizePaymentMethod(FORM_STATE.pm || 'نقد') === 'چک' && FORM_STATE.cm === 'clear';
+      if (q.v > 0) {
+        if (isPendChk) extraNote = `چک معلق (${formatUnitAmount(q.v, 'irr')}) تا زمان وصول در مانده حساب اعمال نمی‌شود.`;
+        else addDelta(FORM_STATE.pid, effU, (m === 'pay' ? 1 : -1) * q.v);
+      }
+    }
+  } catch (e) {}
+
+  let dateWarnHtml = '';
+  const fdEl = byId('fd');
+  if (fdEl && fdEl.value) {
+    const ts = parseJalaliDate(fdEl.value);
+    if (ts && startOfDayTs(ts) !== startOfDayTs(Date.now())) {
+      const isFuture = startOfDayTs(ts) > startOfDayTs(Date.now());
+      dateWarnHtml = `<div class="impact-date-warn">⚠ تاریخ ثبت ${isFuture ? 'در آینده' : 'غیر از امروز'}: ${escapeHtml(formatJalaliFull(ts))}</div>`;
+    }
+  }
+
+  let lockWarnHtml = '';
+  if (typeof getPersonLockError === 'function' && fdEl && fdEl.value) {
+    const ts = parseJalaliDate(fdEl.value);
+    if (ts) {
+      const checkPids = [FORM_STATE.pid, FORM_STATE.pid2].filter(Boolean);
+      for (let i = 0; i < checkPids.length; i++) {
+        const err = getPersonLockError(checkPids[i], ts);
+        if (err) {
+          lockWarnHtml = `<div class="impact-date-warn" style="color:var(--c);border-color:var(--c)">🔒 ${escapeHtml(err)}</div>`;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!deltas.length && !extraNote && !dateWarnHtml && !lockWarnHtml) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const rowsHtml = deltas.slice(0, 4).map(d => {
+    const before = getBaseBal(d.pid, d.u);
+    const after = before + d.dv;
+    const afterCls = (d.u === 'irr' ? isSignificantMoney(after) : Math.abs(after) > 0) ? (after > 0 ? 'd' : 'c') : '';
+    return `<div class="impact-row">
+      <span>اثر روی <b>${escapeHtml(getPersonName(d.pid))}</b>:</span>
+      <span class="num">${fmtBal(before, d.u)} ← <b class="${afterCls}">${fmtBal(after, d.u)}</b></span>
+    </div>`;
+  }).join('');
+  const moreHtml = deltas.length > 4 ? `<small>+ ${toPersianDigits(deltas.length - 4)} اثر دیگر در همین سند</small>` : '';
+  const noteHtml = extraNote ? `<div><small class="w">${escapeHtml(extraNote)}</small></div>` : '';
+  box.innerHTML = rowsHtml + moreHtml + noteHtml + dateWarnHtml + lockWarnHtml;
 }
 
 function buildMultiTrListHtml() {
@@ -2252,12 +2458,15 @@ function renderTransactionFields() {
     f += renderTextFieldHtml('fw', 'وزن (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
   } else if (u === 'g') {
     const labOpts = LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('');
-    f += '<div class="duo">' +
+    const pendAssayOn = !!FORM_STATE.pendAssay;
+    f += `<div class="assay-chip-bar"><button type="button" class="chip${pendAssayOn ? ' on' : ''}" onclick="togglePendingAssay()">${pendAssayOn ? '✔ ' : ''}عیار موقت (به شرط ری آزمایشگاه)</button></div>` +
+      '<div class="duo">' +
       renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۲۵/۵" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
-      renderTextFieldHtml('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
-      renderTextFieldHtml('fk', 'عیار *', 'inputmode="decimal" placeholder="مثلاً ۷۴۰" oninput="updateMeltedEquiv750()"') +
+      renderTextFieldHtml('fs', pendAssayOn ? 'انگ (اختیاری در حالت موقت)' : 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
+      renderTextFieldHtml('fk', pendAssayOn ? 'عیار موقت *' : 'عیار *', `inputmode="decimal" placeholder="${pendAssayOn ? 'مثلاً ۷۵۰ (موقت)' : 'مثلاً ۷۴۰'}" oninput="updateMeltedEquiv750()"`) +
       renderTextFieldHtml('fl2', 'آزمایشگاه (اختیاری)', labOpts ? 'list="dl_labs"' : '', '') +
       '</div>' + (labOpts ? `<datalist id="dl_labs">${labOpts}</datalist>` : '') + '<div class="eq" id="eq"></div>' +
+      (pendAssayOn ? '<small class="w" style="display:block;margin-bottom:4px">این قبض در صفحه اصلی زیر بخش «آبشده‌های به شرط ری» نمایش داده می‌شود تا پس از دریافت جواب قطعی آزمایشگاه تکمیل شود.</small>' : '') +
       buildExternalPartyFieldHtml();
   } else if (u === 'irr') {
     if (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay') {
@@ -2316,6 +2525,21 @@ function renderTransactionFields() {
 
   byId('fl').innerHTML = f;
   renderPaymentMethodFields();
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+function togglePendingAssay() {
+  const prevFw = byId('fw') ? byId('fw').value : '';
+  const prevFs = byId('fs') ? byId('fs').value : '';
+  const prevFk = byId('fk') ? byId('fk').value : '';
+  const prevFl2 = byId('fl2') ? byId('fl2').value : '';
+  FORM_STATE.pendAssay = !FORM_STATE.pendAssay;
+  renderTransactionFields();
+  if (byId('fw')) byId('fw').value = prevFw;
+  if (byId('fs')) byId('fs').value = prevFs;
+  if (byId('fk')) byId('fk').value = prevFk || (FORM_STATE.pendAssay ? '750' : '');
+  if (byId('fl2')) byId('fl2').value = prevFl2;
+  updateMeltedEquiv750();
 }
 
 let SUBMIT_LOCK = 0;
@@ -2365,6 +2589,17 @@ async function submitTransactionImpl() {
     const dt0 = byId('dtl');
     if (dt0) dt0.open = true;
     return showAlert('تاریخ نامعتبر است. با دکمه «تقویم» انتخاب کنید یا به شکل 1405/08/30 بنویسید.');
+  }
+  if (m !== 'open' && typeof getPersonLockError === 'function') {
+    const lockPids = [FORM_STATE.pid, (m === 'tr' || isDuo) ? FORM_STATE.pid2 : 0].filter(Boolean);
+    for (let i = 0; i < lockPids.length; i++) {
+      const errNew = getPersonLockError(lockPids[i], ts);
+      if (errNew) return showAlert(errNew);
+      if (origTx) {
+        const errOld = getPersonLockError(lockPids[i], origTx.t);
+        if (errOld) return showAlert(errOld);
+      }
+    }
   }
 
   if (m === 'cv') {
@@ -2656,13 +2891,14 @@ async function submitTransactionImpl() {
     d.cg = { grp: gc.g, items: gc.items, w: gc.w, k: gc.k, eq: gc.eq };
   } else if (u === 'g' && !isGoldWeightOnlyMode()) {
     const st = toLatinDigits(byId('fs').value).replace(/\s+/g, '');
-    if (!q.w || !q.kr || !st) {
+    const isPendAssay = !!FORM_STATE.pendAssay;
+    if (!q.w || !q.kr || (!isPendAssay && !st)) {
       if (!q.w && byId('fw')) byId('fw').focus();
-      else if (!st && byId('fs')) byId('fs').focus();
+      else if (!isPendAssay && !st && byId('fs')) byId('fs').focus();
       else if (!q.kr && byId('fk')) byId('fk').focus();
-      return showAlert('وزن ترازو، انگ و عیار الزامی است.');
+      return showAlert(isPendAssay ? 'وزن ترازو و عیار موقت الزامی است.' : 'وزن ترازو، انگ و عیار الزامی است.');
     }
-    if (!/^\d+$/.test(st)) {
+    if (st && !/^\d+$/.test(st)) {
       if (byId('fs')) byId('fs').focus();
       return showAlert('انگ باید فقط شامل عدد باشد.');
     }
@@ -2671,6 +2907,7 @@ async function submitTransactionImpl() {
       return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
     }
     d.g = { w: q.w, k: q.kr, st, lab: byId('fl2').value.trim(), eq: q.eq };
+    if (isPendAssay) d.g.pendAssay = 1;
   }
   if (!Number.isSafeInteger(q.v) || q.v <= 0) return showAlert(isGoldAmountMode() ? 'مظنه و مبلغ معامله را معتبر وارد کنید تا وزن معادل محاسبه شود.' : 'مقدار معتبر بیشتر از صفر وارد کنید.');
   if (!isGoldBackedCoinMode() && u === 'irr' && q.v > MAX_SAFE_MONEY_RIAL) return showAlert('مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');

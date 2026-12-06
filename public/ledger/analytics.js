@@ -502,6 +502,35 @@ function computeComprehensivePnl() {
 
   const realizedRounded = Math.round(totRealized);
   const unrealizedRounded = Math.round(totUnrealized);
+  const netTotalRounded = realizedRounded + unrealizedRounded;
+
+  // مظنه مرجع برای معادل وزنی سود به گرم طلای ۷۵۰ (نرخ روز یا آخرین مظنه معامله)
+  let refGoldMazanehIrr = (LEDGER_STATE.rt && LEDGER_STATE.rt.g > 0) ? Math.round(LEDGER_STATE.rt.g) : 0;
+  if (!refGoldMazanehIrr) {
+    const latestGoldTx = LEDGER_STATE.tx
+      .filter(t => !t.void && t.u === 'irr' && t.d && t.d.it === 'g' && t.d.m > 0 && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
+      .sort((a, b) => b.t - a.t || b.id - a.id)[0];
+    if (latestGoldTx) refGoldMazanehIrr = Math.round(latestGoldTx.d.m);
+  }
+  const mDiv = getMizanDivisor();
+  const realizedGoldEq750 = refGoldMazanehIrr > 0 ? Math.round((realizedRounded * mDiv / refGoldMazanehIrr) * 1000) / 1000 : null;
+  const netTotalGoldEq750 = refGoldMazanehIrr > 0 ? Math.round((netTotalRounded * mDiv / refGoldMazanehIrr) * 1000) / 1000 : null;
+
+  // ارزش‌گذاری تقریبی تفاوت وزنی/کالایی معاملات دوطرفه متغیر (با نرخ روز یا آخرین نرخ همان کالا)
+  let duoWeightApproxIrr = 0;
+  Object.keys(duoWeightByUnit).forEach(uk => {
+    const qDiff = duoWeightByUnit[uk];
+    if (!qDiff) return;
+    const mkt = computeUnitValueIrr(uk, qDiff);
+    if (mkt != null) {
+      duoWeightApproxIrr += mkt;
+    } else if (uk === 'g' && refGoldMazanehIrr > 0) {
+      duoWeightApproxIrr += Math.round((qDiff / 1000) * refGoldMazanehIrr / mDiv);
+    } else {
+      const slot = stats[uk];
+      if (slot && slot.l > 0) duoWeightApproxIrr += Math.round(qDiff * slot.l);
+    }
+  });
 
   return {
     byItem,
@@ -509,7 +538,7 @@ function computeComprehensivePnl() {
     totals: {
       realizedIrr: realizedRounded,
       unrealizedIrr: unrealizedRounded,
-      netTotalIrr: realizedRounded + unrealizedRounded,
+      netTotalIrr: netTotalRounded,
       closedCostIrr: Math.round(totClosedCost),
       closedRevIrr: Math.round(totClosedRev),
       marginPct: totClosedCost > 0 ? Math.round((totRealized / totClosedCost) * 1000) / 10 : null,
@@ -525,8 +554,171 @@ function computeComprehensivePnl() {
       duoVarCount,
       duoMoneyProfitIrr: Math.round(duoMoneyProfitIrr),
       duoWeightByUnit,
-      duoWeightEq750: duoWeightSummary.e
+      duoWeightEq750: duoWeightSummary.e,
+      duoWeightApproxIrr: Math.round(duoWeightApproxIrr),
+      refGoldMazanehIrr,
+      realizedGoldEq750,
+      netTotalGoldEq750,
+      ratesUpdatedAt: LEDGER_STATE.rtTs || 0
     }
+  };
+}
+
+function computeItemPnlCardex(unitFilter) {
+  const uFilter = unitFilter && unitFilter !== 'all' ? unitFilter : null;
+  const stats = {};
+  const steps = [];
+  let cumPnl = 0;
+  LEDGER_STATE.tx
+    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr' && (!uFilter || t.d.it === uFilter))
+    .sort((a, b) => a.t - b.t || a.id - b.id)
+    .forEach(t => {
+      const step = applyRealizedPnlStep(stats, t);
+      if (!step) return;
+      const k = t.d.it;
+      const r = stats[k];
+      const meta = getUnitMeta(k);
+      const dec = meta[3];
+      const avgAfter = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
+      const avgAfterIrr = Math.round(avgAfter * (10 ** dec));
+      const rateIrr = Math.round((step.tot / step.q) * (10 ** dec));
+      cumPnl += step.deltaP;
+      const kindLabel = t.k === 'cv' ? (t.v < 0 ? 'تبدیل (خرید)' : 'تبدیل (فروش)') : (t.v < 0 ? 'خرید' : 'فروش');
+      steps.push({
+        id: t.id,
+        doc: formatTxDocNumber(t),
+        t: t.t,
+        dateIso: formatJalaliIso(t.t),
+        pid: t.p,
+        personName: getPersonName(t.p),
+        kind: t.k,
+        kindLabel,
+        isBuy: t.v < 0,
+        u: k,
+        unitName: k === 'g' ? 'طلا (آبشده)' : meta[1],
+        qtyFmt: formatUnitAmount(step.q, k),
+        rateIrr,
+        totIrr: Math.round(step.tot),
+        avgAfterIrr,
+        netQAfter: r.q,
+        netQAfterFmt: formatUnitAmount(r.q, k),
+        deltaPnlIrr: Math.round(step.deltaP),
+        cumPnlIrr: Math.round(cumPnl)
+      });
+    });
+  return steps;
+}
+
+function syncRatesFromLatestTrades(silent) {
+  if (!LEDGER_STATE || !Array.isArray(LEDGER_STATE.tx)) return 0;
+  const latestByUnit = {};
+  const sorted = LEDGER_STATE.tx
+    .filter(t => !t.void && t.u === 'irr' && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
+    .sort((a, b) => b.t - a.t || b.id - a.id);
+  sorted.forEach(t => {
+    const uk = t.d.it;
+    if (latestByUnit[uk]) return;
+    if (uk === 'g' && t.d.m > 0) {
+      latestByUnit[uk] = Math.round(t.d.m);
+    } else if (uk !== 'g') {
+      const dec = getUnitMeta(uk)[3];
+      const rate = t.d.r > 0 ? Math.round(t.d.r) : (t.d.q > 0 ? Math.round(Math.abs(t.v) / (t.d.q / (10 ** dec))) : 0);
+      if (rate > 0) latestByUnit[uk] = rate;
+    }
+  });
+  const keys = Object.keys(latestByUnit);
+  if (!keys.length) {
+    if (!silent) showAlert('هنوز معامله قیمت‌گذاری‌شده‌ای برای استخراج نرخ روز ثبت نشده است.');
+    return 0;
+  }
+  LEDGER_STATE.rt = LEDGER_STATE.rt || {};
+  keys.forEach(k => { LEDGER_STATE.rt[k] = latestByUnit[k]; });
+  LEDGER_STATE.rtTs = Date.now();
+  saveLedger();
+  syncWithHost('gl:sync');
+  renderApp();
+  if (!silent && typeof toast === 'function') {
+    toast(`نرخ روز ${toPersianDigits(keys.length)} کالا از آخرین معاملات به‌روزرسانی شد.`);
+  }
+  return keys.length;
+}
+
+function computeDailyReconciliation(dateIso) {
+  const iso = dateIso && parseJalaliDate(dateIso) ? formatJalaliIso(parseJalaliDate(dateIso)) : getTodayJalali();
+  const dayTs = parseJalaliDate(iso) || Date.now();
+  const a = startOfDayTs(dayTs);
+  const b = endOfDayTs(dayTs);
+
+  const cashByPm = {};
+  PAYMENT_METHODS.forEach(pm => { cashByPm[pm] = { pm, inIrr: 0, outIrr: 0, count: 0 }; });
+  const physByUnit = {};
+  const tradeByUnit = {};
+  const dayRows = [];
+  let cashInIrr = 0, cashOutIrr = 0, pendingCheckIrr = 0, pendingCheckCount = 0;
+
+  const txs = LEDGER_STATE.tx
+    .filter(t => !t.void && t.t >= a && t.t <= b)
+    .sort((x, y) => x.t - y.t || x.id - y.id);
+
+  txs.forEach(t => {
+    dayRows.push(t);
+    const d = t.d || {};
+    if (d.pend && !d.cl && !d.bn && t.u === 'irr') {
+      pendingCheckIrr += Math.abs(t.v);
+      pendingCheckCount += 1;
+      return;
+    }
+    if (!isEffectiveTx(t)) return;
+    if (t.k === 'recv' || t.k === 'pay') {
+      if (t.u === 'irr') {
+        const pm = normalizePaymentMethod(d.pm || 'نقد');
+        const slot = cashByPm[pm] || (cashByPm[pm] = { pm, inIrr: 0, outIrr: 0, count: 0 });
+        slot.count += 1;
+        if (t.v < 0) {
+          cashInIrr += Math.abs(t.v);
+          slot.inIrr += Math.abs(t.v);
+        } else {
+          cashOutIrr += Math.abs(t.v);
+          slot.outIrr += Math.abs(t.v);
+        }
+      } else {
+        const slot = physByUnit[t.u] || (physByUnit[t.u] = { u: t.u, inV: 0, outV: 0, count: 0 });
+        slot.count += 1;
+        if (t.v < 0) slot.inV += Math.abs(t.v);
+        else slot.outV += Math.abs(t.v);
+      }
+    } else if ((t.k === 'buy' || t.k === 'sell') && t.u === 'irr' && d.it && d.q > 0) {
+      const slot = tradeByUnit[d.it] || (tradeByUnit[d.it] = { u: d.it, buyQ: 0, sellQ: 0, buyIrr: 0, sellIrr: 0, count: 0 });
+      slot.count += 1;
+      if (t.k === 'buy') {
+        slot.buyQ += d.q;
+        slot.buyIrr += Math.abs(t.v);
+      } else {
+        slot.sellQ += d.q;
+        slot.sellIrr += Math.abs(t.v);
+      }
+    }
+  });
+
+  const unitOrder = LEDGER_STATE.units.map(u => u[0]);
+  const sortUnits = obj => Object.values(obj).sort((x, y) => {
+    const ix = unitOrder.indexOf(x.u), iy = unitOrder.indexOf(y.u);
+    return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
+  });
+
+  return {
+    dateIso: iso,
+    dayTs,
+    cashInIrr: Math.round(cashInIrr),
+    cashOutIrr: Math.round(cashOutIrr),
+    cashNetIrr: Math.round(cashInIrr - cashOutIrr),
+    pendingCheckIrr: Math.round(pendingCheckIrr),
+    pendingCheckCount,
+    cashByPm: Object.values(cashByPm).filter(x => x.count > 0),
+    physByUnit: sortUnits(physByUnit),
+    tradeByUnit: sortUnits(tradeByUnit),
+    txCount: dayRows.length,
+    docs: groupUnifiedDocuments(dayRows.slice().reverse())
   };
 }
 
@@ -602,18 +794,24 @@ function buildChartSyncPayload() {
   });
   const tMode = getThemePreference();
   const dark = tMode === 'dark' || (tMode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const rtTs = LEDGER_STATE.rtTs || 0;
+  const hasRates = hasAnyMarketRates();
+  const ratesStale = hasRates && (!rtTs || (Date.now() - rtTs) > 864e5);
   return {
     shopId: ACTIVE_SHOP_ID,
     shopName: getActiveShop().name,
     cur: LEDGER_STATE.cur || 'irt',
     theme: dark ? 'dark' : 'light',
     todayJalali: getTodayJalali(),
-    hasMarketRates: hasAnyMarketRates(),
+    hasMarketRates: hasRates,
+    ratesUpdatedAt: rtTs,
+    ratesStale,
     txCount: LEDGER_STATE.tx.filter(t => !t.void).length,
     totalRealizedIrr: comp.totals.realizedIrr,
     daily: unitSeries.all.daily,
     monthly: unitSeries.all.monthly,
     unitSeries,
+    cardex: computeItemPnlCardex('all').slice(-120).reverse(),
     comprehensive: {
       totals: comp.totals,
       byItem: comp.byItem,
@@ -831,6 +1029,8 @@ try {
     } else if (d.type === 'gl:request-sync') {
       syncWithHost('gl:sync');
       syncHostNavDepth();
+    } else if (d.type === 'gl:sync-rates-from-trades') {
+      syncRatesFromLatestTrades(true);
     } else if (d.type === 'gl:host-info') {
       HOST_VERSION = d.version || HOST_VERSION;
       HOST_BUILD_TIME = d.buildTime || HOST_BUILD_TIME;
@@ -973,6 +1173,7 @@ function saveMarketRateInput(k, el) {
   if ((LEDGER_STATE.rt[k] || 0) === next) return;
   if (v > 0) LEDGER_STATE.rt[k] = v;
   else delete LEDGER_STATE.rt[k];
+  LEDGER_STATE.rtTs = Date.now();
   saveLedger();
   const sm = byId('calc_rt_sum');
   if (sm) {

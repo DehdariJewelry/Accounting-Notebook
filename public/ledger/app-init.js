@@ -42,6 +42,8 @@ function renderApp() {
         if (FORM_STATE.duo) refreshTwoSidedCalculations();
         delete FORM_STATE._draft;
       }
+      if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
+      if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
     }
   }
   if (ACTIVE_VIEW === 'newperson') {

@@ -81,6 +81,7 @@ function updateGoldCoinSummary() {
   const gc = readGoldCoinData();
   if (!gc.w) {
     box.innerHTML = `<small>تعداد سکه (تمام، نیم یا ربع) را وارد کنید تا وزن معادل ۷۵۰ با عیار ثابت ${toPersianDigits(gc.k)} محاسبه شود.</small>`;
+    if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
     return;
   }
   const dirTxt = FORM_STATE.mode === 'recv'
@@ -95,6 +96,7 @@ function updateGoldCoinSummary() {
   box.innerHTML = `<div>وزن ترازوی کل سکه‌ها: <b class="num">${formatNum(gc.w)} گرم</b> · عیار ثابت: <b class="num">${toPersianDigits(gc.k)}</b></div>` +
     `<div style="margin-top:3px">وزن معادل ۷۵۰ (ثبت در حساب طلا): <b class="num" style="color:var(--ac)">${gc.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>` +
     `<small>${dirTxt}</small>`;
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function updateMeltedEquiv750() {
@@ -104,6 +106,7 @@ function updateMeltedEquiv750() {
   byId('eq').textContent = w && k
     ? 'وزن معادل ۷۵۰: ' + e.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم'
     : '';
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function updateCoinWeightHint() {
@@ -279,8 +282,15 @@ function updateConvertPreview() {
   }
 
   const box = byId('cv_prev');
-  if (!box) return;
-  if (!FORM_STATE.pid || !c.bSrc) { box.innerHTML = ''; return; }
+  if (!box) {
+    if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+    return;
+  }
+  if (!FORM_STATE.pid || !c.bSrc) {
+    box.innerHTML = '';
+    if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+    return;
+  }
   const srcSign = c.bSrc > 0 ? -1 : 1;
   const dstSign = -srcSign;
   const afterSrc = c.bSrc + srcSign * c.srcQ;
@@ -298,6 +308,7 @@ function updateConvertPreview() {
     (c.dstQ && c.eqIrr ? `<div class="b"><span>مقدار مبادله:</span><b class="num" style="color:var(--cv)">${formatUnitAmount(c.eqIrr, 'irr')} ⇄ ${formatUnitAmount(eqGoldMg, 'g')}</b></div>` : '') +
     `<div class="b"><span>مانده پول:</span><span class="num">${fmtSigned(bIrr, 'irr')} ← <b class="${c.u === 'irr' && over ? 'c' : ''}">${c.u === 'irr' && over ? 'بیشتر از مانده!' : ((c.u === 'irr' || c.dstQ) ? fmtSigned(afterIrr, 'irr') : '—')}</b></span></div>` +
     `<div class="b"><span>مانده طلای ۷۵۰ (آبشده):</span><span class="num">${fmtSigned(bGold, 'g')} ← <b class="${c.u === 'g' && over ? 'c' : ''}">${c.u === 'g' && over ? 'بیشتر از مانده!' : ((c.u === 'g' || c.dstQ) ? fmtSigned(afterGold, 'g') : '—')}</b></span></div>`;
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function recalculateFormTotals(srcField) {
@@ -307,7 +318,10 @@ function recalculateFormTotals(srcField) {
     return;
   }
   const totEl = byId('tot');
-  if (!totEl) return;
+  if (!totEl) {
+    if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+    return;
+  }
   if (FORM_STATE.u === 'g') {
     const mzEl = byId('mz'), grtEl = byId('grt'), dv = getMizanDivisor();
     let m = mzEl ? (+mzEl.dataset.r || 0) : 0;
