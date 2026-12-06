@@ -454,16 +454,25 @@ function selectFormPerson(id, fieldKey) {
 }
 
 function getPeoplePickerMetrics() {
-  const opsByPid = {}, lastTsByPid = {};
+  const opsByPid = {}, lastTsByPid = {}, lastIdByPid = {}, lastTradeTsByPid = {}, lastTradeIdByPid = {};
   LEDGER_STATE.tx.forEach(t => {
     if (t.void || (t.d && t.d.lg)) return;
     const s = opsByPid[t.p] || (opsByPid[t.p] = new Set());
     s.add(t.g != null ? t.g : t.id);
-    if (!lastTsByPid[t.p] || t.t > lastTsByPid[t.p]) lastTsByPid[t.p] = t.t;
+    if (!lastTsByPid[t.p] || t.t > lastTsByPid[t.p] || (t.t === lastTsByPid[t.p] && t.id > (lastIdByPid[t.p] || 0))) {
+      lastTsByPid[t.p] = t.t;
+      lastIdByPid[t.p] = t.id;
+    }
+    if (t.k !== 'open') {
+      if (!lastTradeTsByPid[t.p] || t.t > lastTradeTsByPid[t.p] || (t.t === lastTradeTsByPid[t.p] && t.id > (lastTradeIdByPid[t.p] || 0))) {
+        lastTradeTsByPid[t.p] = t.t;
+        lastTradeIdByPid[t.p] = t.id;
+      }
+    }
   });
   const counts = {};
   Object.keys(opsByPid).forEach(pid => { counts[pid] = opsByPid[pid].size; });
-  return { counts, lastTsByPid };
+  return { counts, lastTsByPid, lastIdByPid, lastTradeTsByPid, lastTradeIdByPid };
 }
 
 function buildCategorizedPeopleHtml(opts) {
@@ -1319,7 +1328,7 @@ function renderPaymentMethodFields() {
   e.innerHTML = `<h3 style="margin-top:12px">${methodTitle}</h3><div class="cards">${
     PAYMENT_METHODS.map(x => `<button type="button" class="chip${activePm === x ? ' on' : ''}" onclick="FORM_STATE.pm='${x}';renderPaymentMethodFields()">${x}</button>`).join('')
   }</div>` + (activePm === 'چک'
-    ? `<div class="row">${renderTextFieldHtml('fck', 'شماره چک', '', '')}${renderDateFieldHtml('fcd', 'سررسید چک (شمسی)', '')}</div><div class="lbl" style="margin-top:6px">زمان نشستن در حساب</div><div class="cards two"><button type="button" class="chip${FORM_STATE.cm === 'clear' ? '' : ' on'}" onclick="FORM_STATE.cm='now';renderPaymentMethodFields()">هنگام ثبت</button><button type="button" class="chip${FORM_STATE.cm === 'clear' ? ' on' : ''}" onclick="FORM_STATE.cm='clear';renderPaymentMethodFields()">پس از وصول</button></div>`
+    ? `<div class="row">${renderTextFieldHtml('fck', 'شماره چک', '', '')}${renderDateFieldHtml('fcd', 'سررسید چک (شمسی) *', '')}</div><div class="lbl" style="margin-top:6px">زمان نشستن در حساب</div><div class="cards two"><button type="button" class="chip${FORM_STATE.cm === 'clear' ? '' : ' on'}" onclick="FORM_STATE.cm='now';renderPaymentMethodFields()">هنگام ثبت</button><button type="button" class="chip${FORM_STATE.cm === 'clear' ? ' on' : ''}" onclick="FORM_STATE.cm='clear';renderPaymentMethodFields()">پس از وصول</button></div>`
     : '');
   if (activePm === 'چک') {
     if (byId('fck')) byId('fck').value = prevCheckNum;
@@ -1549,7 +1558,7 @@ function buildMultiMoneyListHtml() {
   return items.map((it, idx) => {
     const activePm = normalizePaymentMethod(it.pm || 'حواله بانکی');
     const checkHtml = activePm === 'چک'
-      ? `<div class="row" style="margin-top:4px">${renderTextFieldHtml('mi_ck_' + idx, 'شماره چک', `value="${escapeHtml(it.ck || '')}" placeholder="شماره چک"`, '')}${renderDateFieldHtml('mi_cd_' + idx, 'سررسید چک (شمسی)', it.cd || '')}</div>
+      ? `<div class="row" style="margin-top:4px">${renderTextFieldHtml('mi_ck_' + idx, 'شماره چک', `value="${escapeHtml(it.ck || '')}" placeholder="شماره چک"`, '')}${renderDateFieldHtml('mi_cd_' + idx, 'سررسید چک (شمسی) *', it.cd || '')}</div>
          <div class="lbl" style="margin-top:4px;font-size:12px">زمان نشستن در حساب</div>
          <div class="cards two" style="margin-bottom:4px">
            <button type="button" class="chip${it.cm === 'clear' ? '' : ' on'}" onclick="setMultiItemCm(${idx},'now')">هنگام ثبت</button>
@@ -2210,9 +2219,10 @@ function renderTransactionFields() {
     if (gcOn) {
       byId('sb').innerHTML = '';
       const codes = getCoinGroupCodes(g);
+      const fixedK = getFixedCoinPurity(u) || 900;
       f += `<div class="gc-box"><div class="lbl">تعداد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'} (تمام، نیم یا ربع)</div>` +
-        codes.map(c => `<div class="gc-row"><b>${escapeHtml(getUnitMeta(c)[1])}</b><div><label for="gcq_${c}" style="font-size:12px">تعداد</label><input class="n" id="gcq_${c}" placeholder="۰" inputmode="numeric" oninput="updateGoldCoinSummary()"></div><div><label for="gcw_${c}" style="font-size:12px">وزن هر عدد (گرم)</label><input class="n" id="gcw_${c}" value="${LEDGER_STATE.cw[c] || 0}" inputmode="decimal" oninput="updateGoldCoinSummary()"></div></div>`).join('') +
-        `<div style="margin-top:8px"><div class="lbl">عیار سکه (هزارم)</div><div class="row" style="margin:0"><input class="n" id="gc_k" value="900" inputmode="decimal" oninput="updateGoldCoinSummary()"><button type="button" class="sm" onclick="byId('gc_k').value='900';updateGoldCoinSummary()">۹۰۰</button><button type="button" class="sm" onclick="byId('gc_k').value='895';updateGoldCoinSummary()">۸۹۵</button><button type="button" class="sm" onclick="byId('gc_k').value='750';updateGoldCoinSummary()">۷۵۰</button></div></div>` +
+        codes.map(c => `<div class="gc-row"><b>${escapeHtml(getUnitMeta(c)[1])}</b><div><label for="gcq_${c}" style="font-size:12px">تعداد *</label><input class="n" id="gcq_${c}" placeholder="وارد کنید" inputmode="numeric" oninput="updateGoldCoinSummary()"></div><div><label for="gcw_${c}" style="font-size:12px">وزن هر عدد (گرم)</label><input class="n" id="gcw_${c}" value="${LEDGER_STATE.cw[c] || 0}" inputmode="decimal" oninput="updateGoldCoinSummary()"></div></div>`).join('') +
+        `<div class="eq" id="gc_k_info" style="margin-top:8px">عیار استاندارد سکه‌های ${g === 'cn' ? 'غیربانکی' : 'بانکی'}: <b class="num">${toPersianDigits(fixedK)}</b> (ثابت)</div>` +
         `<div id="gc_sum" style="margin-top:8px"></div></div>` +
         buildExternalPartyFieldHtml();
       byId('fl').innerHTML = f;
@@ -2224,18 +2234,18 @@ function renderTransactionFields() {
 
   if (u === 'g' && pm) {
     f += `<div class="cards two"><button type="button" class="chip${ga ? '' : ' on'}" onclick="setGoldEntryMode('w')">ورود بر اساس وزن</button><button type="button" class="chip${ga ? ' on' : ''}" onclick="setGoldEntryMode('a')">ورود بر اساس مبلغ</button></div>`;
-    const mzGrtRow = duo(renderMoneyFieldHtml('mz', 'مظنه (قیمت مثقال)'), renderMoneyFieldHtml('grt', 'نرخ هر گرم طلا (۷۵۰)'));
+    const mzGrtRow = duo(renderMoneyFieldHtml('mz', 'مظنه (قیمت مثقال) *'), renderMoneyFieldHtml('grt', 'نرخ هر گرم طلا (۷۵۰)'));
     f += ga
-      ? mzGrtRow + duo(renderMoneyFieldHtml('tot', 'مبلغ معامله'), renderTextFieldHtml('fw', 'وزن معادل (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="eq" style="display:none"></div><div class="eq" id="pg" style="display:none"></div>'
-      : mzGrtRow + duo(renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals(\'fw\')"'), renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="pg" style="display:none"></div>';
+      ? mzGrtRow + duo(renderMoneyFieldHtml('tot', 'مبلغ معامله *'), renderTextFieldHtml('fw', 'وزن معادل (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="eq" style="display:none"></div><div class="eq" id="pg" style="display:none"></div>'
+      : mzGrtRow + duo(renderTextFieldHtml('fw', 'وزن (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals(\'fw\')"'), renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"')) + '<div class="eq" id="pg" style="display:none"></div>';
   } else if (u === 'g' && isGoldWeightOnlyMode()) {
-    f += renderTextFieldHtml('fw', 'وزن (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
+    f += renderTextFieldHtml('fw', 'وزن (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
   } else if (u === 'g') {
     const labOpts = LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('');
     f += '<div class="duo">' +
-      renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
+      renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۲۵/۵" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
       renderTextFieldHtml('fs', 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
-      renderTextFieldHtml('fk', 'عیار *', 'value="750" inputmode="decimal" oninput="updateMeltedEquiv750()"') +
+      renderTextFieldHtml('fk', 'عیار *', 'inputmode="decimal" placeholder="مثلاً ۷۴۰" oninput="updateMeltedEquiv750()"') +
       renderTextFieldHtml('fl2', 'آزمایشگاه (اختیاری)', labOpts ? 'list="dl_labs"' : '', '') +
       '</div>' + (labOpts ? `<datalist id="dl_labs">${labOpts}</datalist>` : '') + '<div class="eq" id="eq"></div>' +
       buildExternalPartyFieldHtml();
@@ -2269,14 +2279,18 @@ function renderTransactionFields() {
         renderMultiMoneyList();
         return;
       }
-      f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+      f = modeToggleHtml + renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     } else {
-      f += renderMoneyFieldHtml('fq', 'مبلغ') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
+      f += renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     }
   } else {
-    const q = renderTextFieldHtml('fq', isCoinUnit(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
+    const q = renderTextFieldHtml('fq', (isCoinUnit(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد') + ' *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
+    const fixedK = getFixedCoinPurity(u);
+    const kInfo = fixedK
+      ? `<div class="eq" id="${u === 'cp' ? 'cp_k' : 'ck_info'}">عیار استاندارد ${u === 'cp' ? 'سکه پارسیان' : 'سکه‌های ' + (g === 'cn' ? 'غیربانکی' : 'بانکی')}: <b class="num">${toPersianDigits(fixedK)}</b> (ثابت)</div>`
+      : '';
     const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
-    f += pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد'))) + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + cw + buildExternalPartyFieldHtml();
+    f += pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد') + ' *')) + kInfo + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + kInfo + cw + buildExternalPartyFieldHtml();
   }
 
   byId('fl').innerHTML = f;
@@ -2615,14 +2629,24 @@ async function submitTransactionImpl() {
     const gc = q.cg;
     if (gc.items.some(it => it.badInt)) return showAlert('تعداد سکه باید عدد صحیح باشد.');
     if (!gc.items.length || gc.w <= 0) return showAlert('تعداد و وزن حداقل یک نوع سکه را وارد کنید.');
-    if (!gc.k || gc.k < 100 || gc.k > 1000) return showAlert('عیار را بین ۱۰۰ تا ۱۰۰۰ وارد کنید (پیش‌فرض سکه ۹۰۰ است).');
     if (!q.v) return showAlert('مقدار معادل ۷۵۰ معتبر نیست.');
     d.cg = { grp: gc.g, items: gc.items, w: gc.w, k: gc.k, eq: gc.eq };
   } else if (u === 'g' && !isGoldWeightOnlyMode()) {
     const st = toLatinDigits(byId('fs').value).replace(/\s+/g, '');
-    if (!q.w || !q.kr || !st) return showAlert('وزن ترازو، انگ و عیار الزامی است.');
-    if (!/^\d+$/.test(st)) return showAlert('انگ باید فقط شامل عدد باشد.');
-    if (q.kr < 100 || q.kr > 1000) return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
+    if (!q.w || !q.kr || !st) {
+      if (!q.w && byId('fw')) byId('fw').focus();
+      else if (!st && byId('fs')) byId('fs').focus();
+      else if (!q.kr && byId('fk')) byId('fk').focus();
+      return showAlert('وزن ترازو، انگ و عیار الزامی است.');
+    }
+    if (!/^\d+$/.test(st)) {
+      if (byId('fs')) byId('fs').focus();
+      return showAlert('انگ باید فقط شامل عدد باشد.');
+    }
+    if (q.kr < 100 || q.kr > 1000) {
+      if (byId('fk')) byId('fk').focus();
+      return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
+    }
     d.g = { w: q.w, k: q.kr, st, lab: byId('fl2').value.trim(), eq: q.eq };
   }
   if (!Number.isSafeInteger(q.v) || q.v <= 0) return showAlert(isGoldAmountMode() ? 'مظنه و مبلغ معامله را معتبر وارد کنید تا وزن معادل محاسبه شود.' : 'مقدار معتبر بیشتر از صفر وارد کنید.');
@@ -2658,6 +2682,7 @@ async function submitTransactionImpl() {
         if (!await showConfirm('در این معامله دوطرفه، هم مقدار خرید کمتر یا مساوی فروش است و هم مبلغ فروش کمتر از خرید (زیان). ادامه می‌دهید؟')) return;
       }
     } else {
+      if (!dc.hasDriverInput) return showAlert(m === 'buy' ? 'یکی از کادرهای درصد سود، مبلغ سود یا مبلغ نهایی فروش را وارد کنید.' : 'یکی از کادرهای درصد سود، مبلغ سود یا مبلغ نهایی خرید را وارد کنید.');
       if (dc.pfMode === 'tot' && !dc.tot2R) return showAlert(m === 'buy' ? 'مبلغ نهایی فروش را وارد کنید (یا درصد/مبلغ سود را بنویسید).' : 'مبلغ نهایی خرید را وارد کنید (یا درصد/مبلغ سود را بنویسید).');
       if (dc.pfMode === 'pct' && (!Number.isFinite(dc.pct) || dc.pct < 0)) return showAlert('درصد سود نامعتبر است.');
       if (dc.pfMode === 'amt' && (!Number.isFinite(dc.pfAmtR) || dc.pfAmtR < 0)) return showAlert('مبلغ سود نمی‌تواند منفی باشد.');

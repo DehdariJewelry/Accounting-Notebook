@@ -1948,3 +1948,204 @@ test('T27: comprehensive analytics — unrealized PnL (long & short), margin %, 
   assert.equal(res.hasPmDualBars, true);
 });
 
+test('T28: Melted gold purity stays empty/mandatory while bank/non-bank coins use fixed 900 (no input), and People collapses lists except 10 latest partners', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      const promptCalls = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+      showPrompt = (msg, defVal) => {
+        promptCalls.push({ msg, defVal });
+        return Promise.resolve(null);
+      };
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [];
+      for (let i = 1; i <= 12; i++) {
+        LEDGER_STATE.people.push({
+          id: i,
+          name: 'شخص ' + i,
+          role: i % 2 === 0 ? 'wholesaler' : 'customer',
+          ob: { st: 'zero' }
+        });
+      }
+      // Also one person without a valid role
+      LEDGER_STATE.people.push({ id: 13, name: 'شخص بدون نقش', role: '', ob: { st: 'zero' } });
+
+      const baseTs = parseJalaliDate('1405/09/01');
+      LEDGER_STATE.tx = [];
+      for (let i = 1; i <= 12; i++) {
+        // Make person 12 newest, 11 second newest, ..., person 3 10th newest; persons 1 and 2 oldest
+        LEDGER_STATE.tx.push({
+          id: i,
+          g: i,
+          t: baseTs + i * 86400000,
+          k: 'recv',
+          p: i,
+          u: 'irr',
+          v: -1000000 * i,
+          d: { pm: 'نقد' }
+        });
+      }
+      // Give person 1 a huge count of OLD trades + person 13 an opening balance newer than all trades ->
+      // Recent 10 should still sort by latest real transactions (12 down to 3)
+      for (let k = 0; k < 5; k++) {
+        LEDGER_STATE.tx.push({ id: 20 + k, g: 20 + k, t: baseTs + 1000 + k, k: 'pay', p: 1, u: 'irr', v: 500000, d: { pm: 'نقد' } });
+      }
+      LEDGER_STATE.tx.push({ id: 30, g: 30, t: baseTs + 30 * 86400000, k: 'open', p: 13, u: 'irr', v: 1000000, d: {} });
+      LEDGER_STATE.n = 50;
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Check People View collapsed lists + recent 10 open
+      ACTIVE_VIEW = 'people';
+      PEOPLE_VIEW_MODE = 'list';
+      renderApp();
+      const plistHtml = byId('plist') ? byId('plist').innerHTML : '';
+      const openDetailsCount = (plistHtml.match(/<details\\s+open\\b/g) || []).length;
+      const hasOpenRoleList = /<details[^>]*open[^>]*data-role=/.test(plistHtml) || /<details[^>]*data-role=[^>]*open/.test(plistHtml);
+      const top10Match = plistHtml.match(/<details open class="card ppl-cat top10">[\\s\\S]*?<\\/details>/);
+      const top10Html = top10Match ? top10Match[0] : '';
+      const top10Pids = Array.from(top10Html.matchAll(/data-pid="(\\d+)"/g)).map(m => Number(m[1]));
+
+      // 2. Check melted gold recv form renders fk WITHOUT value="750" and blocks empty fk
+      openTransactionForm('recv', 1, 'person');
+      const recvFormHtml = byId('fl') ? byId('fl').innerHTML : '';
+      const fkInputMatch = recvFormHtml.match(/<input[^>]*id="fk"[^>]*>/);
+      const fkHasDefaultVal = !!(fkInputMatch && /\bvalue=/.test(fkInputMatch[0]));
+      byId('fd').value = '1405/09/15';
+      byId('fw').value = '10';
+      byId('fs').value = '1234';
+      await submitTransaction();
+      const fkAlertMsg = alerts[0] || '';
+      byId('fk').value = '740';
+      await submitTransaction();
+      const savedMelted = LEDGER_STATE.tx.find(t => !t.void && t.d && t.d.g && t.d.g.st === '1234');
+
+      // 3. Check gold-backed coin form removes gc_k user input and registers fixed 900 purity automatically
+      openTransactionForm('recv', 2, 'person');
+      selectFormUnit('cb1');
+      toggleGoldBackedCoin(true);
+      const coinFormHtml = byId('fl') ? byId('fl').innerHTML : '';
+      const hasGcKInput = /id="gc_k"/.test(coinFormHtml);
+      byId('fd').value = '1405/09/15';
+      byId('gcq_cb1').value = '1';
+      byId('gcw_cb1').value = '8.13';
+      updateGoldCoinSummary();
+      await submitTransaction();
+      const savedCoinGold = LEDGER_STATE.tx.find(t => !t.void && t.p === 2 && t.d && t.d.cg);
+
+      // 4. Check two-sided same-qty mode rejects completely empty profit/total fields
+      openTransactionForm('buy', 1, 'person');
+      FORM_STATE.pid2 = 2;
+      toggleTwoSidedTrade(true);
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('mz'), 200000000);
+      byId('fw').value = '5';
+      recalculateFormTotals('fw');
+      await submitTransaction();
+      const duoAlertMsg = alerts[1] || '';
+
+      // 5. Check adjustGoldLabPurity opens prompt with empty string instead of saved 740
+      if (savedMelted) await adjustGoldLabPurity(savedMelted.id);
+
+      return {
+        openDetailsCount,
+        hasOpenRoleList,
+        hasRecentTitle: plistHtml.includes('۱۰ نفر اخیر (آخرین معاملات)'),
+        top10Pids,
+        fkHasDefaultVal,
+        hasGcKInput,
+        coinFormShows900: coinFormHtml.includes('۹۰۰') && coinFormHtml.includes('ثابت'),
+        savedCoinPurity: savedCoinGold && savedCoinGold.d && savedCoinGold.d.cg ? savedCoinGold.d.cg.k : 0,
+        savedCoinEq: savedCoinGold && savedCoinGold.d && savedCoinGold.d.cg ? savedCoinGold.d.cg.eq : 0,
+        alertsLen: alerts.length,
+        fkAlertMsg,
+        duoAlertMsg,
+        savedPurity: savedMelted && savedMelted.d && savedMelted.d.g ? savedMelted.d.g.k : 0,
+        labPromptDefault: promptCalls.length ? promptCalls[0].defVal : 'NOT_CALLED'
+      };
+    })();
+  `);
+
+  assert.equal(res.openDetailsCount, 1);
+  assert.equal(res.hasOpenRoleList, false);
+  assert.equal(res.hasRecentTitle, true);
+  assert.equal(JSON.stringify(res.top10Pids), JSON.stringify([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]));
+  assert.equal(res.fkHasDefaultVal, false);
+  assert.equal(res.hasGcKInput, false);
+  assert.equal(res.coinFormShows900, true);
+  assert.equal(res.savedCoinPurity, 900);
+  assert.equal(res.savedCoinEq, 9.756);
+  assert.equal(res.alertsLen, 2);
+  assert.ok(res.fkAlertMsg.includes('وزن ترازو، انگ و عیار الزامی است'));
+  assert.ok(res.duoAlertMsg.includes('یکی از کادرهای درصد سود، مبلغ سود یا مبلغ نهایی'));
+  assert.equal(res.savedPurity, 740);
+  assert.equal(res.labPromptDefault, '');
+});
+
+test('T29: Fixed purities (900 bank/non-bank coins, 750 Parsian) and legible active convert direction button sub-labels', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [{ id: 1, name: 'مشتری تست', ob: { st: 'zero' } }];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      openTransactionForm('buy', 1, 'person');
+      selectFormUnit('cb1');
+      const cbFormHtml = byId('fl') ? byId('fl').innerHTML : '';
+
+      selectFormUnit('cn1');
+      const cnFormHtml = byId('fl') ? byId('fl').innerHTML : '';
+
+      selectFormUnit('cp');
+      const cpFormHtml = byId('fl') ? byId('fl').innerHTML : '';
+
+      const wSummary = computeGoldWeightSummary({ cb1: 1, cp: 1000 });
+
+      // Legacy standard coin weights migrate cleanly to 8.13 / 4.06 / 2.03 while custom weights are preserved
+      const migLegacy = { people: [], tx: [], cw: { cb1: 8.133, cn1: 8.133, cb2: 4.066, cn2: 4.066, cb3: 2.033, cn3: 2.033, c4: 1.01 } };
+      sanitizeLedgerState(migLegacy);
+      const migCustom = { people: [], tx: [], cw: { cb1: 8.25, cn1: 8.25, cb2: 4.066, cn2: 4.066, cb3: 2.033, cn3: 2.033, c4: 1.01 } };
+      sanitizeLedgerState(migCustom);
+
+      return {
+        cbPurity: getFixedCoinPurity('cb1'),
+        cnPurity: getFixedCoinPurity('cn2'),
+        cpPurity: getFixedCoinPurity('cp'),
+        gPurity: getFixedCoinPurity('g'),
+        cbShows900: cbFormHtml.includes('عیار استاندارد سکه‌های بانکی') && cbFormHtml.includes('۹۰۰') && cbFormHtml.includes('ثابت'),
+        cnShows900: cnFormHtml.includes('عیار استاندارد سکه‌های غیربانکی') && cnFormHtml.includes('۹۰۰') && cnFormHtml.includes('ثابت'),
+        cpShows750: cpFormHtml.includes('عیار استاندارد سکه پارسیان') && cpFormHtml.includes('۷۵۰') && cpFormHtml.includes('ثابت'),
+        coinPlusParsianEq: Math.round(wSummary.e * 1000) / 1000,
+        stdWeights: [DEFAULT_COIN_WEIGHTS.cb1, DEFAULT_COIN_WEIGHTS.cb2, DEFAULT_COIN_WEIGHTS.cb3],
+        migratedWeights: [migLegacy.cw.cb1, migLegacy.cw.cb2, migLegacy.cw.cb3],
+        preservedCustomWeight: migCustom.cw.cb1,
+        migratedRestWeight: migCustom.cw.cb2
+      };
+    })();
+  `);
+
+  assert.equal(res.cbPurity, 900);
+  assert.equal(res.cnPurity, 900);
+  assert.equal(res.cpPurity, 750);
+  assert.equal(res.gPurity, 0);
+  assert.equal(res.cbShows900, true);
+  assert.equal(res.cnShows900, true);
+  assert.equal(res.cpShows750, true);
+  // 8.130g * (900/750) + 1.000g * (750/750) = 9.756 + 1 = 10.756
+  assert.equal(res.coinPlusParsianEq, 10.756);
+  assert.equal(JSON.stringify(res.stdWeights), JSON.stringify([8.13, 4.06, 2.03]));
+  assert.equal(JSON.stringify(res.migratedWeights), JSON.stringify([8.13, 4.06, 2.03]));
+  assert.equal(res.preservedCustomWeight, 8.25);
+  assert.equal(res.migratedRestWeight, 4.06);
+
+  const css = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  assert.match(css, /\.cv-dir-btn\.on small\s*\{[^}]*color:\s*inherit/);
+  assert.match(css, /\.mob-pane\[class\*="mode-"\] \.opt\.on small[^{]*\{[^}]*color:\s*inherit/);
+  assert.match(css, /\.opt\.on small,\s*\.chip\.on small\s*\{[^}]*color:\s*inherit/);
+});

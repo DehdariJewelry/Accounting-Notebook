@@ -211,23 +211,32 @@ function filterPeopleViewList() {
     return;
   }
 
-  const top10 = active
+  const recent10 = active
     .filter(p => (metrics.counts[p.id] || 0) > 0)
-    .sort((a, b) => ((metrics.counts[b.id] || 0) - (metrics.counts[a.id] || 0)) || ((metrics.lastTsByPid[b.id] || 0) - (metrics.lastTsByPid[a.id] || 0)) || (b.id - a.id))
+    .sort((a, b) => {
+      const aHasTrade = (metrics.lastTradeTsByPid[a.id] || 0) > 0 ? 1 : 0;
+      const bHasTrade = (metrics.lastTradeTsByPid[b.id] || 0) > 0 ? 1 : 0;
+      if (bHasTrade !== aHasTrade) return bHasTrade - aHasTrade;
+      return ((metrics.lastTradeTsByPid[b.id] || 0) - (metrics.lastTradeTsByPid[a.id] || 0)) ||
+        ((metrics.lastTradeIdByPid[b.id] || 0) - (metrics.lastTradeIdByPid[a.id] || 0)) ||
+        ((metrics.lastTsByPid[b.id] || 0) - (metrics.lastTsByPid[a.id] || 0)) ||
+        ((metrics.lastIdByPid[b.id] || 0) - (metrics.lastIdByPid[a.id] || 0)) ||
+        (b.id - a.id);
+    })
     .slice(0, 10);
 
   let html = '';
   html += `<details open class="card ppl-cat top10">
-    <summary><span>۱۰ نفر برتر (بیشترین معامله)</span><small>${top10.length ? toPersianDigits(top10.length) + ' شخص پرکاربرد' : '۰ مورد'}</small></summary>
-    <div class="ppl-cat-body"><div class="ppl-grid">${top10.length
-      ? top10.map(p => buildPersonCardHtml(p, metrics.counts[p.id], txIndex[p.id])).join('')
-      : '<small style="display:block;padding:6px 2px">هنوز معامله‌ای برای رتبه‌بندی ثبت نشده است.</small>'
+    <summary><span>۱۰ نفر اخیر (آخرین معاملات)</span><small>${recent10.length ? toPersianDigits(recent10.length) + ' شخص اخیر' : '۰ مورد'}</small></summary>
+    <div class="ppl-cat-body"><div class="ppl-grid">${recent10.length
+      ? recent10.map(p => buildPersonCardHtml(p, metrics.counts[p.id], txIndex[p.id], { showHistory: true })).join('')
+      : '<small style="display:block;padding:6px 2px">هنوز معامله‌ای ثبت نشده است.</small>'
     }</div></div>
   </details>`;
 
   PERSON_ROLES.forEach(([rKey, rLabel]) => {
     const groupList = active.filter(p => p.role === rKey).sort((a, b) => a.name.localeCompare(b.name, 'fa'));
-    html += `<details${groupList.length ? ' open' : ''} class="card ppl-cat" data-role="${rKey}">
+    html += `<details class="card ppl-cat" data-role="${rKey}">
       <summary><span><span class="role-tag" data-role="${rKey}">${escapeHtml(rLabel)}</span></span><small>${toPersianDigits(groupList.length)} نفر</small></summary>
       <div class="ppl-cat-body">${groupList.length
         ? `<div class="ppl-grid">${groupList.map(p => buildPersonCardHtml(p, metrics.counts[p.id] || 0, txIndex[p.id])).join('')}</div>`
@@ -238,7 +247,7 @@ function filterPeopleViewList() {
 
   const noRoleList = active.filter(p => !isValidPersonRole(p.role)).sort((a, b) => a.name.localeCompare(b.name, 'fa'));
   if (noRoleList.length) {
-    html += `<details open class="card ppl-cat" data-role="none">
+    html += `<details class="card ppl-cat" data-role="none">
       <summary><span><span class="role-tag" data-role="none">سایر (بدون نقش)</span></span><small>${toPersianDigits(noRoleList.length)} نفر</small></summary>
       <div class="ppl-cat-body"><div class="ppl-grid">${noRoleList.map(p => buildPersonCardHtml(p, metrics.counts[p.id] || 0, txIndex[p.id])).join('')}</div></div>
     </details>`;
@@ -1525,9 +1534,9 @@ async function resetMizanDivisorDefault() {
 }
 
 const COIN_WEIGHT_GROUPS = [
-  { id: '1', label: 'تمام سکه (بانکی و غیربانکی)', keys: ['cb1', 'cn1'], std: 8.133 },
-  { id: '2', label: 'نیم سکه (بانکی و غیربانکی)', keys: ['cb2', 'cn2'], std: 4.066 },
-  { id: '3', label: 'ربع سکه (بانکی و غیربانکی)', keys: ['cb3', 'cn3'], std: 2.033 },
+  { id: '1', label: 'تمام سکه (بانکی و غیربانکی)', keys: ['cb1', 'cn1'], std: 8.13 },
+  { id: '2', label: 'نیم سکه (بانکی و غیربانکی)', keys: ['cb2', 'cn2'], std: 4.06 },
+  { id: '3', label: 'ربع سکه (بانکی و غیربانکی)', keys: ['cb3', 'cn3'], std: 2.03 },
   { id: '4', label: 'سکه گرمی بانکی', keys: ['c4'], std: 1.01 }
 ];
 
@@ -1569,7 +1578,7 @@ async function resetCoinWeightsDefault() {
     SETTINGS_EDIT_LOCK.cw = false;
     return renderApp();
   }
-  if (!await showConfirm('وزن همه سکه‌ها به مقدار استاندارد پیش‌فرض (تمام ۸٫۱۳۳، نیم ۴٫۰۶۶، ربع ۲٫۰۳۳ و سکه گرمی بانکی ۱٫۰۱ گرم) بازگردانده شود؟')) return;
+  if (!await showConfirm('وزن همه سکه‌ها به مقدار استاندارد پیش‌فرض (تمام ۸٫۱۳۰، نیم ۴٫۰۶، ربع ۲٫۰۳ و سکه گرمی بانکی ۱٫۰۱ گرم) بازگردانده شود؟')) return;
   COIN_WEIGHT_GROUPS.forEach(g => { g.keys.forEach(k => { LEDGER_STATE.cw[k] = g.std; }); });
   SETTINGS_EDIT_LOCK.cw = false;
   appendAuditLog('بازگردانی وزن سکه‌ها به مقادیر استاندارد');

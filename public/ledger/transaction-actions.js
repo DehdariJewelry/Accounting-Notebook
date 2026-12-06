@@ -503,7 +503,6 @@ function populateEditForm(x, all) {
   }
 
   if (FORM_STATE.goldCoin && d.cg) {
-    if (d.cg.k) setVal('gc_k', String(d.cg.k));
     (d.cg.items || []).forEach(it => {
       setVal('gcq_' + it.u, String(it.c));
       setVal('gcw_' + it.u, String(it.w));
@@ -890,7 +889,7 @@ async function adjustGoldLabPurity(id) {
     if (!x || x.void || !x.d || !x.d.g) return;
     const adj0 = LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.adj === id);
     const last0 = adj0.length ? adj0[adj0.length - 1].d.g : x.d.g;
-    const k = await showPrompt('عیار جدید پس از آزمایش:', String(last0.k));
+    const k = await showPrompt(`عیار فعلی: ${formatNum(last0.k)} — عیار جدید پس از آزمایش را وارد کنید:`, '');
     if (k === null) return;
     const nk = parseNumber(k);
     if (!nk || nk < 100 || nk > 1000) return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');

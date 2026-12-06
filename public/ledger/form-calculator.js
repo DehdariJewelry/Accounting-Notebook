@@ -2,6 +2,7 @@
 const isGoldWeightOnlyMode = () => ['buy', 'sell', 'cv', 'open', 'tr'].includes(FORM_STATE.mode);
 const isPricedTransactionMode = () => ['buy', 'sell', 'cv'].includes(FORM_STATE.mode);
 const isCoinUnit = u => ['cb', 'cn'].includes(getUnitGroup(u || FORM_STATE.u));
+const getFixedCoinPurity = u => FIXED_COIN_PURITIES[getUnitGroup(u || FORM_STATE.u)] || 0;
 const isGoldAmountMode = () => FORM_STATE.gm === 'a' && FORM_STATE.u === 'g' && FORM_STATE.mode !== 'cv' && isPricedTransactionMode();
 const isGoldBackedCoinMode = () => !isPricedTransactionMode() && FORM_STATE.goldCoin && isCoinUnit(FORM_STATE.u);
 
@@ -56,7 +57,7 @@ function getCoinGroupCodes(g) {
 
 function readGoldCoinData() {
   const g = getUnitGroup(FORM_STATE.u), codes = getCoinGroupCodes(g);
-  const k = parseNumber(byId('gc_k') ? byId('gc_k').value : '900');
+  const k = getFixedCoinPurity(FORM_STATE.u) || 900;
   const items = [];
   let rawW = 0;
   codes.forEach(c => {
@@ -76,8 +77,8 @@ function updateGoldCoinSummary() {
   const box = byId('gc_sum');
   if (!box) return;
   const gc = readGoldCoinData();
-  if (!gc.w || !gc.k) {
-    box.innerHTML = '<small>تعداد سکه (تمام، نیم یا ربع) و عیار را وارد کنید تا وزن معادل ۷۵۰ محاسبه شود.</small>';
+  if (!gc.w) {
+    box.innerHTML = `<small>تعداد سکه (تمام، نیم یا ربع) را وارد کنید تا وزن معادل ۷۵۰ با عیار ثابت ${toPersianDigits(gc.k)} محاسبه شود.</small>`;
     return;
   }
   const dirTxt = FORM_STATE.mode === 'recv'
@@ -89,7 +90,7 @@ function updateGoldCoinSummary() {
           ? 'به حساب طلای شخص اول اضافه و از حساب شخص دوم کسر می‌شود'
           : 'از حساب طلای شخص اول کم و به شخص دوم اضافه می‌شود')
         : (FORM_STATE.dir === 'c' ? 'بدهی طلایی ما به شخص' : 'طلب طلایی ما از شخص');
-  box.innerHTML = `<div>وزن ترازوی کل سکه‌ها: <b class="num">${formatNum(gc.w)} گرم</b></div>` +
+  box.innerHTML = `<div>وزن ترازوی کل سکه‌ها: <b class="num">${formatNum(gc.w)} گرم</b> · عیار ثابت: <b class="num">${toPersianDigits(gc.k)}</b></div>` +
     `<div style="margin-top:3px">وزن معادل ۷۵۰ (ثبت در حساب طلا): <b class="num" style="color:var(--ac)">${gc.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>` +
     `<small>${dirTxt}</small>`;
 }

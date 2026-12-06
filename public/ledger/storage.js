@@ -18,7 +18,7 @@ function migrateV2ToV3() {
   LEDGER_STATE.units = LEDGER_STATE.units.map(u => /^cn/.test(u[0]) ? [u[0], u[1], 'عدد', 0] : u);
   LEDGER_STATE.tx.forEach(t => {
     if (/^cn/.test(t.u)) {
-      const weight = LEDGER_STATE.cw[t.u] || 8.133;
+      const weight = LEDGER_STATE.cw[t.u] || 8.13;
       t.d = t.d || {};
       t.d.wt = Math.abs(t.v) / 1000;
       t.v = Math.sign(t.v) * Math.round(Math.abs(t.v) / 1000 / weight);
@@ -222,15 +222,22 @@ function sanitizeLedgerState(stateObj) {
   if (stateObj.cur !== 'irr' && stateObj.cur !== 'irt') stateObj.cur = 'irt';
 
   stateObj.cw = (stateObj.cw && typeof stateObj.cw === 'object') ? stateObj.cw : {};
-  const legacyPairs = [['cb1', 'cn1', 8.136, 8.133], ['cb2', 'cn2', 4.068, 4.066], ['cb3', 'cn3', 2.034, 2.033]];
-  legacyPairs.forEach(([bankKey, nonBankKey, oldWeight, stdWeight]) => {
+  const legacyPairs = [
+    ['cb1', 'cn1', [8.136, 8.133], 8.13],
+    ['cb2', 'cn2', [4.068, 4.066], 4.06],
+    ['cb3', 'cn3', [2.034, 2.033], 2.03]
+  ];
+  const isLegacyStd = (v, arr) => v > 0 && arr.some(x => Math.abs(v - x) < 1e-9);
+  legacyPairs.forEach(([bankKey, nonBankKey, oldWeights, stdWeight]) => {
     const bankVal = stateObj.cw[bankKey], nonBankVal = stateObj.cw[nonBankKey];
-    if (Math.abs((bankVal || 0) - oldWeight) < 1e-9 && (!nonBankVal || Math.abs(nonBankVal - oldWeight) < 1e-9)) {
+    if ((!bankVal || isLegacyStd(bankVal, oldWeights)) && (!nonBankVal || isLegacyStd(nonBankVal, oldWeights))) {
       stateObj.cw[bankKey] = stateObj.cw[nonBankKey] = stdWeight;
-    } else if (bankVal > 0) {
+    } else if (bankVal > 0 && !isLegacyStd(bankVal, oldWeights)) {
       stateObj.cw[nonBankKey] = bankVal;
-    } else if (nonBankVal > 0) {
+    } else if (nonBankVal > 0 && !isLegacyStd(nonBankVal, oldWeights)) {
       stateObj.cw[bankKey] = nonBankVal;
+    } else {
+      stateObj.cw[bankKey] = stateObj.cw[nonBankKey] = stdWeight;
     }
   });
   if (Math.abs((stateObj.cw.c4 || 0) - 1.016) < 1e-9) stateObj.cw.c4 = 1.01;

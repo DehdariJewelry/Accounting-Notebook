@@ -20,7 +20,8 @@ const BASE_UNITS = [
   ['eur', 'یورو', '', 2],
   ['aed', 'درهم', '', 2]
 ];
-const DEFAULT_COIN_WEIGHTS = { cb1: 8.133, cb2: 4.066, cb3: 2.033, cn1: 8.133, cn2: 4.066, cn3: 2.033, c4: 1.01 };
+const DEFAULT_COIN_WEIGHTS = { cb1: 8.13, cb2: 4.06, cb3: 2.03, cn1: 8.13, cn2: 4.06, cn3: 2.03, c4: 1.01 };
+const FIXED_COIN_PURITIES = { cb: 900, cn: 900, cp: 750 };
 const DEFAULT_MIZAN_DIVISOR = 4.3318;
 
 // نقش اشخاص
