@@ -150,7 +150,7 @@ function computeFinancialAnalysis(scope) {
 
   const pmStats = {};
   PAYMENT_METHODS.forEach(pm => { pmStats[pm] = { pm, count: 0, totalIrr: 0, recvIrr: 0, payIrr: 0 }; });
-  const txMix = { buy: 0, sell: 0, recv: 0, pay: 0, tr: 0, cv: 0 };
+  const txMix = { buy: 0, sell: 0, recv: 0, pay: 0, tr: 0, cv: 0, open: 0 };
   const primaryByG = {};
   let activeTxCount = 0;
 
@@ -164,14 +164,17 @@ function computeFinancialAnalysis(scope) {
   LEDGER_STATE.tx.forEach(t => {
     if (t.void) return;
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
-    const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && !(t.d && t.d.rev) && !(t.d && t.d.autoRcv) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr');
-    const batchDocKey = isBatchDocLeg ? ((t.p || 0) + '|' + t.k + '|' + t.g) : '';
-    if (!isBatchDocLeg || !countedBatchDocs.has(batchDocKey)) {
-      if (isBatchDocLeg) countedBatchDocs.add(batchDocKey);
-      activeTxCount += 1;
-      if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
+    const isAuxRow = !!(t.d && (t.d.autoRcv || t.d.rev));
+    if (!isAuxRow) {
+      const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr');
+      const batchDocKey = isBatchDocLeg ? ((t.p || 0) + '|' + t.k + '|' + t.g) : '';
+      if (!isBatchDocLeg || !countedBatchDocs.has(batchDocKey)) {
+        if (isBatchDocLeg) countedBatchDocs.add(batchDocKey);
+        activeTxCount += 1;
+        if (Object.prototype.hasOwnProperty.call(txMix, t.k)) txMix[t.k] += 1;
+      }
     }
-    if ((t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && isEffectiveTx(t)) {
+    if ((t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && isEffectiveTx(t) && !(t.d && t.d.bn)) {
       const pmKey = normalizePaymentMethod((t.d && t.d.pm) || 'نقد');
       const slot = pmStats[pmKey] || (pmStats[pmKey] = { pm: pmKey, count: 0, totalIrr: 0, recvIrr: 0, payIrr: 0 });
       const amt = Math.abs(t.v);
@@ -199,6 +202,7 @@ function computeFinancialAnalysis(scope) {
     byRole,
     byPaymentMethod,
     txMix,
+    upcomingChecks: computeUpcomingChecksSummary(),
     activeTxCount,
     activePeopleCount,
     settledCount,
@@ -207,19 +211,80 @@ function computeFinancialAnalysis(scope) {
   };
 }
 
+function computeUpcomingChecksSummary() {
+  const todayStart = startOfDayTs(Date.now());
+  const dayMs = 86400000;
+  const defs = [
+    ['overdue', 'سررسید گذشته'],
+    ['week', 'تا ۷ روز آینده'],
+    ['month', '۸ تا ۳۰ روز آینده'],
+    ['later', 'بالای ۳۰ روز / بدون تاریخ']
+  ];
+  const map = {};
+  const buckets = defs.map(([key, label]) => {
+    const obj = { key, label, recvIrr: 0, payIrr: 0, recvCount: 0, payCount: 0, netIrr: 0, count: 0 };
+    map[key] = obj;
+    return obj;
+  });
+
+  let totalCount = 0;
+  let totalRecvIrr = 0;
+  let totalPayIrr = 0;
+
+  LEDGER_STATE.tx.forEach(t => {
+    if (t.void || !t.d || t.d.pm !== 'چک' || t.d.cl || t.d.bn) return;
+    const dueTs = t.d.cd ? startOfDayTs(t.d.cd) : 0;
+    const diff = dueTs ? Math.round((dueTs - todayStart) / dayMs) : null;
+    let bKey = 'later';
+    if (diff !== null) {
+      if (diff < 0) bKey = 'overdue';
+      else if (diff <= 6) bKey = 'week';
+      else if (diff <= 30) bKey = 'month';
+    }
+    const amt = Math.abs(t.v);
+    const bk = map[bKey];
+    bk.count += 1;
+    totalCount += 1;
+    if (t.v < 0) {
+      bk.recvIrr += amt;
+      bk.recvCount += 1;
+      totalRecvIrr += amt;
+    } else if (t.v > 0) {
+      bk.payIrr += amt;
+      bk.payCount += 1;
+      totalPayIrr += amt;
+    }
+    bk.netIrr = bk.recvIrr - bk.payIrr;
+  });
+
+  return {
+    buckets,
+    totalCount,
+    totalRecvIrr,
+    totalPayIrr,
+    netIrr: totalRecvIrr - totalPayIrr,
+    overdueCount: map.overdue.count,
+    overdueNetIrr: map.overdue.netIrr
+  };
+}
+
 function applyRealizedPnlStep(stats, t) {
   const k = t.d.it;
   const tot = Math.abs(t.v);
   const q = t.d.q;
   if (!(q > 0) || !Number.isFinite(q) || !Number.isFinite(tot) || tot === 0) return null;
-  const r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0 };
+  const r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0, buyQ: 0, buyIrr: 0, sellQ: 0, sellIrr: 0, cvIrr: 0, closedCost: 0, closedRev: 0, trades: 0 };
   const prevP = r.p;
+  let closedCost = 0;
+  let closedRev = 0;
   if (t.v < 0) {
     if (r.q < 0) {
       const cov = Math.min(q, -r.q);
       const avgShort = r.c / (-r.q);
       const costCov = tot * (cov / q);
-      r.p += avgShort * cov - costCov;
+      closedRev = avgShort * cov;
+      closedCost = costCov;
+      r.p += closedRev - closedCost;
       if (cov === -r.q) { r.c = 0; r.q = 0; }
       else { r.c -= avgShort * cov; r.q += cov; }
       const rem = q - cov;
@@ -232,12 +297,16 @@ function applyRealizedPnlStep(stats, t) {
       r.c += tot;
     }
     r.l = tot / q;
+    if (t.k === 'cv') r.cvIrr += tot;
+    else { r.buyQ += q; r.buyIrr += tot; }
   } else {
     if (r.q > 0) {
       const cls = Math.min(q, r.q);
       const avgLong = r.c / r.q;
       const procCls = tot * (cls / q);
-      r.p += procCls - avgLong * cls;
+      closedCost = avgLong * cls;
+      closedRev = procCls;
+      r.p += closedRev - closedCost;
       if (cls === r.q) { r.c = 0; r.q = 0; }
       else { r.c -= avgLong * cls; r.q -= cls; }
       const rem = q - cls;
@@ -249,9 +318,14 @@ function applyRealizedPnlStep(stats, t) {
       r.q -= q;
       r.c += tot;
     }
+    if (t.k === 'cv') r.cvIrr += tot;
+    else { r.sellQ += q; r.sellIrr += tot; }
   }
   if (r.q === 0) r.c = 0;
-  return { deltaP: r.p - prevP, tot };
+  r.closedCost += closedCost;
+  r.closedRev += closedRev;
+  r.trades += 1;
+  return { deltaP: r.p - prevP, tot, closedCost, closedRev };
 }
 
 function computeRealizedPnl() {
@@ -265,16 +339,208 @@ function computeRealizedPnl() {
   return stats;
 }
 
-function computePnlTimeSeries(gran) {
+function computeComprehensivePnl() {
+  const stats = {};
+  const personMap = {};
+  const peopleById = {};
+  LEDGER_STATE.people.forEach(p => { peopleById[p.id] = p; });
+  const seenDuoPair = new Set();
+  const duoWeightByUnit = {};
+  let duoMoneyProfitIrr = 0;
+  let duoVarCount = 0;
+
+  const sorted = LEDGER_STATE.tx
+    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
+    .sort((a, b) => a.t - b.t || a.id - b.id);
+
+  sorted.forEach(t => {
+    const step = applyRealizedPnlStep(stats, t);
+    if (!step) return;
+    const pid = t.p || 0;
+    const pObj = peopleById[pid];
+    const pSlot = personMap[pid] || (personMap[pid] = {
+      id: pid,
+      name: getPersonName(pid),
+      role: (pObj && isValidPersonRole(pObj.role)) ? pObj.role : 'none',
+      roleLabel: (pObj && isValidPersonRole(pObj.role)) ? getPersonRoleLabel(pObj.role) : 'بدون نقش',
+      arch: !!(pObj && pObj.arch),
+      trades: 0,
+      buyIrr: 0,
+      sellIrr: 0,
+      cvIrr: 0,
+      realizedIrr: 0,
+      closedCostIrr: 0,
+      closedRevIrr: 0
+    });
+    pSlot.trades += 1;
+    if (t.k === 'cv') pSlot.cvIrr += step.tot;
+    else if (t.v < 0) pSlot.buyIrr += step.tot;
+    else pSlot.sellIrr += step.tot;
+    pSlot.realizedIrr += step.deltaP;
+    pSlot.closedCostIrr += step.closedCost;
+    pSlot.closedRevIrr += step.closedRev;
+
+    if (t.d && t.d.duoVar === 1 && t.d.qpf) {
+      const pairKey = (t.g != null && t.d.linkG != null)
+        ? (Math.min(t.g, t.d.linkG) + '|' + Math.max(t.g, t.d.linkG))
+        : ('id|' + t.id);
+      if (!seenDuoPair.has(pairKey)) {
+        seenDuoPair.add(pairKey);
+        duoVarCount += 1;
+        duoWeightByUnit[t.d.it] = (duoWeightByUnit[t.d.it] || 0) + (Number(t.d.qpf) || 0);
+        duoMoneyProfitIrr += Number(t.d.pf) || 0;
+      }
+    }
+  });
+
+  const unitOrder = LEDGER_STATE.units.map(u => u[0]);
+  const statKeys = Object.keys(stats).sort((a, b) => {
+    const ia = unitOrder.indexOf(a);
+    const ib = unitOrder.indexOf(b);
+    if (ia >= 0 && ib >= 0) return ia - ib;
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return a.localeCompare(b);
+  });
+
+  let totRealized = 0;
+  let totUnrealized = 0;
+  let totClosedCost = 0;
+  let totClosedRev = 0;
+  let totBuyIrr = 0;
+  let totSellIrr = 0;
+  let totCvIrr = 0;
+  let totTrades = 0;
+  let hasAnyOpenPosition = false;
+  const unpricedOpenItems = [];
+  const netQtyMap = {};
+
+  const byItem = statKeys.map(k => {
+    const r = stats[k];
+    const meta = getUnitMeta(k);
+    const dec = meta[3];
+    const name = k === 'g' ? 'طلا (آبشده)' : meta[1];
+    const avgCost = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
+    const avgPriceIrr = Math.round(avgCost * (10 ** dec));
+    const realizedIrr = Math.round(r.p);
+    let unrealizedIrr = 0;
+    if (r.q !== 0) {
+      hasAnyOpenPosition = true;
+      const mkt = computeUnitValueIrr(k, r.q);
+      if (mkt == null) {
+        unrealizedIrr = null;
+        unpricedOpenItems.push({ u: k, name });
+      } else {
+        unrealizedIrr = Math.round(mkt + (r.q > 0 ? -r.c : r.c));
+        totUnrealized += unrealizedIrr;
+      }
+    }
+    const marginPct = r.closedCost > 0 ? Math.round((r.p / r.closedCost) * 1000) / 10 : null;
+    const totalIrr = realizedIrr + (unrealizedIrr || 0);
+    netQtyMap[k] = r.q;
+    totRealized += r.p;
+    totClosedCost += r.closedCost;
+    totClosedRev += r.closedRev;
+    totBuyIrr += r.buyIrr;
+    totSellIrr += r.sellIrr;
+    totCvIrr += r.cvIrr;
+    totTrades += r.trades;
+
+    return {
+      u: k,
+      name,
+      unitLabel: meta[2] || '',
+      dec,
+      netQ: r.q,
+      netQFmt: formatUnitAmount(r.q, k),
+      avgPriceIrr,
+      realizedIrr,
+      unrealizedIrr,
+      totalIrr,
+      marginPct,
+      buyQ: r.buyQ,
+      sellQ: r.sellQ,
+      buyIrr: Math.round(r.buyIrr),
+      sellIrr: Math.round(r.sellIrr),
+      cvIrr: Math.round(r.cvIrr),
+      closedCostIrr: Math.round(r.closedCost),
+      closedRevIrr: Math.round(r.closedRev),
+      trades: r.trades,
+      duoWeightDiff: duoWeightByUnit[k] || 0
+    };
+  });
+
+  const byPerson = Object.values(personMap)
+    .filter(x => x.trades > 0)
+    .map(x => {
+      const volumeIrr = Math.round(x.buyIrr + x.sellIrr + x.cvIrr);
+      const realizedIrr = Math.round(x.realizedIrr);
+      const closedCostIrr = Math.round(x.closedCostIrr);
+      const marginPct = x.closedCostIrr > 0 ? Math.round((x.realizedIrr / x.closedCostIrr) * 1000) / 10 : null;
+      return {
+        id: x.id,
+        name: x.name,
+        role: x.role,
+        roleLabel: x.roleLabel,
+        arch: x.arch,
+        trades: x.trades,
+        buyIrr: Math.round(x.buyIrr),
+        sellIrr: Math.round(x.sellIrr),
+        cvIrr: Math.round(x.cvIrr),
+        volumeIrr,
+        realizedIrr,
+        closedCostIrr,
+        marginPct
+      };
+    })
+    .sort((a, b) => b.realizedIrr - a.realizedIrr || b.volumeIrr - a.volumeIrr);
+
+  const netWeight = computeGoldWeightSummary(netQtyMap);
+  const duoWeightSummary = computeGoldWeightSummary(duoWeightByUnit);
+  const hasWeightActivity = Object.keys(netQtyMap).some(k => netQtyMap[k] !== 0 && ['g', 'cb', 'cn', 'cp'].includes(getUnitGroup(k))) ||
+    Object.keys(duoWeightByUnit).some(k => duoWeightByUnit[k] !== 0);
+
+  const realizedRounded = Math.round(totRealized);
+  const unrealizedRounded = Math.round(totUnrealized);
+
+  return {
+    byItem,
+    byPerson,
+    totals: {
+      realizedIrr: realizedRounded,
+      unrealizedIrr: unrealizedRounded,
+      netTotalIrr: realizedRounded + unrealizedRounded,
+      closedCostIrr: Math.round(totClosedCost),
+      closedRevIrr: Math.round(totClosedRev),
+      marginPct: totClosedCost > 0 ? Math.round((totRealized / totClosedCost) * 1000) / 10 : null,
+      buyIrr: Math.round(totBuyIrr),
+      sellIrr: Math.round(totSellIrr),
+      cvIrr: Math.round(totCvIrr),
+      tradeCount: totTrades,
+      hasAnyOpenPosition,
+      hasAllOpenPriced: unpricedOpenItems.length === 0,
+      unpricedOpenItems,
+      hasWeightActivity,
+      netWeight,
+      duoVarCount,
+      duoMoneyProfitIrr: Math.round(duoMoneyProfitIrr),
+      duoWeightByUnit,
+      duoWeightEq750: duoWeightSummary.e
+    }
+  };
+}
+
+function computePnlTimeSeries(gran, unitFilter) {
   const gMode = gran === 'month' ? 'month' : 'day';
+  const uFilter = unitFilter && unitFilter !== 'all' ? unitFilter : null;
   const stats = {}, buckets = {};
   LEDGER_STATE.tx
-    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
+    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr' && (!uFilter || t.d.it === uFilter))
     .sort((a, b) => a.t - b.t || a.id - b.id)
     .forEach(t => {
       const step = applyRealizedPnlStep(stats, t);
       if (!step) return;
-      const { deltaP, tot } = step;
+      const { deltaP, tot, closedCost, closedRev } = step;
       const dStr = formatJalaliIso(t.t);
       const bKey = gMode === 'month' ? dStr.slice(0, 7) : dStr;
       if (!buckets[bKey]) {
@@ -284,12 +550,15 @@ function computePnlTimeSeries(gran) {
           const mIdx = (+pts[1] || 1) - 1;
           label = (JALALI_MONTHS[mIdx] || pts[1]) + ' ' + toPersianDigits(pts[0]);
         }
-        buckets[bKey] = { key: bKey, label, pnlIrr: 0, trades: 0, buyIrr: 0, sellIrr: 0 };
+        buckets[bKey] = { key: bKey, label, pnlIrr: 0, trades: 0, buyIrr: 0, sellIrr: 0, cvIrr: 0, closedCostIrr: 0, closedRevIrr: 0 };
       }
       const bk = buckets[bKey];
       bk.pnlIrr += deltaP;
       bk.trades += 1;
-      if (t.v < 0) bk.buyIrr += tot;
+      bk.closedCostIrr += closedCost;
+      bk.closedRevIrr += closedRev;
+      if (t.k === 'cv') bk.cvIrr += tot;
+      else if (t.v < 0) bk.buyIrr += tot;
       else bk.sellIrr += tot;
     });
 
@@ -307,16 +576,30 @@ function computePnlTimeSeries(gran) {
         cumPnlIrr: Math.round(cum),
         trades: b.trades,
         buyIrr: Math.round(b.buyIrr),
-        sellIrr: Math.round(b.sellIrr)
+        sellIrr: Math.round(b.sellIrr),
+        cvIrr: Math.round(b.cvIrr),
+        closedCostIrr: Math.round(b.closedCostIrr),
+        closedRevIrr: Math.round(b.closedRevIrr),
+        marginPct: b.closedCostIrr > 0 ? Math.round((b.pnlIrr / b.closedCostIrr) * 1000) / 10 : null
       };
     });
 }
 
 function buildChartSyncPayload() {
   if (!LEDGER_STATE) return null;
-  const pnlMap = computeRealizedPnl();
-  let totalRealized = 0;
-  Object.keys(pnlMap).forEach(k => { totalRealized += pnlMap[k].p || 0; });
+  const comp = computeComprehensivePnl();
+  const unitSeries = {
+    all: {
+      daily: computePnlTimeSeries('day', 'all'),
+      monthly: computePnlTimeSeries('month', 'all')
+    }
+  };
+  comp.byItem.forEach(it => {
+    unitSeries[it.u] = {
+      daily: computePnlTimeSeries('day', it.u),
+      monthly: computePnlTimeSeries('month', it.u)
+    };
+  });
   const tMode = getThemePreference();
   const dark = tMode === 'dark' || (tMode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   return {
@@ -324,10 +607,18 @@ function buildChartSyncPayload() {
     shopName: getActiveShop().name,
     cur: LEDGER_STATE.cur || 'irt',
     theme: dark ? 'dark' : 'light',
+    todayJalali: getTodayJalali(),
+    hasMarketRates: hasAnyMarketRates(),
     txCount: LEDGER_STATE.tx.filter(t => !t.void).length,
-    totalRealizedIrr: Math.round(totalRealized),
-    daily: computePnlTimeSeries('day'),
-    monthly: computePnlTimeSeries('month')
+    totalRealizedIrr: comp.totals.realizedIrr,
+    daily: unitSeries.all.daily,
+    monthly: unitSeries.all.monthly,
+    unitSeries,
+    comprehensive: {
+      totals: comp.totals,
+      byItem: comp.byItem,
+      byPerson: comp.byPerson.slice(0, 20)
+    }
   };
 }
 

@@ -1033,16 +1033,24 @@ function renderMarketRatesFields() {
 }
 
 function renderPositionReportBody() {
-  const posMap = computeShopPosition(), pnlMap = computeRealizedPnl();
-  let tv = 0, tn = 0, tp = 0;
+  const posMap = computeShopPosition();
+  const comp = computeComprehensivePnl();
+  const totals = comp.totals;
+  let tv = 0, tn = 0;
   const sideLabel = v => !isSignificantMoney(v) ? 'سر به سر' : (v > 0 ? 'به نفع ما' : 'به نفع او');
   const sideCls = v => !isSignificantMoney(v) ? '' : (v > 0 ? 'd' : 'c');
   const pnlLabel = v => !isSignificantMoney(v) ? 'سر به سر' : (v > 0 ? 'سود' : 'زیان');
   const pnlCls = v => !isSignificantMoney(v) ? '' : (v > 0 ? 'd' : 'c');
+  const fmtSignedIrr = v => {
+    const rv = roundMoneyByCurrency(v);
+    const sig = isSignificantMoney(v);
+    const prefix = sig ? (rv > 0 ? '+' : '−') : '';
+    return `\u2066${prefix}${formatUnitAmount(rv, 'irr')}\u2069`;
+  };
 
   let h = '<div class="card"><div class="lbl">پوزیشن مغازه (خالص همه حساب‌ها)</div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
     (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
-      const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = computeUnitValueIrr(k, n);
+      const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = n === 0 ? 0 : computeUnitValueIrr(k, n);
       if (x != null) tv += x;
       else tn++;
       return `<tr><td data-label="واحد">${escapeHtml(u[1])}</td><td data-label="طلب ما" class="num d">${formatUnitAmount(a, k)}</td><td data-label="بدهی ما" class="num c">${formatUnitAmount(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${formatUnitAmount(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : formatUnitAmount(roundMoneyByCurrency(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
@@ -1050,15 +1058,127 @@ function renderPositionReportBody() {
 
   h += `</tbody></table></div>${hasAnyMarketRates() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${formatUnitAmount(roundMoneyByCurrency(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${formatNum(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
 
-  h += '<div class="card"><div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات</div><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود / زیان محقق</th></tr></thead><tbody>' +
-    (Object.keys(pnlMap).map(k => {
-      const r = pnlMap[k], dgt = getUnitMeta(k)[3];
-      const ac = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
-      tp += r.p;
-      return `<tr><td data-label="کالا">${k === 'g' ? 'طلا (آبشده)' : escapeHtml(getUnitMeta(k)[1])}</td><td data-label="خالص خرید−فروش" class="num">${formatUnitAmount(r.q, k)} <small>${r.q > 0 ? 'خرید خالص' : r.q < 0 ? 'فروش خالص' : 'تسویه'}</small></td><td data-label="میانگین قیمت" class="num">${formatUnitAmount(Math.round(ac * 10 ** dgt), 'irr')} <small>/ ${dgt === 3 ? 'گرم' : 'واحد'}${r.q < 0 ? ' (باز)' : ''}</small></td><td data-label="سود / زیان محقق" class="num ${pnlCls(r.p)}">${formatUnitAmount(roundMoneyByCurrency(r.p), 'irr')} <small>${pnlLabel(r.p)}</small></td></tr>`;
-    }).join('') || '<tr><td colspan="4"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
+  const unpricedNames = totals.unpricedOpenItems.map(x => x.name);
+  const hasAllOpenPriced = totals.hasAllOpenPriced;
+  const unrlText = !totals.hasAnyOpenPosition
+    ? formatUnitAmount(0, 'irr')
+    : (!hasAllOpenPriced && !totals.unrealizedIrr)
+      ? 'نرخ روز ثبت نشده'
+      : fmtSignedIrr(totals.unrealizedIrr);
+  const unrlCls = !totals.hasAnyOpenPosition || (!hasAllOpenPriced && !totals.unrealizedIrr)
+    ? ''
+    : pnlCls(totals.unrealizedIrr);
+  const unrlSub = !totals.hasAnyOpenPosition
+    ? 'بدون پوزیشن باز'
+    : !hasAllOpenPriced
+      ? `${toPersianDigits(unpricedNames.length)} کالا بدون نرخ روز`
+      : `ارزش‌گذاری با نرخ روز (${pnlLabel(totals.unrealizedIrr)})`;
 
-  return h + `</tbody></table></div><div class="b" style="margin-top:6px"><span>جمع سود و زیان</span><b class="num ${pnlCls(tp)}">${formatUnitAmount(roundMoneyByCurrency(tp), 'irr')} <small>${pnlLabel(tp)}</small></b></div><small>فقط سود و زیان محقق محاسبه می‌شود.</small></div>`;
+  const nw = totals.netWeight;
+  const nwEq = nw ? nw.e : 0;
+  const duoParts = Object.keys(totals.duoWeightByUnit || {})
+    .filter(uk => totals.duoWeightByUnit[uk])
+    .map(uk => `${totals.duoWeightByUnit[uk] > 0 ? '+' : '−'}${formatUnitAmount(totals.duoWeightByUnit[uk], uk)}`);
+
+  const kpi4Html = totals.hasWeightActivity
+    ? `<div class="kpi2-box fin-kpi">
+        <small>خالص کالایی معاملات (معادل ۷۵۰)</small>
+        <b class="num ${Math.abs(nwEq) < 1e-9 ? '' : (nwEq > 0 ? 'd' : 'c')}">${Math.abs(nwEq) < 1e-9 ? '۰ گرم (تسویه)' : `${nwEq > 0 ? '+' : '−'}${formatNum(Math.abs(nwEq))} گرم`}</b>
+        <small>${nwEq > 0 ? 'مازاد خرید کالا' : nwEq < 0 ? 'مازاد فروش (کسری)' : 'تراز وزنی متعادل'}</small>
+      </div>`
+    : `<div class="kpi2-box fin-kpi">
+        <small>حجم خرید و فروش</small>
+        <b class="num">${formatUnitAmount(roundMoneyByCurrency(totals.sellIrr + totals.buyIrr), 'irr')}</b>
+        <small>${toPersianDigits(totals.tradeCount)} معامله قیمت‌گذاری‌شده</small>
+      </div>`;
+
+  const kpiGrid = `<div class="fin-kpi-grid" style="margin-top:8px">
+    <div class="kpi2-box fin-kpi ${pnlCls(totals.realizedIrr)}">
+      <small>سود / زیان محقق</small>
+      <b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)}</b>
+      <small>${totals.marginPct != null ? `حاشیه سود: ${totals.marginPct > 0 ? '+' : ''}${toPersianDigits(totals.marginPct)}٪` : pnlLabel(totals.realizedIrr)}</small>
+    </div>
+    <div class="kpi2-box fin-kpi ${unrlCls}">
+      <small>سود / زیان شناور (نرخ روز)</small>
+      <b class="num ${unrlCls}">${unrlText}</b>
+      <small>${unrlSub}</small>
+    </div>
+    <div class="kpi2-box fin-kpi ${pnlCls(totals.netTotalIrr)}">
+      <small>سود خالص کل (محقق + شناور)</small>
+      <b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)}</b>
+      <small>${totals.hasAnyOpenPosition && !hasAllOpenPriced ? 'نیازمند تکمیل نرخ روز' : `${pnlLabel(totals.netTotalIrr)} جامع`}</small>
+    </div>
+    ${kpi4Html}
+  </div>`;
+
+  const duoStrip = totals.duoVarCount > 0
+    ? `<div class="fin-substrip">
+        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoParts.length ? `تفاوت کالایی <b class="num ${totals.duoWeightEq750 >= 0 ? 'd' : 'c'}">${escapeHtml(duoParts.join(' · '))}</b>` : ''}</span>
+        ${isSignificantMoney(totals.duoMoneyProfitIrr) ? `<span class="num">تفاوت پولی: <b class="${pnlCls(totals.duoMoneyProfitIrr)}">${fmtSignedIrr(totals.duoMoneyProfitIrr)}</b></span>` : ''}
+      </div>`
+    : '';
+
+  const unpricedWarn = unpricedNames.length
+    ? `<div class="fin-warn"><span>برای محاسبه سود/زیان شناور پوزیشن باز <b>${escapeHtml(unpricedNames.join('، '))}</b> نرخ روز ثبت نشده است.</span><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت نرخ روز</button></div>`
+    : '';
+
+  h += `<div class="card">
+    <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان جامع معاملات</div><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></div>
+    ${kpiGrid}${duoStrip}${unpricedWarn}
+    <div class="tbl-wrap" style="margin-top:8px"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود محقق</th><th>سود شناور (نرخ روز)</th><th>جمع کل</th></tr></thead><tbody>` +
+    (comp.byItem.map(it => {
+      const mTxt = it.marginPct != null ? ` (${it.marginPct > 0 ? '+' : ''}${toPersianDigits(it.marginPct)}٪)` : '';
+      const unrlCell = it.netQ === 0
+        ? '<small>۰ (بسته)</small>'
+        : (it.unrealizedIrr == null
+          ? '<small>ثبت نشده</small>'
+          : `<span class="${pnlCls(it.unrealizedIrr)}">${fmtSignedIrr(it.unrealizedIrr)}</span>`);
+      return `<tr>
+        <td data-label="کالا">${escapeHtml(it.name)}</td>
+        <td data-label="خالص خرید−فروش" class="num">${escapeHtml(it.netQFmt)} <small>${it.netQ > 0 ? 'خرید خالص' : it.netQ < 0 ? 'فروش خالص' : 'تسویه'}</small></td>
+        <td data-label="میانگین قیمت" class="num">${formatUnitAmount(it.avgPriceIrr, 'irr')} <small>/ ${it.dec === 3 ? 'گرم' : 'واحد'}${it.netQ < 0 ? ' (باز)' : ''}</small></td>
+        <td data-label="سود محقق" class="num ${pnlCls(it.realizedIrr)}">${fmtSignedIrr(it.realizedIrr)} <small>${pnlLabel(it.realizedIrr)}${mTxt}</small></td>
+        <td data-label="سود شناور (نرخ روز)" class="num">${unrlCell}</td>
+        <td data-label="جمع کل" class="num ${pnlCls(it.totalIrr)}"><b>${fmtSignedIrr(it.totalIrr)}</b></td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="6"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
+
+  h += `</tbody></table></div>
+    <div class="b" style="margin-top:8px"><span>جمع سود و زیان محقق</span><b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)} <small>${pnlLabel(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${toPersianDigits(totals.marginPct)}٪` : ''}</small></b></div>
+    ${totals.hasAnyOpenPosition && (hasAllOpenPriced || totals.unrealizedIrr !== 0) ? `<div class="b"><span>جمع سود و زیان کل (محقق + شناور)</span><b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)} <small>${pnlLabel(totals.netTotalIrr)}</small></b></div>` : ''}
+    <small>سود محقق بر اساس میانگین موزون معاملات بسته‌شده و سود شناور با مقایسه مانده باز و نرخ روز محاسبه می‌شود.</small>
+  </div>`;
+
+  if (comp.byPerson.length) {
+    const topPeople = comp.byPerson.slice(0, 12);
+    const maxPersonMag = topPeople.reduce((mx, x) => Math.max(mx, Math.abs(x.realizedIrr), x.volumeIrr > 0 ? 1 : 0), 1);
+    h += `<div class="card">
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">پُرسودترین و پُرحجم‌ترین طرف‌های حساب</div><small>${toPersianDigits(comp.byPerson.length)} طرف معامله</small></div>
+      <div class="fin-bars">
+        ${topPeople.map(p => {
+          const hasPnl = isSignificantMoney(p.realizedIrr);
+          const mag = hasPnl ? Math.abs(p.realizedIrr) : p.volumeIrr;
+          const baseMax = hasPnl ? Math.max(1, topPeople.reduce((m, x) => Math.max(m, Math.abs(x.realizedIrr)), 1)) : maxPersonMag;
+          const pct = Math.max(4, Math.round((mag / baseMax) * 100));
+          const cls = hasPnl ? pnlCls(p.realizedIrr) : 'ac';
+          return `<button type="button" class="fin-bar-btn" onclick="navigateTo('person',${p.id})">
+            <div class="fin-bar-head">
+              <span class="fin-bar-name">${escapeHtml(p.name)} <span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(p.roleLabel)}</span></span>
+              <span class="num fin-bar-num ${cls}"><b>${fmtSignedIrr(p.realizedIrr)}</b>${p.marginPct != null ? ` <small>(${toPersianDigits(p.marginPct)}٪)</small>` : ''}<span class="fin-bar-chev" aria-hidden="true">‹</span></span>
+            </div>
+            <div class="fin-pm-stats">
+              <span>${toPersianDigits(p.trades)} معامله</span>
+              ${p.buyIrr > 0 ? `<span class="num">خرید: ${formatUnitAmount(roundMoneyByCurrency(p.buyIrr), 'irr')}</span>` : ''}
+              ${p.sellIrr > 0 ? `<span class="num">فروش: ${formatUnitAmount(roundMoneyByCurrency(p.sellIrr), 'irr')}</span>` : ''}
+            </div>
+            <div class="fin-bar-track"><div class="fin-bar-fill ${cls}" style="width:${pct}%"></div></div>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  return h;
 }
 
 function renderChecksReportBody() {
@@ -1132,14 +1252,17 @@ function renderFinancialAnalysisBody() {
   const fin = computeFinancialAnalysis(FIN_REPORT_SCOPE);
   const fmtAmt = v => fin.unit === 'irr'
     ? formatUnitAmount(roundMoneyByCurrency(v), 'irr')
-    : (Math.abs(v) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم';
-  const scopes = [['all', 'ارزش کل'], ['irr', 'پول'], ['gold', 'طلا (گرم)'], ['coins', 'سکه و پارسیان'], ['fx', 'ارزها']];
+    : (Math.abs(v) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + (fin.scope === 'coins' ? ' گرم (۷۵۰)' : ' گرم');
+  const scopes = [['all', 'ارزش کل'], ['irr', 'پول'], ['gold', 'طلا (گرم)'], ['coins', 'سکه و پارسیان (معادل ۷۵۰)'], ['fx', 'ارزها']];
   const maxDeb = fin.debtors.length ? fin.debtors[0].val : 1;
   const maxCred = fin.creditors.length ? fin.creditors[0].val : 1;
   const maxRole = fin.byRole.reduce((mx, r) => Math.max(mx, r.receivable, r.payable), 1);
-  const maxPm = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.totalIrr), 1);
+  const maxPmDir = fin.byPaymentMethod.reduce((mx, x) => Math.max(mx, x.recvIrr || 0, x.payIrr || 0), 1);
+  const chk = fin.upcomingChecks || { buckets: [], totalCount: 0, totalRecvIrr: 0, totalPayIrr: 0, netIrr: 0, overdueCount: 0 };
+  const maxChkDir = chk.buckets.reduce((mx, b) => Math.max(mx, b.recvIrr || 0, b.payIrr || 0), 1);
   const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
   const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
+  if ((fin.txMix.open || 0) > 0) mixList.push(['open', 'مانده اول دوره', 'var(--mut)']);
 
   const renderPersonBarList = (list, maxVal, sideCls, emptyTxt) => {
     if (!list.length) return `<small>${emptyTxt}</small>`;
@@ -1208,16 +1331,24 @@ function renderFinancialAnalysisBody() {
 
   <div class="fin-charts-grid">
     <div class="card">
-      <div class="lbl">تحلیل روش‌های دریافت و پرداخت پول</div>
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">تحلیل روش‌های دریافت و پرداخت پول</div></div>
+      <div class="fin-chk-leg">
+        <span class="fin-chk-leg-it"><span class="fin-dot d"></span>دریافتی (ورودی)</span>
+        <span class="fin-chk-leg-it"><span class="fin-dot c"></span>پرداختی (خروجی)</span>
+      </div>
       <div class="fin-bars">
         ${fin.byPaymentMethod.map(pm => {
-          const wPct = maxPm > 0 && pm.totalIrr > 0 ? Math.max(4, Math.round((pm.totalIrr / maxPm) * 100)) : 0;
+          const wRecv = maxPmDir > 0 && pm.recvIrr > 0 ? Math.max(4, Math.round((pm.recvIrr / maxPmDir) * 100)) : 0;
+          const wPay = maxPmDir > 0 && pm.payIrr > 0 ? Math.max(4, Math.round((pm.payIrr / maxPmDir) * 100)) : 0;
           return `<div class="fin-bar-item">
             <div class="fin-bar-head">
               <b>${escapeHtml(pm.pm)}</b>
-              <span class="num"><small>${toPersianDigits(pm.count)} مورد · </small><b>${formatUnitAmount(roundMoneyByCurrency(pm.totalIrr), 'irr')}</b></span>
+              <span class="num"><small>${toPersianDigits(pm.count)} مورد · جمع </small><b>${formatUnitAmount(roundMoneyByCurrency(pm.totalIrr), 'irr')}</b></span>
             </div>
-            <div class="fin-bar-track"><div class="fin-bar-fill ac" style="width:${wPct}%"></div></div>
+            <div class="fin-dual-bars">
+              <div class="fin-dual-line"><span class="d num">دریافت: ${formatUnitAmount(roundMoneyByCurrency(pm.recvIrr), 'irr')}</span><div class="fin-bar-track"><div class="fin-bar-fill d" style="width:${wRecv}%"></div></div></div>
+              <div class="fin-dual-line"><span class="c num">پرداخت: ${formatUnitAmount(roundMoneyByCurrency(pm.payIrr), 'irr')}</span><div class="fin-bar-track"><div class="fin-bar-fill c" style="width:${wPay}%"></div></div></div>
+            </div>
           </div>`;
         }).join('')}
       </div>
@@ -1235,6 +1366,40 @@ function renderFinancialAnalysisBody() {
         }).join('')}
       </div>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">نقدینگی چک‌های در جریان بر اساس سررسید</div>
+      <button type="button" class="sm" onclick="REPORT_TAB='chq';renderApp()">دفتر چک‌ها (${toPersianDigits(chk.totalCount)})</button>
+    </div>
+    ${chk.totalCount === 0
+      ? '<small>هیچ چک در جریانی ثبت نشده است.</small>'
+      : `<div class="fin-kpi-grid">
+          <div class="kpi2-box fin-kpi d"><small>چک‌های دریافتی در جریان</small><b class="num d">${formatUnitAmount(roundMoneyByCurrency(chk.totalRecvIrr), 'irr')}</b></div>
+          <div class="kpi2-box fin-kpi c"><small>چک‌های پرداختی در جریان</small><b class="num c">${formatUnitAmount(roundMoneyByCurrency(chk.totalPayIrr), 'irr')}</b></div>
+          <div class="kpi2-box fin-kpi ${chk.netIrr > 0 ? 'd' : chk.netIrr < 0 ? 'c' : ''}"><small>خالص نقدینگی چک‌ها</small><b class="num ${chk.netIrr > 0 ? 'd' : chk.netIrr < 0 ? 'c' : ''}">\u2066${chk.netIrr > 0 ? '+' : chk.netIrr < 0 ? '−' : ''}${formatUnitAmount(roundMoneyByCurrency(chk.netIrr), 'irr')}\u2069</b></div>
+          <div class="kpi2-box fin-kpi ${chk.overdueCount > 0 ? 'c' : ''}"><small>چک‌های سررسید گذشته</small><b class="num ${chk.overdueCount > 0 ? 'c' : ''}">${toPersianDigits(chk.overdueCount)} فقره</b></div>
+        </div>
+        <div class="fin-chk-list">
+          ${chk.buckets.map(bk => {
+            const wR = maxChkDir > 0 && bk.recvIrr > 0 ? Math.max(4, Math.round((bk.recvIrr / maxChkDir) * 100)) : 0;
+            const wP = maxChkDir > 0 && bk.payIrr > 0 ? Math.max(4, Math.round((bk.payIrr / maxChkDir) * 100)) : 0;
+            const netSig = isSignificantMoney(bk.netIrr);
+            const netCls = netSig ? (bk.netIrr > 0 ? 'd' : 'c') : '';
+            const netStr = `\u2066${netSig ? (bk.netIrr > 0 ? '+' : '−') : ''}${formatUnitAmount(roundMoneyByCurrency(bk.netIrr), 'irr')}\u2069`;
+            return `<div class="fin-chk-row${bk.key === 'overdue' && bk.count > 0 ? ' overdue' : ''}">
+              <div class="fin-bar-head">
+                <span class="fin-bar-name">${escapeHtml(bk.label)} <small>(${toPersianDigits(bk.count)} فقره)</small></span>
+                <span class="num ${netCls}">خالص: <b>${netStr}</b></span>
+              </div>
+              <div class="fin-dual-bars">
+                <div class="fin-dual-line"><span class="d num">دریافتی (${toPersianDigits(bk.recvCount)}): ${formatUnitAmount(roundMoneyByCurrency(bk.recvIrr), 'irr')}</span><div class="fin-bar-track"><div class="fin-bar-fill d" style="width:${wR}%"></div></div></div>
+                <div class="fin-dual-line"><span class="c num">پرداختی (${toPersianDigits(bk.payCount)}): ${formatUnitAmount(roundMoneyByCurrency(bk.payIrr), 'irr')}</span><div class="fin-bar-track"><div class="fin-bar-fill c" style="width:${wP}%"></div></div></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`}
   </div>`;
 }
 

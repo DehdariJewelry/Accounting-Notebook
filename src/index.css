@@ -276,3 +276,43 @@
     display: none;
   }
 }
+
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  body[data-pnl-modal="1"] {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  body[data-pnl-modal="1"] iframe,
+  body[data-pnl-modal="1"] .no-print {
+    display: none !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-backdrop {
+    position: static !important;
+    inset: auto !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    display: block !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-dialog {
+    max-height: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+  body[data-pnl-modal="1"] .pnl-print-scroll {
+    overflow: visible !important;
+  }
+}
+

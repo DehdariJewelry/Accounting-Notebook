@@ -979,6 +979,14 @@ small, .wd { color: var(--mut); }
 .fin-role-row { padding: 9px 11px; border-radius: 10px; background: var(--hd); display: flex; flex-direction: column; gap: 6px; }
 .fin-dual-bars { display: flex; flex-direction: column; gap: 5px; }
 .fin-dual-line { display: grid; grid-template-columns: minmax(112px, 42%) minmax(0, 1fr); align-items: center; gap: 10px; font-size: 12px; }
+.fin-substrip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 11px; margin: 6px 0; border-radius: 10px; background: var(--hd); border: 1px solid var(--bd); font-size: 12.5px; }
+.fin-pm-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; margin-bottom: 2px; }
+.fin-chk-list { display: flex; flex-direction: column; gap: 8px; }
+.fin-chk-row { padding: 9px 11px; border-radius: 10px; background: var(--hd); border: 1px solid transparent; display: flex; flex-direction: column; gap: 6px; }
+.fin-chk-row.overdue { border-color: color-mix(in srgb, var(--c) 45%, var(--bd)); background: color-mix(in srgb, var(--c) 6%, var(--hd)); }
+.fin-chk-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.fin-chk-leg { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--mut); margin-bottom: 4px; }
+.fin-chk-leg-it { display: inline-flex; align-items: center; gap: 5px; }
 
 @media (min-width: 460px) {
   .subbar-actions { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: stretch; }

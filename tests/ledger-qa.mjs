@@ -1752,3 +1752,199 @@ test('T26: Multi-item batch edit resets d.cl on replaced check, preserves filled
 
 
 
+
+test('T26: Analytics excludes bounced checks/aux rows, reconciles txMix, and builds exact daily/monthly PnL time series', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = () => Promise.resolve();
+      showConfirm = () => Promise.resolve(true);
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'همکار یک', ob: { st: 'zero' } },
+        { id: 2, name: 'همکار دو', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      const d1 = parseJalaliDate('1405/09/01', 0);
+      const d2 = parseJalaliDate('1405/09/10', 0);
+      const d3 = parseJalaliDate('1405/10/02', 0);
+
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: d1, k: 'buy', p: 1, u: 'irr', v: -400000000, d: { it: 'g', q: 10000, r: 40000000, rcvG: 2 } },
+        { id: 2, g: 1, t: d1 + 1, k: 'buy', p: 1, u: 'g', v: 10000, d: { lg: 1 } },
+        { id: 3, g: 2, t: d1 + 2, k: 'recv', p: 1, u: 'g', v: -10000, d: { autoRcv: 1, linkBuyG: 1 } },
+        { id: 4, g: 3, t: d2, k: 'sell', p: 2, u: 'irr', v: 220000000, d: { it: 'g', q: 5000, r: 44000000 } },
+        { id: 5, g: 3, t: d2 + 1, k: 'sell', p: 2, u: 'g', v: -5000, d: { lg: 1 } },
+        { id: 6, g: 4, t: d3, k: 'sell', p: 2, u: 'irr', v: 190000000, d: { it: 'g', q: 5000, r: 38000000 } },
+        { id: 7, g: 4, t: d3 + 1, k: 'sell', p: 2, u: 'g', v: -5000, d: { lg: 1 } },
+        { id: 8, g: 5, t: d2 + 5, k: 'recv', p: 1, u: 'irr', v: -50000000, d: { pm: 'چک', ck: '111', cd: d3 } },
+        { id: 9, g: 6, t: d2 + 6, k: 'recv', p: 2, u: 'irr', v: -30000000, d: { pm: 'چک', ck: '222', cd: d3 } },
+        { id: 10, g: 7, t: d3 + 10, k: 'pay', p: 1, u: 'g', v: 10000, d: {} }
+      ];
+      LEDGER_STATE.n = 20;
+      await markCheckBounced(9);
+
+      const fin = computeFinancialAnalysis('all');
+      const mixSum = Object.values(fin.txMix).reduce((a, b) => a + b, 0);
+      const checkPm = (fin.byPaymentMethod || []).find(x => x.pm === 'چک');
+
+      const pnlMap = computeRealizedPnl();
+      const daily = computePnlTimeSeries('day');
+      const monthly = computePnlTimeSeries('month');
+      const chartPayload = buildChartSyncPayload();
+      const posHtml = renderPositionReportBody();
+
+      return {
+        activeTxCount: fin.activeTxCount,
+        mixSum,
+        recvCount: fin.txMix.recv,
+        payCount: fin.txMix.pay,
+        buyCount: fin.txMix.buy,
+        sellCount: fin.txMix.sell,
+        checkCount: checkPm ? checkPm.count : -1,
+        checkTotal: checkPm ? checkPm.totalIrr : -1,
+        goldPnl: pnlMap.g ? Math.round(pnlMap.g.p) : null,
+        goldNetQ: pnlMap.g ? pnlMap.g.q : null,
+        dailyLen: daily.length,
+        monthlyLen: monthly.length,
+        dailyPnls: daily.map(d => d.pnlIrr),
+        dailyCum: daily.map(d => d.cumPnlIrr),
+        monthlyPnls: monthly.map(m => m.pnlIrr),
+        payloadTotal: chartPayload.totalRealizedIrr,
+        posZeroGoldNoRateWarn: posHtml.includes('بدون نرخ')
+      };
+    })();
+  `);
+
+  assert.equal(res.buyCount, 1);
+  assert.equal(res.sellCount, 2);
+  assert.equal(res.recvCount, 2);
+  assert.equal(res.payCount, 1);
+  assert.equal(res.activeTxCount, res.mixSum);
+  assert.equal(res.checkCount, 1);
+  assert.equal(res.checkTotal, 50000000);
+  assert.equal(res.goldPnl, 10000000);
+  assert.equal(res.goldNetQ, 0);
+  assert.equal(res.dailyLen, 3);
+  assert.equal(res.monthlyLen, 2);
+  assert.equal(JSON.stringify(res.dailyPnls), JSON.stringify([0, 20000000, -10000000]));
+  assert.equal(JSON.stringify(res.dailyCum), JSON.stringify([0, 20000000, 10000000]));
+  assert.equal(JSON.stringify(res.monthlyPnls), JSON.stringify([20000000, -10000000]));
+  assert.equal(res.payloadTotal, 10000000);
+  assert.equal(res.posZeroGoldNoRateWarn, false);
+});
+
+test('T27: comprehensive analytics — unrealized PnL (long & short), margin %, duoVar deduplication, partner ranking, and upcoming checks timeline', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'همکار طلا', role: 'goldsmith', ob: { st: 'zero' } },
+        { id: 2, name: 'مشتری خریدار', role: 'customer', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      // نرخ روز طلای متفرقه (gm) = ۴۸٬۰۰۰٬۰۰۰ و سکه تمام بهار (cb1) = ۵۰۰٬۰۰۰٬۰۰۰
+      LEDGER_STATE.rt = { gm: 48000000, cb1: 500000000 };
+
+      const now = Date.now();
+      const dayMs = 86400000;
+      const d1 = now - 5 * dayMs;
+      const d2 = now - 2 * dayMs;
+      const d3 = now - 1 * dayMs;
+
+      LEDGER_STATE.tx = [
+        // خرید ۲ عدد سکه به مبلغ هر عدد ۴۰۰٬۰۰۰٬۰۰۰ (جمع ۸۰۰٬۰۰۰٬۰۰۰)
+        { id: 1, g: 1, t: d1, k: 'buy', p: 1, u: 'irr', v: -800000000, d: { it: 'cb1', q: 2, r: 400000000 } },
+        { id: 2, g: 1, t: d1 + 1, k: 'buy', p: 1, u: 'cb1', v: 2, d: { lg: 1 } },
+        // فروش ۱ عدد سکه به مبلغ ۴۵۰٬۰۰۰٬۰۰۰ -> سود محقق ۵۰٬۰۰۰٬۰۰۰ (حاشیه ۱۲٫۵٪)؛ ۱ عدد باز با نرخ ۵۰۰٬۰۰۰٬۰۰۰ -> سود شناور ۱۰۰٬۰۰۰٬۰۰۰
+        { id: 3, g: 2, t: d2, k: 'sell', p: 2, u: 'irr', v: 450000000, d: { it: 'cb1', q: 1, r: 450000000 } },
+        { id: 4, g: 2, t: d2 + 1, k: 'sell', p: 2, u: 'cb1', v: -1, d: { lg: 1 } },
+        // فروش استقراضی (شورت) ۵ گرم متفرقه به قیمت هر گرم ۵۰٬۰۰۰٬۰۰۰ (جمع ۲۵۰٬۰۰۰٬۰۰۰)؛ نرخ روز ۴۸٬۰۰۰٬۰۰۰ -> سود شناور ۱۰٬۰۰۰٬۰۰۰
+        { id: 5, g: 3, t: d2 + 2, k: 'sell', p: 2, u: 'irr', v: 250000000, d: { it: 'gm', q: 5000, r: 50000000 } },
+        { id: 6, g: 3, t: d2 + 3, k: 'sell', p: 2, u: 'gm', v: -5000, d: { lg: 1 } },
+        // معامله دوطرفه متغیر طلای آبشده با ۰٫۵ گرم سود وزنی و ۲۰٬۰۰۰٬۰۰۰ تفاوت پولی (تکرار روی هر دو سند نباید دوبرابر حساب شود)
+        { id: 7, g: 4, t: d3, k: 'buy', p: 1, u: 'irr', v: -200000000, d: { it: 'g', q: 5000, r: 40000000, linkP: 2, linkG: 5, duo: 1, duoVar: 1, qpf: 500, pf: 20000000 } },
+        { id: 8, g: 4, t: d3 + 1, k: 'buy', p: 1, u: 'g', v: 5000, d: { lg: 1, duo: 1 } },
+        { id: 9, g: 5, t: d3 + 2, k: 'sell', p: 2, u: 'irr', v: 220000000, d: { it: 'g', q: 4500, r: 48888889, linkP: 1, linkG: 4, duo: 1, duoVar: 1, qpf: 500, pf: 20000000 } },
+        { id: 10, g: 5, t: d3 + 3, k: 'sell', p: 2, u: 'g', v: -4500, d: { lg: 1, duo: 1 } },
+        // چک‌های در جریان با سررسیدهای متفاوت + ۱ چک وصول‌شده + ۱ چک برگشتی
+        { id: 11, g: 6, t: d1, k: 'recv', p: 2, u: 'irr', v: -100000000, d: { pm: 'چک', ck: 'C1', cd: now - 2 * dayMs } },
+        { id: 12, g: 7, t: d1, k: 'pay', p: 1, u: 'irr', v: 40000000, d: { pm: 'چک', ck: 'C2', cd: now + 3 * dayMs } },
+        { id: 13, g: 8, t: d1, k: 'recv', p: 2, u: 'irr', v: -70000000, d: { pm: 'چک', ck: 'C3', cd: now + 15 * dayMs } },
+        { id: 14, g: 9, t: d1, k: 'pay', p: 1, u: 'irr', v: 25000000, d: { pm: 'چک', ck: 'C4', cd: now + 45 * dayMs } },
+        { id: 15, g: 10, t: d1, k: 'recv', p: 2, u: 'irr', v: -99000000, d: { pm: 'چک', ck: 'C5', cd: now + 2 * dayMs, cl: 1 } },
+        { id: 16, g: 11, t: d1, k: 'recv', p: 2, u: 'irr', v: -88000000, d: { pm: 'چک', ck: 'C6', cd: now + 2 * dayMs, bn: 1 } }
+      ];
+
+      const comp = computeComprehensivePnl();
+      const cb1 = comp.byItem.find(x => x.u === 'cb1');
+      const gm = comp.byItem.find(x => x.u === 'gm');
+      const gItem = comp.byItem.find(x => x.u === 'g');
+      const fin = computeFinancialAnalysis('all');
+      const chk = fin.upcomingChecks;
+      const payload = buildChartSyncPayload();
+      const posHtml = renderPositionReportBody();
+      const finHtml = renderFinancialAnalysisBody();
+
+      return {
+        cb1Realized: cb1.realizedIrr,
+        cb1Unrealized: cb1.unrealizedIrr,
+        cb1Margin: cb1.marginPct,
+        gmUnrealized: gm.unrealizedIrr,
+        gRealized: gItem.realizedIrr,
+        gUnrealizedNull: gItem.unrealizedIrr === null,
+        duoVarCount: comp.totals.duoVarCount,
+        duoWeightG: comp.totals.duoWeightByUnit.g,
+        duoMoneyProfit: comp.totals.duoMoneyProfitIrr,
+        totRealized: comp.totals.realizedIrr,
+        totUnrealized: comp.totals.unrealizedIrr,
+        totNet: comp.totals.netTotalIrr,
+        topPersonId: comp.byPerson[0] ? comp.byPerson[0].id : 0,
+        topPersonRealized: comp.byPerson[0] ? comp.byPerson[0].realizedIrr : 0,
+        chkTotalCount: chk.totalCount,
+        chkTotalRecv: chk.totalRecvIrr,
+        chkTotalPay: chk.totalPayIrr,
+        chkNet: chk.netIrr,
+        chkOverdueCount: chk.overdueCount,
+        chkOverdueNet: chk.overdueNetIrr,
+        unitSeriesKeys: Object.keys(payload.unitSeries || {}).sort(),
+        hasPosUnrealizedUi: posHtml.includes('سود / زیان شناور (نرخ روز)'),
+        hasPartnerRankUi: posHtml.includes('پُرسودترین و پُرحجم‌ترین طرف‌های حساب'),
+        hasChecksTimelineUi: finHtml.includes('نقدینگی چک‌های در جریان بر اساس سررسید'),
+        hasPmDualBars: finHtml.includes('دریافت:') && finHtml.includes('پرداخت:')
+      };
+    })();
+  `);
+
+  assert.equal(res.cb1Realized, 50000000);
+  assert.equal(res.cb1Unrealized, 100000000);
+  assert.equal(res.cb1Margin, 12.5);
+  assert.equal(res.gmUnrealized, 10000000);
+  assert.equal(res.gRealized, 40000000);
+  assert.equal(res.gUnrealizedNull, true);
+  assert.equal(res.duoVarCount, 1);
+  assert.equal(res.duoWeightG, 500);
+  assert.equal(res.duoMoneyProfit, 20000000);
+  assert.equal(res.totRealized, 90000000);
+  assert.equal(res.totUnrealized, 110000000);
+  assert.equal(res.totNet, 200000000);
+  assert.equal(res.topPersonId, 2);
+  assert.equal(res.topPersonRealized, 90000000);
+  assert.equal(res.chkTotalCount, 4);
+  assert.equal(res.chkTotalRecv, 170000000);
+  assert.equal(res.chkTotalPay, 65000000);
+  assert.equal(res.chkNet, 105000000);
+  assert.equal(res.chkOverdueCount, 1);
+  assert.equal(res.chkOverdueNet, 100000000);
+  assert.equal(JSON.stringify(res.unitSeriesKeys), JSON.stringify(['all', 'cb1', 'g', 'gm']));
+  assert.equal(res.hasPosUnrealizedUi, true);
+  assert.equal(res.hasPartnerRankUi, true);
+  assert.equal(res.hasChecksTimelineUi, true);
+  assert.equal(res.hasPmDualBars, true);
+});
+
