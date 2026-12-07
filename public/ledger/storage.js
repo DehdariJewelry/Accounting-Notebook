@@ -92,6 +92,13 @@ function sanitizeLedgerState(stateObj) {
           return;
         }
       }
+      if (u[0] === 'ag' || u[0] === 'agb' || u[0] === 'agm') {
+        const irrIdx = stateObj.units.findIndex(x => x[0] === 'irr');
+        if (irrIdx >= 0) {
+          stateObj.units.splice(irrIdx, 0, u.slice());
+          return;
+        }
+      }
       stateObj.units.push(u.slice());
     }
   });
@@ -164,6 +171,16 @@ function sanitizeLedgerState(stateObj) {
       if (t.d.b != null) {
         const cleanBabat = String(t.d.b).replace(/[<>&"`']/g, '').trim().slice(0, 120);
         if (cleanBabat) t.d.b = cleanBabat; else delete t.d.b;
+      }
+      if (t.d.sb && Array.isArray(t.d.sb.items)) {
+        t.d.sb.items = t.d.sb.items
+          .filter(it => it && isFiniteNum(it.c) && +it.c > 0 && isFiniteNum(it.w) && +it.w > 0)
+          .map(it => ({
+            c: Math.round(+it.c),
+            w: Math.round(+it.w * 1000) / 1000,
+            br: String(it.br || '').replace(/[<>&"`']/g, '').trim().slice(0, 40)
+          }));
+        if (!t.d.sb.items.length) delete t.d.sb;
       }
       if (t.doc != null) {
         const cleanDoc = stripHtmlChars(toLatin(t.doc)).trim().slice(0, 32);

@@ -18,7 +18,8 @@ const getCurrencyFactor = () => LEDGER_STATE.cur === 'irt' ? 10 : 1;
 const getCurrencyName = () => LEDGER_STATE.cur === 'irt' ? 'تومان' : 'ریال';
 const getMizanDivisor = () => LEDGER_STATE.dv || DEFAULT_MIZAN_DIVISOR; // مظنه (قیمت مثقال ۷۰۵) ÷ ضریب = قیمت هر گرم ۷۵۰
 const getDisplayDecimals = () => (LEDGER_STATE && LEDGER_STATE.dp === 2) ? 2 : 3; // تعداد ارقام اعشار نمایشی (۲ یا ۳؛ بدون اثر بر ذخیره و محاسبات)
-const getUnitGroup = k => (k === 'g' || k === 'gm') ? 'g' : (/^cb/.test(k) || k === 'c4') ? 'cb' : /^cn/.test(k) ? 'cn' : k === 'cp' ? 'cp' : k === 'irr' ? 'cash' : 'm';
+const getUnitGroup = k => (k === 'g' || k === 'gm') ? 'g' : (/^cb/.test(k) || k === 'c4') ? 'cb' : /^cn/.test(k) ? 'cn' : k === 'cp' ? 'cp' : (k === 'ag' || k === 'agb' || k === 'agm') ? 'sv' : k === 'irr' ? 'cash' : 'm';
+const isSilverUnit = k => getUnitGroup(k) === 'sv';
 const formatNum = n => n.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() });
 
 const formatUnitAmount = (v, k) => {
@@ -508,7 +509,38 @@ const renderWeightSummaryHtml = balMap => {
     .filter(x => Math.abs(x[1]) > 1e-9)
     .map(x => `<div class="b"><span>${x[0]}</span><span class="num">${formatNum(Math.abs(x[1]))} گرم <small>${formatBalanceDirection(x[1])}</small></span></div>`)
     .join('');
-  return `<details class="wdt"><summary><span>وزن کل خالص: <b class="num">${formatNum(Math.abs(w.g))} گرم</b></span>${Math.abs(w.g) > 1e-9 ? '<small>' + formatBalanceDirection(w.g) + '</small>' : ''}</summary>${parts}<div class="b"><span>معادل ۷۵۰</span><b class="num">${formatNum(Math.abs(w.e))} گرم</b></div></details>`;
+  return `<details class="wdt"><summary><span>وزن کل خالص طلا: <b class="num">${formatNum(Math.abs(w.g))} گرم</b></span>${Math.abs(w.g) > 1e-9 ? '<small>' + formatBalanceDirection(w.g) + '</small>' : ''}</summary>${parts}<div class="b"><span>معادل ۷۵۰</span><b class="num">${formatNum(Math.abs(w.e))} گرم</b></div></details>`;
+};
+
+function computeSilverWeightSummary(balMap) {
+  const res = { ag: 0, agb: 0, agm: 0, g: 0, e: 0 };
+  for (const k in balMap) {
+    const v = balMap[k];
+    if (!v) continue;
+    if (k === 'ag') {
+      res.ag += v / 1000;
+      res.e += v / 1000;
+    } else if (k === 'agb') {
+      res.agb += v / 1000;
+      res.e += v / 1000;
+    } else if (k === 'agm') {
+      res.agm += v / 1000;
+      res.e += (v / 1000) * 925 / 999;
+    }
+  }
+  res.g = res.ag + res.agb + res.agm;
+  res.e = Math.round(res.e * 1000) / 1000;
+  return res;
+}
+
+const renderSilverWeightSummaryHtml = balMap => {
+  if (!Object.keys(balMap).some(k => balMap[k] && getUnitGroup(k) === 'sv')) return '';
+  const w = computeSilverWeightSummary(balMap);
+  const parts = [['ساچمه / آبشده نقره (۹۹۹)', w.ag], ['شمش نقره (۹۹۹)', w.agb], ['نقره متفرقه (۹۲۵)', w.agm]]
+    .filter(x => Math.abs(x[1]) > 1e-9)
+    .map(x => `<div class="b"><span>${x[0]}</span><span class="num">${formatNum(Math.abs(x[1]))} گرم <small>${formatBalanceDirection(x[1])}</small></span></div>`)
+    .join('');
+  return `<details class="wdt"><summary><span>وزن کل خالص نقره: <b class="num">${formatNum(Math.abs(w.g))} گرم</b></span>${Math.abs(w.g) > 1e-9 ? '<small>' + formatBalanceDirection(w.g) + '</small>' : ''}</summary>${parts}<div class="b"><span>معادل ۹۹۹ نقره</span><b class="num">${formatNum(Math.abs(w.e))} گرم</b></div></details>`;
 };
 
 function computeUnitValueIrr(k, v) {
@@ -552,7 +584,7 @@ const renderBalanceRowsHtml = balMap => {
   const rows = LEDGER_STATE.units.map(u => u[0]).filter(k => balMap[k]).map(k =>
     `<div class="b ${balMap[k] > 0 ? 'd' : 'c'}"><b class="num">${formatUnitAmount(balMap[k], k)}${['cb', 'cn'].includes(getUnitGroup(k)) ? ` <small>≈ ${formatNum(Math.abs(balMap[k]) * (LEDGER_STATE.cw[k] || 0))} گرم</small>` : ''}</b><small>${formatBalanceDirection(balMap[k])}</small></div>`
   ).join('');
-  return (rows || '<small>تسویه‌شده</small>') + renderWeightSummaryHtml(balMap);
+  return (rows || '<small>تسویه‌شده</small>') + renderWeightSummaryHtml(balMap) + renderSilverWeightSummaryHtml(balMap);
 };
 
 // عدد به حروف

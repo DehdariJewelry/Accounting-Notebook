@@ -287,7 +287,7 @@ function renderTransactionFormView() {
           ${FORM_STATE.edit ? '<div class="callout"><small>ویرایش کامل معامله: تمام مراحل، طرف حساب، نوع معامله، متغیرها و وضعیت تحویل کالا قابل تغییر است. پس از ثبت، دلیل ویرایش پرسیده می‌شود و ردیف قبلی با حفظ سابقه ابطال می‌گردد.</small></div>' : ''}
           ${editModeBar}
           ${m === 'cv'
-            ? '<div class="card"><div class="lbl">تبدیل / تسویه (پول ⇄ طلای ۷۵۰)</div><div id="fl"></div></div>'
+            ? '<div class="card"><div class="lbl">تبدیل / تسویه (پول ⇄ طلای ۷۵۰ / نقره ۹۹۹)</div><div id="fl"></div></div>'
             : `<div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>`}
         </div>
         <div class="form-col-side">
@@ -1475,7 +1475,7 @@ function openFinancialAnalysisReport() {
 }
 
 function setFinancialReportScope(sc) {
-  FIN_REPORT_SCOPE = ['all', 'irr', 'gold', 'coins', 'fx'].includes(sc) ? sc : 'all';
+  FIN_REPORT_SCOPE = ['all', 'irr', 'gold', 'coins', 'silver', 'fx'].includes(sc) ? sc : 'all';
   renderApp();
 }
 
@@ -1523,8 +1523,8 @@ function renderFinancialAnalysisBody() {
   const fin = computeFinancialAnalysis(FIN_REPORT_SCOPE);
   const fmtAmt = v => fin.unit === 'irr'
     ? formatUnitAmount(roundMoneyByCurrency(v), 'irr')
-    : (Math.abs(v) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + (fin.scope === 'coins' ? ' گرم (۷۵۰)' : ' گرم');
-  const scopes = [['all', 'ارزش کل'], ['irr', 'پول'], ['gold', 'طلا (گرم)'], ['coins', 'سکه و پارسیان (معادل ۷۵۰)'], ['fx', 'ارزها']];
+    : (Math.abs(v) / 1000).toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + (fin.scope === 'coins' ? ' گرم (۷۵۰)' : fin.scope === 'silver' ? ' گرم نقره (۹۹۹)' : ' گرم');
+  const scopes = [['all', 'ارزش کل'], ['irr', 'پول'], ['gold', 'طلا (گرم)'], ['coins', 'سکه و پارسیان (معادل ۷۵۰)'], ['silver', 'نقره (معادل ۹۹۹)'], ['fx', 'ارزها']];
   const maxDeb = fin.debtors.length ? fin.debtors[0].val : 1;
   const maxCred = fin.creditors.length ? fin.creditors[0].val : 1;
   const maxRole = fin.byRole.reduce((mx, r) => Math.max(mx, r.receivable, r.payable), 1);

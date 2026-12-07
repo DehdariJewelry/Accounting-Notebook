@@ -2597,6 +2597,96 @@ test('T34: Phase 3 — settlement date lock blocks submit/edit/void, pending ass
   assert.equal(res.dailyGoldIn, 10000);
 });
 
+test('T35: Silver trading — packaged bars (2x250g Emirati + 1x1000g Nadir = 1500g), strict isolation from gold 750 weight, Money<->Silver 999 cv, and silver analytics scope', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = msg => { alerts.push(msg); return Promise.resolve(); };
+      showConfirm = () => Promise.resolve(true);
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 20;
+      LEDGER_STATE.people = [
+        { id: 1, name: 'بنکدار نقره', role: 'wholesaler', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Buy 2x250g Emirati + 1x1000g Nadir Turk = 1500g silver bars at 1,200,000 irr/g => 1,800,000,000 irr
+      openTransactionForm('buy', 1, 'person');
+      FORM_STATE.u = 'agb';
+      FORM_STATE.silverBars = [
+        { c: '2', w: '250', br: 'اماراتی' },
+        { c: '1', w: '1000', br: 'نادر ترک' }
+      ];
+      renderTransactionFields();
+      byId('sb_c_0').value = '2'; byId('sb_w_0').value = '250'; byId('sb_br_0').value = 'اماراتی';
+      byId('sb_c_1').value = '1'; byId('sb_w_1').value = '1000'; byId('sb_br_1').value = 'نادر ترک';
+      onSilverBarInput();
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('rt'), 1200000);
+      recalculateFormTotals('rt');
+      await submitTransaction();
+
+      const balAfterBuy = getPersonBalance(1);
+      const goldSum = computeGoldWeightSummary(balAfterBuy);
+      const silverSum = computeSilverWeightSummary(balAfterBuy);
+      const buyMain = LEDGER_STATE.tx.find(t => !t.void && t.k === 'buy' && t.u === 'irr');
+      const buyLeg2 = LEDGER_STATE.tx.find(t => !t.void && t.k === 'buy' && t.u === 'agb');
+      const buyDetails = buildUnifiedDocDetailLines(buyMain, buyLeg2).join(' | ');
+
+      // 2. Convert 600,000,000 irr of Rial debt to Silver 999 (ag) at 1,200,000 irr/g => 500g silver 999
+      openTransactionForm('cv', 1, 'person');
+      setConvertDirection('irr2ag');
+      byId('fd').value = '1405/09/15';
+      setMoneyInputRial(byId('fq'), 600000000);
+      setMoneyInputRial(byId('rt'), 1200000);
+      recalculateFormTotals('rt');
+      await submitTransaction();
+
+      const balAfterCv = getPersonBalance(1);
+      const silverFin = computeFinancialAnalysis('silver');
+      const goldSumAfterCv = computeGoldWeightSummary(balAfterCv);
+
+      return {
+        alertsLen: alerts.length,
+        hasSilverUnits: ['ag', 'agb', 'agm'].every(k => LEDGER_STATE.units.some(u => u[0] === k)),
+        buyAgbMg: balAfterBuy.agb || 0,
+        buyIrr: balAfterBuy.irr || 0,
+        goldWeightG: goldSum.g,
+        goldWeightEq750: goldSum.e,
+        silverWeightG: silverSum.g,
+        silverWeightEq999: silverSum.e,
+        hasEmiratiInDetails: buyDetails.includes('اماراتی') && buyDetails.includes('نادر ترک'),
+        balAfterCvIrr: balAfterCv.irr || 0,
+        balAfterCvAg: balAfterCv.ag || 0,
+        balAfterCvAgb: balAfterCv.agb || 0,
+        goldSumAfterCvG: goldSumAfterCv.g,
+        silverFinUnit: silverFin.unit,
+        silverFinNet: silverFin.netBalance
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsLen, 0);
+  assert.equal(res.hasSilverUnits, true);
+  assert.equal(res.buyAgbMg, 1500000);
+  assert.equal(res.buyIrr, -1800000000);
+  assert.equal(res.goldWeightG, 0);
+  assert.equal(res.goldWeightEq750, 0);
+  assert.equal(res.silverWeightG, 1500);
+  assert.equal(res.silverWeightEq999, 1500);
+  assert.equal(res.hasEmiratiInDetails, true);
+  assert.equal(res.balAfterCvIrr, -1200000000);
+  assert.equal(res.balAfterCvAg, -500000);
+  assert.equal(res.balAfterCvAgb, 1500000);
+  assert.equal(res.goldSumAfterCvG, 0);
+  assert.equal(res.silverFinUnit, 'ag');
+  assert.equal(res.silverFinNet, 1000000);
+});
+
+
 
 
 

@@ -6,20 +6,29 @@ const getFixedCoinPurity = u => FIXED_COIN_PURITIES[getUnitGroup(u || FORM_STATE
 const isGoldAmountMode = () => FORM_STATE.gm === 'a' && FORM_STATE.u === 'g' && FORM_STATE.mode !== 'cv' && isPricedTransactionMode();
 const isGoldBackedCoinMode = () => !isPricedTransactionMode() && FORM_STATE.goldCoin && isCoinUnit(FORM_STATE.u);
 
-const getConvertDirection = () => FORM_STATE.u === 'g' ? 'g2irr' : 'irr2g';
+const getConvertDirection = () => {
+  if (FORM_STATE.u === 'g') return 'g2irr';
+  if (FORM_STATE.u === 'ag') return 'ag2irr';
+  if (FORM_STATE.tu === 'ag') return 'irr2ag';
+  return 'irr2g';
+};
+const isSilverConvertDir = dir => dir === 'irr2ag' || dir === 'ag2irr';
 
 function pickDefaultConvertDirection(pid) {
   if (!pid) return 'irr2g';
   const b = FORM_STATE.edit
     ? {
         irr: getBalanceExcludingTx(pid, 'irr', FORM_STATE.edit.ids),
-        g: getBalanceExcludingTx(pid, 'g', FORM_STATE.edit.ids)
+        g: getBalanceExcludingTx(pid, 'g', FORM_STATE.edit.ids),
+        ag: getBalanceExcludingTx(pid, 'ag', FORM_STATE.edit.ids)
       }
     : getPersonBalance(pid);
-  if (b.irr && !b.g) return 'irr2g';
-  if (b.g && !b.irr) return 'g2irr';
+  if (b.irr && !b.g && !b.ag) return 'irr2g';
+  if (b.g && !b.irr && !b.ag) return 'g2irr';
+  if (b.ag && !b.irr && !b.g) return 'ag2irr';
   if (b.irr) return 'irr2g';
   if (b.g) return 'g2irr';
+  if (b.ag) return 'ag2irr';
   return 'irr2g';
 }
 
@@ -47,8 +56,34 @@ function readFormQuantityData() {
     const v = Math.round((byId('fq') && +byId('fq').dataset.r) || 0);
     return { v, q: v };
   }
+  if (u === 'agb' && typeof readSilverBarsData === 'function') {
+    const sb = readSilverBarsData();
+    if (sb.items.length > 0 && sb.totW > 0) {
+      return { q: sb.totW, v: sb.totV, sb };
+    }
+  }
+  if (u === 'ag' && !isPricedTransactionMode() && FORM_STATE.mode !== 'tr' && FORM_STATE.mode !== 'open' && byId('ag_k')) {
+    const w = parseNumber(byId('fq') ? byId('fq').value : '');
+    const kr = parseNumber(byId('ag_k').value) || 999;
+    const eq = Math.round(w * kr / 999 * 1000) / 1000;
+    return { q: eq, w, kr, eq, v: Math.round(eq * 1000) };
+  }
   const q = parseNumber(byId('fq') ? byId('fq').value : '');
   return { q, v: Math.round(q * 10 ** getUnitMeta(u)[3]) };
+}
+
+function updateSilverPurityEquiv999() {
+  const eqEl = byId('ag_eq');
+  if (!eqEl) return;
+  const w = parseNumber(byId('fq') ? byId('fq').value : '');
+  const k = parseNumber(byId('ag_k') ? byId('ag_k').value : '') || 999;
+  if (w > 0 && k > 0 && Math.abs(k - 999) > 1e-6) {
+    const eq = Math.round(w * k / 999 * 1000) / 1000;
+    eqEl.textContent = `وزن معادل نقره ۹۹۹: ${eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم (ترازو ${formatNum(w)} گرم با عیار ${toPersianDigits(k)})`;
+  } else {
+    eqEl.textContent = '';
+  }
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
 function getCoinGroupCodes(g) {
@@ -133,7 +168,7 @@ function getConvertSourceBalance(u) {
 }
 
 function getConvertOpenObligations(pid, srcU) {
-  if (!pid || (srcU !== 'irr' && srcU !== 'g')) return [];
+  if (!pid || (srcU !== 'irr' && srcU !== 'g' && srcU !== 'ag')) return [];
   const excludedIds = FORM_STATE.edit ? FORM_STATE.edit.ids : null;
   const bSrc = getConvertSourceBalance(srcU);
   if (!bSrc) return [];
@@ -173,7 +208,7 @@ function refreshConvertRefChipsUi() {
 
 function selectConvertObligation(txId, remAmt, gId, docStr) {
   const dir = getConvertDirection();
-  const srcU = dir === 'g2irr' ? 'g' : 'irr';
+  const srcU = dir === 'g2irr' ? 'g' : dir === 'ag2irr' ? 'ag' : 'irr';
   const bSrc = Math.abs(getConvertSourceBalance(srcU));
   const useAmt = Math.min(Math.abs(+remAmt || 0), bSrc);
   if (!useAmt) return;
@@ -195,7 +230,7 @@ function selectConvertObligation(txId, remAmt, gId, docStr) {
 
 function fillConvertFullBalance() {
   const dir = getConvertDirection();
-  const u = dir === 'g2irr' ? 'g' : 'irr';
+  const u = dir === 'g2irr' ? 'g' : dir === 'ag2irr' ? 'ag' : 'irr';
   const b = getConvertSourceBalance(u);
   if (!b) return;
   FORM_STATE.cvRef = null;
@@ -216,7 +251,7 @@ function fillConvertFullBalance() {
 
 function applyConvertDesiredRemaining() {
   const dir = getConvertDirection();
-  const u = dir === 'g2irr' ? 'g' : 'irr';
+  const u = dir === 'g2irr' ? 'g' : dir === 'ag2irr' ? 'ag' : 'irr';
   const b = getConvertSourceBalance(u);
   if (!b || !byId('cv_rem')) return;
   FORM_STATE.cvRef = null;
@@ -241,18 +276,26 @@ function applyConvertDesiredRemaining() {
 
 function computeConvertPreviewData() {
   const dir = getConvertDirection();
-  const u = dir === 'g2irr' ? 'g' : 'irr';
-  const tu = dir === 'g2irr' ? 'irr' : 'g';
+  const isSilver = isSilverConvertDir(dir);
+  const metalU = isSilver ? 'ag' : 'g';
+  const u = (dir === 'g2irr' || dir === 'ag2irr') ? metalU : 'irr';
+  const tu = u === 'irr' ? metalU : 'irr';
   const bSrc = getConvertSourceBalance(u);
   const bDst = getConvertSourceBalance(tu);
   const div = getMizanDivisor();
-  const mz = byId('mz') ? (+byId('mz').dataset.r || 0) : 0;
-  const perGramR = mz > 0 ? Math.round(mz / div) : 0;
+  const mz = !isSilver && byId('mz') ? (+byId('mz').dataset.r || 0) : 0;
+  const rt = isSilver && byId('rt') ? (+byId('rt').dataset.r || 0) : 0;
+  const perGramR = isSilver ? rt : (mz > 0 ? Math.round(mz / div) : 0);
   let srcQ = 0, dstQ = 0, eqIrr = 0;
 
-  if (dir === 'irr2g') {
+  if (u === 'irr') {
     srcQ = Math.round((byId('fq') && +byId('fq').dataset.r) || 0);
-    if (srcQ > 0 && mz > 0) {
+    if (isSilver) {
+      if (srcQ > 0 && rt > 0) {
+        const w = Math.round((srcQ / rt) * 1000) / 1000;
+        dstQ = Math.round(w * 1000);
+      }
+    } else if (srcQ > 0 && mz > 0) {
       const w = Math.round((srcQ * div / mz) * 1000) / 1000;
       dstQ = Math.round(w * 1000);
     }
@@ -260,21 +303,25 @@ function computeConvertPreviewData() {
   } else {
     const w = parseNumber(byId('fw') ? byId('fw').value : '');
     srcQ = Math.round(w * 1000);
-    if (srcQ > 0 && mz > 0) {
+    if (isSilver) {
+      if (srcQ > 0 && rt > 0) {
+        dstQ = roundMoneyByCurrency((srcQ / 1000) * rt);
+      }
+    } else if (srcQ > 0 && mz > 0) {
       dstQ = roundMoneyByCurrency((srcQ / 1000) * mz / div);
     }
     eqIrr = dstQ;
   }
 
-  return { dir, u, tu, bSrc, bDst, srcQ, dstQ, mz, perGramR, eqIrr };
+  return { dir, isSilver, metalU, u, tu, bSrc, bDst, srcQ, dstQ, mz, rt, perGramR, eqIrr };
 }
 
 function updateConvertPreview() {
   const c = computeConvertPreviewData();
 
   if (FORM_STATE.mode === 'cv') {
-    updatePerGramPriceHint();
-    if (c.dir === 'irr2g') {
+    if (!c.isSilver) updatePerGramPriceHint();
+    if (c.u === 'irr') {
       if (byId('fw')) byId('fw').value = c.dstQ ? String(c.dstQ / 1000) : '';
     } else {
       if (byId('tot')) setMoneyInputRial(byId('tot'), c.dstQ || 0);
@@ -297,17 +344,18 @@ function updateConvertPreview() {
   const afterDst = c.bDst + dstSign * c.dstQ;
   const over = c.srcQ > Math.abs(c.bSrc);
   const bIrr = c.u === 'irr' ? c.bSrc : c.bDst;
-  const bGold = c.u === 'g' ? c.bSrc : c.bDst;
+  const bMetal = c.u === c.metalU ? c.bSrc : c.bDst;
   const afterIrr = c.u === 'irr' ? afterSrc : afterDst;
-  const afterGold = c.u === 'g' ? afterSrc : afterDst;
+  const afterMetal = c.u === c.metalU ? afterSrc : afterDst;
   const fmtSigned = (v, unit) => !v ? '۰ (تسویه)' : `${formatUnitAmount(v, unit)} <small>(${formatBalanceDirection(v)})</small>`;
-  const eqGoldMg = c.dir === 'irr2g' ? c.dstQ : c.srcQ;
+  const eqMetalMg = c.u === 'irr' ? c.dstQ : c.srcQ;
+  const metalTitle = c.isSilver ? 'نقره ۹۹۹' : 'طلای ۷۵۰';
 
-  box.innerHTML = `<div class="lbl" style="margin-bottom:4px">پیش‌نمایش تبدیل (پول ⇄ طلای ۷۵۰)</div>` +
-    (c.perGramR ? `<div class="b"><span>نرخ هر گرم طلای ۷۵۰:</span><b class="num">${formatUnitAmount(c.perGramR, 'irr')}</b></div>` : '') +
-    (c.dstQ && c.eqIrr ? `<div class="b"><span>مقدار مبادله:</span><b class="num" style="color:var(--cv)">${formatUnitAmount(c.eqIrr, 'irr')} ⇄ ${formatUnitAmount(eqGoldMg, 'g')}</b></div>` : '') +
+  box.innerHTML = `<div class="lbl" style="margin-bottom:4px">پیش‌نمایش تبدیل (پول ⇄ ${metalTitle})</div>` +
+    (c.perGramR ? `<div class="b"><span>نرخ هر گرم ${metalTitle}:</span><b class="num">${formatUnitAmount(c.perGramR, 'irr')}</b></div>` : '') +
+    (c.dstQ && c.eqIrr ? `<div class="b"><span>مقدار مبادله:</span><b class="num" style="color:var(--cv)">${formatUnitAmount(c.eqIrr, 'irr')} ⇄ ${formatUnitAmount(eqMetalMg, c.metalU)}</b></div>` : '') +
     `<div class="b"><span>مانده پول:</span><span class="num">${fmtSigned(bIrr, 'irr')} ← <b class="${c.u === 'irr' && over ? 'c' : ''}">${c.u === 'irr' && over ? 'بیشتر از مانده!' : ((c.u === 'irr' || c.dstQ) ? fmtSigned(afterIrr, 'irr') : '—')}</b></span></div>` +
-    `<div class="b"><span>مانده طلای ۷۵۰ (آبشده):</span><span class="num">${fmtSigned(bGold, 'g')} ← <b class="${c.u === 'g' && over ? 'c' : ''}">${c.u === 'g' && over ? 'بیشتر از مانده!' : ((c.u === 'g' || c.dstQ) ? fmtSigned(afterGold, 'g') : '—')}</b></span></div>`;
+    `<div class="b"><span>مانده ${metalTitle}:</span><span class="num">${fmtSigned(bMetal, c.metalU)} ← <b class="${c.u === c.metalU && over ? 'c' : ''}">${c.u === c.metalU && over ? 'بیشتر از مانده!' : ((c.u === c.metalU || c.dstQ) ? fmtSigned(afterMetal, c.metalU) : '—')}</b></span></div>`;
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 

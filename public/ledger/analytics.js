@@ -16,7 +16,7 @@ function computeShopPosition() {
 let FIN_REPORT_SCOPE = 'all';
 
 function computeFinancialAnalysis(scope) {
-  const sc = ['all', 'irr', 'gold', 'coins', 'fx'].includes(scope) ? scope : 'all';
+  const sc = ['all', 'irr', 'gold', 'coins', 'silver', 'fx'].includes(scope) ? scope : 'all';
   const statsIndex = typeof getPeopleTxHistoryIndex === 'function' ? getPeopleTxHistoryIndex() : {};
   const debtors = [];
   const creditors = [];
@@ -68,6 +68,13 @@ function computeFinancialAnalysis(scope) {
           hasRelevant = true;
         }
       });
+    } else if (sc === 'silver') {
+      Object.keys(b).forEach(k => {
+        if (!b[k] || getUnitGroup(k) !== 'sv') return;
+        hasRelevant = true;
+        if (k === 'agm') val += Math.round(b[k] * 925 / 999);
+        else val += Math.round(b[k]);
+      });
     } else if (sc === 'fx') {
       Object.keys(b).forEach(k => {
         if (!b[k] || getUnitGroup(k) !== 'm') return;
@@ -100,7 +107,7 @@ function computeFinancialAnalysis(scope) {
     activePeopleCount += 1;
 
     const pStat = statsIndex[p.id] || { txCount: 0, lastTs: 0 };
-    const minSig = (sc === 'gold' || sc === 'coins') ? 1 : getCurrencyFactor();
+    const minSig = (sc === 'gold' || sc === 'coins' || sc === 'silver') ? 1 : getCurrencyFactor();
     if (!hasRelevant || Math.abs(val) < minSig) {
       if (!hasRelevant) settledCount += 1;
       else if (personHasUnpriced) unpricedCount += 1;
@@ -193,7 +200,7 @@ function computeFinancialAnalysis(scope) {
 
   return {
     scope: sc,
-    unit: (sc === 'gold' || sc === 'coins') ? 'g' : 'irr',
+    unit: (sc === 'gold' || sc === 'coins') ? 'g' : sc === 'silver' ? 'ag' : 'irr',
     totalReceivable,
     totalPayable,
     netBalance: totalReceivable - totalPayable,

@@ -1,6 +1,6 @@
 // ================= ناوبری صفحات و فرم تراکنش =================
-const UNIT_GROUPS = [['g', 'طلا'], ['cb', 'سکه بانکی'], ['cn', 'سکه غیربانکی'], ['cp', 'پارسیان'], ['m', 'ارز'], ['cash', 'پول']];
-const GROUP_DEFAULT_UNITS = { g: 'g', cb: 'cb1', cn: 'cn1', cp: 'cp', m: 'usd', cash: 'irr' };
+const UNIT_GROUPS = [['g', 'طلا'], ['cb', 'سکه بانکی'], ['cn', 'سکه غیربانکی'], ['cp', 'پارسیان'], ['sv', 'نقره'], ['m', 'ارز'], ['cash', 'پول']];
+const GROUP_DEFAULT_UNITS = { g: 'g', cb: 'cb1', cn: 'cn1', cp: 'cp', sv: 'ag', m: 'usd', cash: 'irr' };
 
 let PERSON_TAB = 'ops';
 let STATEMENT_TAB = 'debtors';
@@ -231,8 +231,8 @@ function openTransactionForm(mode, pid, ret) {
   };
   if (mode === 'cv' && pid) {
     const dir = pickDefaultConvertDirection(pid);
-    FORM_STATE.u = dir === 'g2irr' ? 'g' : 'irr';
-    FORM_STATE.tu = dir === 'g2irr' ? 'irr' : 'g';
+    FORM_STATE.u = dir === 'g2irr' ? 'g' : dir === 'ag2irr' ? 'ag' : 'irr';
+    FORM_STATE.tu = dir === 'irr2g' ? 'g' : dir === 'irr2ag' ? 'ag' : 'irr';
   }
   renderApp();
   window.scrollTo(0, 0);
@@ -271,8 +271,8 @@ function switchTransactionMode(mode) {
   if ((mode === 'buy' || mode === 'sell') && u === 'irr') u = 'g';
   if (mode === 'cv') {
     const cvDir = keepPid ? pickDefaultConvertDirection(keepPid) : 'irr2g';
-    u = cvDir === 'g2irr' ? 'g' : 'irr';
-    tu = cvDir === 'g2irr' ? 'irr' : 'g';
+    u = cvDir === 'g2irr' ? 'g' : cvDir === 'ag2irr' ? 'ag' : 'irr';
+    tu = cvDir === 'irr2g' ? 'g' : cvDir === 'irr2ag' ? 'ag' : 'irr';
   }
   const wasMultiIrrOn = !!FORM_STATE.multiIrr && FORM_STATE.u === 'irr' && (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay');
   const prevMultiItems = Array.isArray(FORM_STATE.multiItems) ? deepClone(FORM_STATE.multiItems) : [];
@@ -348,9 +348,10 @@ function selectFormUnit(u) {
 }
 
 function setConvertDirection(dir) {
-  const nextDir = dir === 'g2irr' ? 'g2irr' : 'irr2g';
-  const nextU = nextDir === 'g2irr' ? 'g' : 'irr';
-  const nextTu = nextDir === 'g2irr' ? 'irr' : 'g';
+  const valid = ['irr2g', 'g2irr', 'irr2ag', 'ag2irr'];
+  const nextDir = valid.includes(dir) ? dir : 'irr2g';
+  const nextU = nextDir === 'g2irr' ? 'g' : nextDir === 'ag2irr' ? 'ag' : 'irr';
+  const nextTu = nextDir === 'irr2g' ? 'g' : nextDir === 'irr2ag' ? 'ag' : 'irr';
   if (FORM_STATE.u === nextU && FORM_STATE.tu === nextTu) return;
   FORM_STATE.u = nextU;
   FORM_STATE.tu = nextTu;
@@ -360,6 +361,7 @@ function setConvertDirection(dir) {
     delete FORM_STATE._draft.fqR;
     delete FORM_STATE._draft.fw;
     delete FORM_STATE._draft.totR;
+    delete FORM_STATE._draft.rtR;
   }
   renderTransactionFields();
 }
@@ -435,8 +437,8 @@ function selectFormPerson(id, fieldKey) {
     FORM_STATE.cvRef = null;
     if (FORM_STATE.pid) {
       const dir = pickDefaultConvertDirection(FORM_STATE.pid);
-      FORM_STATE.u = dir === 'g2irr' ? 'g' : 'irr';
-      FORM_STATE.tu = dir === 'g2irr' ? 'irr' : 'g';
+      FORM_STATE.u = dir === 'g2irr' ? 'g' : dir === 'ag2irr' ? 'ag' : 'irr';
+      FORM_STATE.tu = dir === 'irr2g' ? 'g' : dir === 'irr2ag' ? 'ag' : 'irr';
     }
   }
   if (fieldKey === 'pid' && FORM_STATE.step === 1) {
@@ -1345,7 +1347,8 @@ function renderPaymentMethodFields() {
 function initConvertSourceBalance() {
   const bv = byId('cv_bals'), un = byId('cv_untouched'), rf = byId('cv_refs'), h = byId('cvh');
   const dir = getConvertDirection();
-  const u = dir === 'g2irr' ? 'g' : 'irr';
+  const isSilver = isSilverConvertDir(dir);
+  const u = (dir === 'g2irr' || dir === 'ag2irr') ? (isSilver ? 'ag' : 'g') : 'irr';
   if (!FORM_STATE.pid) {
     if (bv) bv.innerHTML = '';
     if (un) un.innerHTML = '';
@@ -1357,10 +1360,11 @@ function initConvertSourceBalance() {
 
   const bIrr = getConvertSourceBalance('irr');
   const bGold = getConvertSourceBalance('g');
+  const bAg = getConvertSourceBalance('ag');
   const fmtSigned = (v, uk) => !v ? '۰ (تسویه)' : `${formatUnitAmount(v, uk)} (${formatBalanceDirection(v)})`;
   if (bv) {
     bv.innerHTML = `<div class="cv-bals-grid">
-      <button type="button" class="cv-bal-pill${dir === 'irr2g' ? ' act' : ''}" onclick="setConvertDirection('irr2g')">
+      <button type="button" class="cv-bal-pill${dir === 'irr2g' || dir === 'irr2ag' ? ' act' : ''}" onclick="setConvertDirection('${isSilver ? 'irr2ag' : 'irr2g'}')">
         <small>مانده پولی (${getCurrencyName()})</small>
         <b class="num ${bIrr > 0 ? 'd' : bIrr < 0 ? 'c' : ''}">${fmtSigned(bIrr, 'irr')}</b>
       </button>
@@ -1368,12 +1372,17 @@ function initConvertSourceBalance() {
         <small>مانده طلای ۷۵۰ (آبشده)</small>
         <b class="num ${bGold > 0 ? 'd' : bGold < 0 ? 'c' : ''}">${fmtSigned(bGold, 'g')}</b>
       </button>
+      ${(bAg || isSilver) ? `<button type="button" class="cv-bal-pill${dir === 'ag2irr' ? ' act' : ''}" onclick="setConvertDirection('ag2irr')">
+        <small>مانده نقره ۹۹۹</small>
+        <b class="num ${bAg > 0 ? 'd' : bAg < 0 ? 'c' : ''}">${fmtSigned(bAg, 'ag')}</b>
+      </button>` : ''}
     </div>`;
   }
 
   if (un) {
+    const activeMetal = isSilver ? 'ag' : 'g';
     const others = LEDGER_STATE.units
-      .filter(a => a[0] !== 'irr' && a[0] !== 'g')
+      .filter(a => a[0] !== 'irr' && a[0] !== activeMetal)
       .map(a => ({ u: a[0], name: a[1], v: getConvertSourceBalance(a[0]) }))
       .filter(x => !!x.v);
     un.innerHTML = others.length
@@ -1753,7 +1762,7 @@ function getMultiTrUnitLabel(u) {
 
 function getOrderedMultiTrUnits() {
   const units = (LEDGER_STATE && Array.isArray(LEDGER_STATE.units)) ? LEDGER_STATE.units : [];
-  const grpOrder = ['cash', 'g', 'cp', 'cb', 'cn', 'm'];
+  const grpOrder = ['cash', 'g', 'cp', 'cb', 'cn', 'sv', 'm'];
   const out = [];
   grpOrder.forEach(gk => {
     units.forEach(u => {
@@ -2355,23 +2364,31 @@ function renderTransactionFields() {
 
   if (isCv) {
     const dir = getConvertDirection();
+    const isSilver = isSilverConvertDir(dir);
+    const metalLbl = isSilver ? 'نقره ۹۹۹' : 'طلای ۷۵۰';
     const remHelper = `<div class="row" style="margin:6px 0"><button type="button" class="sm pri" onclick="fillConvertFullBalance()">تبدیل کل مانده (صفر شدن)</button><div style="display:flex;align-items:center;gap:6px;flex:1 1 170px;min-width:0;max-width:100%"><label for="cv_rem" style="font-size:13px;white-space:nowrap">یا مانده نهایی دلخواه:</label><input class="n" id="cv_rem" placeholder="مثلاً ۰ یا ۰/۵" inputmode="decimal" oninput="applyConvertDesiredRemaining()" style="min-height:36px;padding:6px 8px;flex:1;min-width:0"></div></div>`;
     let f = `<div id="cv_bals"></div><div id="cv_untouched"></div>` +
       `<div class="lbl">جهت تبدیل</div>` +
       `<div class="cards two" style="margin-bottom:8px">` +
       `<button type="button" class="opt cv-dir-btn${dir === 'irr2g' ? ' on' : ''}" onclick="setConvertDirection('irr2g')"><span>پول ← طلای ۷۵۰</span><small>تبدیل بدهی/طلب پولی به وزن طلای ۷۵۰</small></button>` +
       `<button type="button" class="opt cv-dir-btn${dir === 'g2irr' ? ' on' : ''}" onclick="setConvertDirection('g2irr')"><span>طلای ۷۵۰ ← پول</span><small>تبدیل بدهی/طلب طلایی به مبلغ پولی</small></button>` +
+      `<button type="button" class="opt cv-dir-btn${dir === 'irr2ag' ? ' on' : ''}" onclick="setConvertDirection('irr2ag')"><span>پول ← نقره ۹۹۹</span><small>تبدیل بدهی/طلب پولی به وزن نقره ۹۹۹</small></button>` +
+      `<button type="button" class="opt cv-dir-btn${dir === 'ag2irr' ? ' on' : ''}" onclick="setConvertDirection('ag2irr')"><span>نقره ۹۹۹ ← پول</span><small>تبدیل بدهی/طلب نقره به مبلغ پولی</small></button>` +
       `</div>` +
       `<div class="eq" id="cvh" style="margin-bottom:6px"></div>` +
       `<div id="cv_refs"></div>`;
 
-    if (dir === 'irr2g') {
+    const rateField = isSilver
+      ? renderCvRateFieldHtml('rt', 'نرخ توافقی هر گرم نقره ۹۹۹', 'ag')
+      : renderCvRateFieldHtml('mz', 'مظنه توافقی طلا (قیمت مثقال)', 'g');
+
+    if (dir === 'irr2g' || dir === 'irr2ag') {
       f += renderMoneyFieldHtml('fq', 'مبلغ پولی تبدیل‌شونده (' + getCurrencyName() + ')') + remHelper +
-        duo(renderCvRateFieldHtml('mz', 'مظنه توافقی طلا (قیمت مثقال)', 'g'), renderTextFieldHtml('fw', 'وزن طلای ۷۵۰ معادل (گرم) — محاسبه خودکار', 'readonly tabindex="-1"')) +
-        '<div class="eq" id="pg"></div>';
+        duo(rateField, renderTextFieldHtml('fw', `وزن ${metalLbl} معادل (گرم) — محاسبه خودکار`, 'readonly tabindex="-1"')) +
+        (isSilver ? '' : '<div class="eq" id="pg"></div>');
     } else {
-      f += duo(renderTextFieldHtml('fw', 'وزن طلای ۷۵۰ تبدیل‌شونده (گرم)', 'inputmode="decimal" oninput="formatNumericInput(this);FORM_STATE.cvRef=null;refreshConvertRefChipsUi();recalculateFormTotals(\'fw\')"'), renderCvRateFieldHtml('mz', 'مظنه توافقی طلا (قیمت مثقال)', 'g')) +
-        remHelper + '<div class="eq" id="pg"></div>' + renderMoneyFieldHtml('tot', 'مبلغ پولی معادل (' + getCurrencyName() + ') — محاسبه خودکار', 'readonly tabindex="-1"');
+      f += duo(renderTextFieldHtml('fw', `وزن ${metalLbl} تبدیل‌شونده (گرم)`, 'inputmode="decimal" oninput="formatNumericInput(this);FORM_STATE.cvRef=null;refreshConvertRefChipsUi();recalculateFormTotals(\'fw\')"'), rateField) +
+        remHelper + (isSilver ? '' : '<div class="eq" id="pg"></div>') + renderMoneyFieldHtml('tot', 'مبلغ پولی معادل (' + getCurrencyName() + ') — محاسبه خودکار', 'readonly tabindex="-1"');
     }
     f += '<div class="cv-prev" id="cv_prev"></div>';
     byId('fl').innerHTML = f;
@@ -2421,7 +2438,7 @@ function renderTransactionFields() {
   }
 
   if (byId('sb')) {
-    byId('sb').innerHTML = ['g', 'cb', 'cn', 'm'].includes(g)
+    byId('sb').innerHTML = ['g', 'cb', 'cn', 'sv', 'm'].includes(g)
       ? LEDGER_STATE.units.filter(a => getUnitGroup(a[0]) === g).map(a => `<button type="button" class="chip${a[0] === u ? ' on' : ''}" onclick="selectFormUnit('${a[0]}')">${escapeHtml(a[1])}</button>`).join('')
       : '';
   }
@@ -2514,18 +2531,150 @@ function renderTransactionFields() {
       f += renderMoneyFieldHtml('fq', 'مبلغ *') + '<div id="pmx"></div>' + renderTextFieldHtml('fb', 'بابت', '', '');
     }
   } else {
-    const q = renderTextFieldHtml('fq', (isCoinUnit(u) ? 'تعداد' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد') + ' *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
+    const isAgBar = u === 'agb';
+    const isAgRecvPay = u === 'ag' && !pm && FORM_STATE.mode !== 'tr' && FORM_STATE.mode !== 'open';
+    const qInputOn = isAgRecvPay
+      ? 'formatNumericInput(this);updateSilverPurityEquiv999()'
+      : 'formatNumericInput(this);recalculateFormTotals()';
+    const q = renderTextFieldHtml('fq', (isCoinUnit(u) ? 'تعداد' : isAgBar ? 'وزن کل شمش‌ها (گرم)' : d === 3 ? 'وزن (گرم)' : d === 2 ? 'مبلغ' : 'تعداد') + ' *', `inputmode="decimal" oninput="${qInputOn}"`);
     const fixedK = getFixedCoinPurity(u);
     const kInfo = fixedK
       ? `<div class="eq" id="${u === 'cp' ? 'cp_k' : 'ck_info'}">عیار استاندارد ${u === 'cp' ? 'سکه پارسیان' : 'سکه‌های ' + (g === 'cn' ? 'غیربانکی' : 'بانکی')}: <b class="num">${toPersianDigits(fixedK)}</b> (ثابت)</div>`
       : '';
     const cw = isCoinUnit(u) ? '<div class="eq" id="cw"></div>' : '';
-    f += pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد') + ' *')) + kInfo + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + kInfo + cw + buildExternalPartyFieldHtml();
+    const agBarBox = isAgBar
+      ? `<div class="gc-box" style="margin-bottom:8px">
+          <div class="top" style="margin-bottom:6px">
+            <div class="lbl" style="margin:0">ثبت تعدادی شمش نقره بسته‌بندی‌شده (اختیاری)</div>
+            <button type="button" class="pri sm" onclick="addSilverBarRow()">+ افزودن نوع شمش</button>
+          </div>
+          <div id="sb_list"></div>
+          <div id="sb_sum" style="margin-top:6px"></div>
+          <datalist id="dl_sb_brands">${SILVER_BAR_BRANDS.map(b => `<option value="${escapeHtml(b)}"></option>`).join('')}</datalist>
+        </div>`
+      : '';
+    const agPurityHtml = isAgRecvPay
+      ? duo(q, renderTextFieldHtml('ag_k', 'عیار نقره (پیش‌فرض ۹۹۹)', 'value="999" inputmode="decimal" placeholder="۹۹۹" oninput="updateSilverPurityEquiv999()"')) + '<div class="eq" id="ag_eq"></div>'
+      : '';
+    if (isAgRecvPay) {
+      f += agPurityHtml + buildExternalPartyFieldHtml();
+    } else {
+      f += agBarBox + (pm ? duo(q, renderMoneyFieldHtml('rt', 'نرخ هر ' + (isCoinUnit(u) ? 'عدد' : d === 3 ? 'گرم' : 'واحد') + ' *')) + kInfo + cw + renderMoneyFieldHtml('tot', 'مبلغ کل — محاسبه خودکار', 'readonly tabindex="-1"') : q + kInfo + cw + buildExternalPartyFieldHtml());
+    }
   }
 
   byId('fl').innerHTML = f;
+  if (u === 'agb' && typeof renderSilverBarsList === 'function') renderSilverBarsList();
   renderPaymentMethodFields();
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+function ensureSilverBarItems() {
+  if (!Array.isArray(FORM_STATE.silverBars) || !FORM_STATE.silverBars.length) {
+    FORM_STATE.silverBars = [{ c: '', w: '250', br: '' }];
+  }
+  return FORM_STATE.silverBars;
+}
+
+function syncSilverBarsFromDom() {
+  const items = ensureSilverBarItems();
+  items.forEach((it, idx) => {
+    const cEl = byId('sb_c_' + idx);
+    const wEl = byId('sb_w_' + idx);
+    const brEl = byId('sb_br_' + idx);
+    if (cEl) it.c = cEl.value;
+    if (wEl) it.w = wEl.value;
+    if (brEl) it.br = brEl.value;
+  });
+}
+
+function readSilverBarsData() {
+  syncSilverBarsFromDom();
+  const raw = ensureSilverBarItems();
+  const items = [];
+  let totW = 0;
+  raw.forEach(it => {
+    const cNum = parseNumber(it.c);
+    const wNum = parseNumber(it.w);
+    const br = String(it.br || '').replace(/[<>&"`']/g, '').trim().slice(0, 40);
+    const ci = Math.round(cNum);
+    if (cNum > 0 && Math.abs(cNum - ci) > 1e-9) {
+      items.push({ c: cNum, w: wNum, br, badInt: 1 });
+    } else if (ci > 0 && wNum > 0) {
+      items.push({ c: ci, w: Math.round(wNum * 1000) / 1000, br });
+      totW += ci * wNum;
+    }
+  });
+  totW = Math.round(totW * 1000) / 1000;
+  return { items, totW, totV: Math.round(totW * 1000) };
+}
+
+function renderSilverBarsList() {
+  const box = byId('sb_list');
+  if (!box) return;
+  const items = ensureSilverBarItems();
+  box.innerHTML = items.map((it, idx) => `<div class="mi-card" style="padding:8px;margin-bottom:6px">
+    <div class="mi-head" style="margin-bottom:4px">
+      <b class="mi-num">نوع شمش ${toPersianDigits(idx + 1)}</b>
+      ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeSilverBarRow(${idx})">حذف</button>` : ''}
+    </div>
+    <div class="row" style="margin:0 0 6px;gap:4px">
+      ${SILVER_BAR_PRESETS.map(pw => `<button type="button" class="chip${parseNumber(it.w) === pw ? ' on' : ''}" style="min-height:30px;padding:2px 8px;font-size:12px" onclick="setSilverBarPresetWeight(${idx},${pw})">${pw === 1000 ? '۱ کیلو' : toPersianDigits(pw) + ' گرم'}</button>`).join('')}
+    </div>
+    <div class="row" style="margin:0;gap:6px">
+      <div class="f" style="flex:0 1 90px;margin:0"><label for="sb_c_${idx}" style="font-size:12px">تعداد</label><input class="n" id="sb_c_${idx}" value="${escapeHtml(String(it.c || ''))}" placeholder="مثلاً ۲" inputmode="numeric" oninput="onSilverBarInput()"></div>
+      <div class="f" style="flex:0 1 115px;margin:0"><label for="sb_w_${idx}" style="font-size:12px">وزن هر شمش (گرم)</label><input class="n" id="sb_w_${idx}" value="${escapeHtml(String(it.w || ''))}" placeholder="۲۵۰" inputmode="decimal" oninput="onSilverBarInput()"></div>
+      <div class="f" style="flex:1 1 130px;margin:0"><label for="sb_br_${idx}" style="font-size:12px">برند / نوع (اختیاری)</label><input id="sb_br_${idx}" list="dl_sb_brands" value="${escapeHtml(String(it.br || ''))}" placeholder="اماراتی / نادر ترک" oninput="onSilverBarInput()"></div>
+    </div>
+  </div>`).join('');
+  updateSilverBarsSummary(false);
+}
+
+function addSilverBarRow() {
+  syncSilverBarsFromDom();
+  ensureSilverBarItems().push({ c: '', w: '1000', br: '' });
+  renderSilverBarsList();
+}
+
+function removeSilverBarRow(idx) {
+  syncSilverBarsFromDom();
+  const items = ensureSilverBarItems();
+  if (items.length <= 1) return;
+  items.splice(idx, 1);
+  renderSilverBarsList();
+  updateSilverBarsSummary(true);
+}
+
+function setSilverBarPresetWeight(idx, pw) {
+  syncSilverBarsFromDom();
+  const items = ensureSilverBarItems();
+  if (items[idx]) items[idx].w = String(pw);
+  renderSilverBarsList();
+  updateSilverBarsSummary(true);
+}
+
+function onSilverBarInput() {
+  updateSilverBarsSummary(true);
+}
+
+function updateSilverBarsSummary(syncFq) {
+  const sb = readSilverBarsData();
+  const sumEl = byId('sb_sum');
+  if (syncFq && byId('fq') && sb.totW > 0) {
+    byId('fq').value = String(sb.totW);
+    formatNumericInput(byId('fq'));
+  }
+  if (sumEl) {
+    if (sb.items.some(x => x.badInt)) {
+      sumEl.innerHTML = '<small class="c">تعداد شمش باید عدد صحیح باشد.</small>';
+    } else if (sb.totW > 0) {
+      const desc = sb.items.map(x => `${toPersianDigits(x.c)} شمش ${x.w === 1000 ? '۱ کیلویی' : formatNum(x.w) + ' گرمی'}${x.br ? ' ' + escapeHtml(x.br) : ''}`).join(' + ');
+      sumEl.innerHTML = `<small>${desc}</small><div style="margin-top:3px">جمع وزن کل شمش‌ها: <b class="num" style="color:var(--ac)">${formatNum(sb.totW)} گرم نقره ۹۹۹</b></div>`;
+    } else {
+      sumEl.innerHTML = '<small>تعداد و وزن شمش‌ها را وارد کنید تا جمع وزن کل خودکار در کادر وزن بنشیند (یا وزن کل را مستقیم زیر همین کادر وارد کنید).</small>';
+    }
+  }
+  if (syncFq) recalculateFormTotals();
 }
 
 function togglePendingAssay() {
@@ -2604,9 +2753,14 @@ async function submitTransactionImpl() {
 
   if (m === 'cv') {
     const c = computeConvertPreviewData();
+    const metalLbl = c.isSilver ? 'نقره ۹۹۹' : 'طلای ۷۵۰';
     if (!c.bSrc) return showAlert(`این شخص در واحد «${getUnitMeta(c.u)[1]}» مانده‌ای برای تبدیل ندارد.`);
-    if (!Number.isSafeInteger(c.mz) || c.mz <= 0 || c.mz > MAX_SAFE_MONEY_RIAL) return showAlert('مظنه طلا را معتبر وارد کنید.');
-    if (!Number.isSafeInteger(c.srcQ) || c.srcQ <= 0 || !Number.isSafeInteger(c.dstQ) || c.dstQ <= 0) return showAlert('مقدار تبدیل و مظنه طلا را کامل و معتبر وارد کنید.');
+    if (c.isSilver) {
+      if (!Number.isSafeInteger(c.rt) || c.rt <= 0 || c.rt > MAX_SAFE_MONEY_RIAL) return showAlert('نرخ هر گرم نقره ۹۹۹ را معتبر وارد کنید.');
+    } else {
+      if (!Number.isSafeInteger(c.mz) || c.mz <= 0 || c.mz > MAX_SAFE_MONEY_RIAL) return showAlert('مظنه طلا را معتبر وارد کنید.');
+    }
+    if (!Number.isSafeInteger(c.srcQ) || c.srcQ <= 0 || !Number.isSafeInteger(c.dstQ) || c.dstQ <= 0) return showAlert(`مقدار تبدیل و ${c.isSilver ? 'نرخ نقره' : 'مظنه طلا'} را کامل و معتبر وارد کنید.`);
     if ((c.u === 'irr' && c.srcQ > MAX_SAFE_MONEY_RIAL) || (c.tu === 'irr' && c.dstQ > MAX_SAFE_MONEY_RIAL)) return showAlert('مبلغ تبدیل از سقف مجاز محاسبات ایمن بیشتر است.');
     if (c.srcQ > Math.abs(c.bSrc)) return showAlert('مقدار تبدیل بیشتر از مانده فعلی شخص است.');
     if (startOfDayTs(ts) > startOfDayTs(Date.now()) && !await showConfirm('تاریخ انتخابی در آینده است (' + formatJalaliFull(ts) + '). ادامه می‌دهید؟')) return;
@@ -2616,15 +2770,19 @@ async function submitTransactionImpl() {
     const afterSrc = c.bSrc + srcSign * c.srcQ;
     const afterDst = c.bDst + dstSign * c.dstQ;
     const afterIrr = c.u === 'irr' ? afterSrc : afterDst;
-    const afterGold = c.u === 'g' ? afterSrc : afterDst;
+    const afterMetal = c.u === c.metalU ? afterSrc : afterDst;
     const fmtBal = (val, unit) => !val ? '۰ (تسویه کامل)' : `${formatUnitAmount(val, unit)} (${formatBalanceDirection(val)})`;
+    const dirLabel = c.u === 'irr' ? `پول ← ${metalLbl}` : `${metalLbl} ← پول`;
+    const rateLine = c.isSilver
+      ? `• نرخ هر گرم نقره ۹۹۹: ${formatUnitAmount(c.rt, 'irr')}`
+      : `• مظنه طلا: ${formatUnitAmount(c.mz, 'irr')} (هر گرم ${formatUnitAmount(c.perGramR, 'irr')})`;
     const confirmLines = [
       `تبدیل / تسویه حساب برای «${getPersonName(FORM_STATE.pid)}»:`,
-      `• جهت: ${c.dir === 'irr2g' ? 'پول ← طلای ۷۵۰' : 'طلای ۷۵۰ ← پول'}`,
+      `• جهت: ${dirLabel}`,
       `• مقدار مبادله: ${formatUnitAmount(c.srcQ, c.u)} ⇄ ${formatUnitAmount(c.dstQ, c.tu)}`,
-      `• مظنه طلا: ${formatUnitAmount(c.mz, 'irr')} (هر گرم ${formatUnitAmount(c.perGramR, 'irr')})`,
+      rateLine,
       `• مانده جدید پول: ${fmtBal(afterIrr, 'irr')}`,
-      `• مانده جدید طلای ۷۵۰: ${fmtBal(afterGold, 'g')}`
+      `• مانده جدید ${metalLbl}: ${fmtBal(afterMetal, c.metalU)}`
     ];
     if (FORM_STATE.cvRef && FORM_STATE.cvRef.doc) confirmLines.push(`• بابت معامله سند: ${FORM_STATE.cvRef.doc}`);
     confirmLines.push('سایر کالاها و مانده‌های این حساب بدون تغییر باقی می‌مانند.', 'آیا این تبدیل ثبت شود؟');
@@ -2644,21 +2802,22 @@ async function submitTransactionImpl() {
     const refExtra = (FORM_STATE.cvRef && FORM_STATE.cvRef.doc)
       ? { refG: FORM_STATE.cvRef.g, refDoc: FORM_STATE.cvRef.doc }
       : {};
+    const rateExtra = c.isSilver ? {} : { m: c.mz };
 
-    if (c.dir === 'irr2g') {
+    if (c.u === 'irr') {
       addLeg(FORM_STATE.pid, 'irr', srcSign * c.srcQ, Object.assign({
-        it: 'g', q: c.dstQ, r: c.perGramR, m: c.mz, fromU: 'irr', tu: 'g', fq: c.srcQ
-      }, refExtra));
-      addLeg(FORM_STATE.pid, 'g', dstSign * c.dstQ, Object.assign({
-        lg: 1, fromU: 'irr', fq: c.srcQ, eqIrr: c.srcQ, m: c.mz
-      }, refExtra));
+        it: c.metalU, q: c.dstQ, r: c.perGramR, fromU: 'irr', tu: c.metalU, fq: c.srcQ
+      }, rateExtra, refExtra));
+      addLeg(FORM_STATE.pid, c.metalU, dstSign * c.dstQ, Object.assign({
+        lg: 1, fromU: 'irr', fq: c.srcQ, eqIrr: c.srcQ
+      }, rateExtra, refExtra));
     } else {
       addLeg(FORM_STATE.pid, 'irr', dstSign * c.dstQ, Object.assign({
-        it: 'g', q: c.srcQ, r: c.perGramR, m: c.mz, fromU: 'g', tu: 'irr', tq: c.dstQ, eqIrr: c.dstQ
-      }, refExtra));
-      addLeg(FORM_STATE.pid, 'g', srcSign * c.srcQ, Object.assign({
-        lg: 1, fromU: 'g', fq: c.srcQ, eqIrr: c.dstQ, m: c.mz
-      }, refExtra));
+        it: c.metalU, q: c.srcQ, r: c.perGramR, fromU: c.metalU, tu: 'irr', tq: c.dstQ, eqIrr: c.dstQ
+      }, rateExtra, refExtra));
+      addLeg(FORM_STATE.pid, c.metalU, srcSign * c.srcQ, Object.assign({
+        lg: 1, fromU: c.metalU, fq: c.srcQ, eqIrr: c.dstQ
+      }, rateExtra, refExtra));
     }
 
     if (FORM_STATE.edit) {
@@ -2908,6 +3067,12 @@ async function submitTransactionImpl() {
     }
     d.g = { w: q.w, k: q.kr, st, lab: byId('fl2').value.trim(), eq: q.eq };
     if (isPendAssay) d.g.pendAssay = 1;
+  } else if (u === 'agb' && q.sb && q.sb.items && q.sb.items.length) {
+    if (q.sb.items.some(it => it.badInt)) return showAlert('تعداد شمش نقره باید عدد صحیح باشد.');
+    d.sb = { items: q.sb.items.map(it => ({ c: it.c, w: it.w, br: it.br || '' })), totW: q.sb.totW };
+  } else if (u === 'ag' && !isPricedTransactionMode() && m !== 'tr' && m !== 'open' && q.kr && Math.abs(q.kr - 999) > 1e-6) {
+    if (q.kr < 100 || q.kr > 1000) return showAlert('عیار نقره را عددی بین ۱۰۰ تا ۱۰۰۰ وارد کنید (مبنا: ۹۹۹).');
+    d.ag = { w: q.w, k: q.kr, eq: q.eq };
   }
   if (!Number.isSafeInteger(q.v) || q.v <= 0) return showAlert(isGoldAmountMode() ? 'مظنه و مبلغ معامله را معتبر وارد کنید تا وزن معادل محاسبه شود.' : 'مقدار معتبر بیشتر از صفر وارد کنید.');
   if (!isGoldBackedCoinMode() && u === 'irr' && q.v > MAX_SAFE_MONEY_RIAL) return showAlert('مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
