@@ -95,6 +95,9 @@ function formatConciseHomeTxText(doc) {
     const ls = d.cg.items.map(it => it.c.toLocaleString('fa-IR') + ' ' + it.n).join(' + ');
     return `${verb} ${ls} (طلایی ${formatNum(d.cg.eq)} گرم) ${prep} ${pName}`;
   }
+  if (Array.isArray(d.gp) && d.gp.length > 1) {
+    return `${verb} ${toPersianDigits(d.gp.length)} قطعه آبشده (${formatConciseUnitQty(Math.abs(t.v), 'g')}) ${prep} ${pName}`;
+  }
   return `${verb} ${formatConciseUnitQty(Math.abs(t.v), t.u)} ${prep} ${pName}`;
 }
 

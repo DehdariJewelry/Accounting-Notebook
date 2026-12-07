@@ -103,6 +103,7 @@ const createEmptyLedger = () => ({
   units: BASE_UNITS.map(u => u.slice()),
   cw: Object.assign({}, DEFAULT_COIN_WEIGHTS),
   rt: {},
+  safe: { goods: [], melted: [] },
   dead: {},
   log: [],
   user: '',

@@ -53,7 +53,7 @@ function createLedgerHarness() {
 
   const domMap = new Map();
   [
-    't-home', 't-people', 't-stmt', 't-rep', 't-bak', 't-set',
+    't-home', 't-people', 't-safe', 't-stmt', 't-rep', 't-bak', 't-set',
     'm', 'bn', 'shop-label', 'host_ver_box', 'toast', 'fab', 'bd', 'sh', 'cdlg'
   ].forEach(id => domMap.set(id, makeEl(id)));
 
@@ -129,7 +129,7 @@ function createLedgerHarness() {
     'config.js', 'storage.js', 'calendar-balance.js', 'ui-dialogs.js',
     'form-calculator.js', 'opening-balance.js', 'transaction-form.js',
     'transaction-actions.js', 'people-checks.js', 'analytics.js',
-    'reports-export.js', 'shops.js', 'views.js', 'app-init.js'
+    'reports-export.js', 'shops.js', 'safe-melted.js', 'views.js', 'app-init.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(LEDGER_DIR, f), 'utf8'), sandbox, { filename: f });
@@ -2018,6 +2018,7 @@ test('T28: Melted gold purity stays empty/mandatory while bank/non-bank coins us
       byId('fd').value = '1405/09/15';
       byId('fw').value = '10';
       byId('fs').value = '1234';
+      byId('fl2').value = 'آزمایشگاه تهران';
       await submitTransaction();
       const fkAlertMsg = alerts[0] || '';
       byId('fk').value = '740';
@@ -2080,7 +2081,7 @@ test('T28: Melted gold purity stays empty/mandatory while bank/non-bank coins us
   assert.equal(res.savedCoinPurity, 900);
   assert.equal(res.savedCoinEq, 9.756);
   assert.equal(res.alertsLen, 2);
-  assert.ok(res.fkAlertMsg.includes('وزن ترازو، انگ و عیار الزامی است'));
+  assert.ok(res.fkAlertMsg.includes('وزن ترازو، انگ، عیار و نام آزمایشگاه الزامی است'));
   assert.ok(res.duoAlertMsg.includes('یکی از کادرهای درصد سود، مبلغ سود یا مبلغ نهایی'));
   assert.equal(res.savedPurity, 740);
   assert.equal(res.labPromptDefault, '');
@@ -2684,6 +2685,149 @@ test('T35: Silver trading — packaged bars (2x250g Emirati + 1x1000g Nadir = 15
   assert.equal(res.goldSumAfterCvG, 0);
   assert.equal(res.silverFinUnit, 'ag');
   assert.equal(res.silverFinNet, 1000000);
+});
+
+test('T36: Multi-piece melted gold, mandatory lab, Eng+Lab inventory/history & Smart Safe combination finder', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'بنکدار آبشده', ob: { st: 'zero' } },
+        { id: 2, name: 'همکار خریدار', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      const alerts = [];
+      showAlert = async msg => { alerts.push(String(msg)); };
+      showConfirm = async () => true;
+
+      // 1. Single melted gold recv rejects missing lab name
+      openTransactionForm('recv', 1, 'person');
+      byId('fd').value = '1405/09/15';
+      byId('fw').value = '10';
+      byId('fs').value = '999';
+      byId('fk').value = '750';
+      byId('fl2').value = '';
+      await submitTransaction();
+      const missingLabBlocked = alerts.some(a => a.includes('آزمایشگاه'));
+      alerts.length = 0;
+
+      // 2. Multi-piece melted gold receive in ONE document: 2 pieces Eng 123456 Tehran (k=758, w=20.5 & 23.56)
+      await setMeltedEntryMode(true);
+      FORM_STATE.meltedPieces = [
+        { w: '20.5', st: '123456', k: '758', lab: 'آزمایشگاه تهران' },
+        { w: '23.56', st: '123456', k: '758', lab: 'آزمایشگاه تهران' }
+      ];
+      renderMeltedPiecesList();
+      byId('mg_w_0').value = '20.5'; byId('mg_st_0').value = '123456'; byId('mg_k_0').value = '758'; byId('mg_lab_0').value = 'آزمایشگاه تهران';
+      byId('mg_w_1').value = '23.56'; byId('mg_st_1').value = '123456'; byId('mg_k_1').value = '758'; byId('mg_lab_1').value = 'آزمایشگاه تهران';
+      updateMeltedPiecesSummary();
+      byId('fd').value = '1405/09/15';
+      await submitTransaction();
+
+      // 3. Same Eng 123456 in a DIFFERENT lab (Isfahan, k=740, w=10) must be tracked as a separate lot
+      openTransactionForm('recv', 1, 'person');
+      byId('fd').value = '1405/09/15';
+      byId('fw').value = '10';
+      byId('fs').value = '123456';
+      byId('fk').value = '740';
+      byId('fl2').value = 'آزمایشگاه اصفهان';
+      await submitTransaction();
+
+      const invBeforePay = computeMeltedInventory();
+      const tehranBefore = invBeforePay.lots.find(l => l.st === '123456' && l.lab === 'آزمایشگاه تهران');
+      const isfahanBefore = invBeforePay.lots.find(l => l.st === '123456' && l.lab === 'آزمایشگاه اصفهان');
+
+      // 4. Pay 1 piece (20.5g, Eng 123456, Tehran, k=758) to person 2 -> remaining for Tehran lot must update
+      openTransactionForm('pay', 2, 'person');
+      byId('fd').value = '1405/09/15';
+      byId('fw').value = '20.5';
+      byId('fs').value = '123456';
+      byId('fk').value = '758';
+      byId('fl2').value = 'آزمایشگاه تهران';
+      await submitTransaction();
+
+      const invAfterPay = computeMeltedInventory();
+      const tehranAfter = invAfterPay.lots.find(l => l.st === '123456' && l.lab === 'آزمایشگاه تهران');
+
+      // 5. Smart Safe goods + 10 melted pieces + Smart Combination Finder for 25.300g (750)
+      LEDGER_STATE.safe.goods = [
+        { id: 'sg1', u: 'cb1', qty: 10, note: 'بانکی', mt: Date.now() },
+        { id: 'sg2', u: 'cn2', qty: 2, note: 'غیربانکی', mt: Date.now() },
+        { id: 'sg3', u: 'gm', qty: 200, note: 'متفرقه', mt: Date.now() }
+      ];
+      const testPieces = [
+        { st: '101', lab: 'تهران', k: 745, w: 12.10 },
+        { st: '102', lab: 'تهران', k: 752, w: 13.25 },
+        { st: '103', lab: 'اصفهان', k: 740, w: 8.50 },
+        { st: '104', lab: 'مشهد', k: 760, w: 15.00 },
+        { st: '105', lab: 'تهران', k: 750, w: 6.40 },
+        { st: '106', lab: 'تهران', k: 748, w: 19.00 },
+        { st: '107', lab: 'تبریز', k: 755, w: 10.10 },
+        { st: '108', lab: 'تهران', k: 742, w: 4.30 },
+        { st: '109', lab: 'تهران', k: 750, w: 21.00 },
+        { st: '110', lab: 'اصفهان', k: 746, w: 7.20 }
+      ].map(p => Object.assign({}, p, { eq: calcMeltedEq750(p.w, p.k) }));
+
+      const combos = findBestMeltedCombinations(testPieces, 25.300, { maxResults: 3 });
+      // Brute-force verify that combos[0] is indeed globally optimal among all 2^10 - 1 subsets
+      let bestBruteDiff = Infinity;
+      for (let mask = 1; mask < (1 << testPieces.length); mask++) {
+        let sumMg = 0;
+        for (let i = 0; i < testPieces.length; i++) {
+          if (mask & (1 << i)) sumMg += Math.round(testPieces[i].eq * 1000);
+        }
+        const diff = Math.abs(sumMg - 25300);
+        if (diff < bestBruteDiff) bestBruteDiff = diff;
+      }
+
+      // 6. Render Safe view and test 1-click payWithMeltedPieces
+      navigateTo('safe');
+      const safeHtml = byId('m').innerHTML;
+      payWithMeltedPieces(combos[0].pieces);
+      const payMultiOn = !!FORM_STATE.multiGold;
+      const payPiecesCount = (FORM_STATE.meltedPieces || []).length;
+
+      return {
+        alertsLen: alerts.length,
+        missingLabBlocked,
+        lotsCount: invBeforePay.lots.length,
+        tehranBeforeCount: tehranBefore ? tehranBefore.remCount : -1,
+        tehranBeforeScale: tehranBefore ? tehranBefore.remScaleW : -1,
+        tehranBeforeEq750: tehranBefore ? tehranBefore.remEq750 : -1,
+        isfahanBeforeCount: isfahanBefore ? isfahanBefore.remCount : -1,
+        tehranAfterCount: tehranAfter ? tehranAfter.remCount : -1,
+        tehranAfterScale: tehranAfter ? tehranAfter.remScaleW : -1,
+        tehranAfterEq750: tehranAfter ? tehranAfter.remEq750 : -1,
+        tehranHistoryLen: tehranAfter ? tehranAfter.history.length : 0,
+        bestComboDiffMg: combos.length ? Math.round(combos[0].absDiff750 * 1000) : -1,
+        bestBruteDiff,
+        safeHtmlHasFinder: safeHtml.includes('پیشنهاد هوشمند ترکیب آبشده'),
+        payMultiOn,
+        payPiecesCount,
+        comboLen: combos.length ? combos[0].pieces.length : 0
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsLen, 0);
+  assert.equal(res.missingLabBlocked, true);
+  assert.equal(res.lotsCount, 2);
+  assert.equal(res.tehranBeforeCount, 2);
+  assert.equal(res.tehranBeforeScale, 44.06);
+  assert.equal(res.tehranBeforeEq750, 44.53);
+  assert.equal(res.isfahanBeforeCount, 1);
+  assert.equal(res.tehranAfterCount, 1);
+  assert.equal(res.tehranAfterScale, 23.56);
+  assert.equal(res.tehranAfterEq750, 23.811);
+  assert.equal(res.tehranHistoryLen, 3);
+  assert.equal(res.bestComboDiffMg, res.bestBruteDiff);
+  assert.equal(res.safeHtmlHasFinder, true);
+  if (res.comboLen > 1) {
+    assert.equal(res.payMultiOn, true);
+    assert.equal(res.payPiecesCount, res.comboLen);
+  }
 });
 
 

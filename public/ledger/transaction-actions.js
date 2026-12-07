@@ -184,6 +184,12 @@ const formatTxDescription = (t, leg2, legs) => {
   if (d.r) parts.push((d.it === 'g' ? 'ارزش هر گرم ' : 'نرخ ') + formatUnitAmount(d.r, 'irr'));
   if (d.tr && d.tu) parts.push('نرخ ' + getUnitMeta(d.tu)[1] + ' ' + formatUnitAmount(d.tr, 'irr'));
   if (d.g) parts.push(`ترازو ${formatNum(d.g.w)} · انگ ${d.g.st} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰ ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })}` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : ''));
+  if (Array.isArray(d.gp) && d.gp.length) {
+    const sumW = Math.round(d.gp.reduce((s, p) => s + (+p.w || 0), 0) * 1000) / 1000;
+    const sumEq = Math.round(d.gp.reduce((s, p) => s + (+p.eq || 0), 0) * 1000) / 1000;
+    const piecesTxt = d.gp.map((p, idx) => `${toPersianDigits(idx + 1)}) انگ ${p.st || '—'} (${p.lab || '—'}) ترازو ${formatNum(p.w)} عیار ${formatNum(p.k)} ← ۷۵۰: ${formatNum(p.eq)}`).join(' | ');
+    parts.push(`${toPersianDigits(d.gp.length)} قطعه آبشده · جمع ترازو ${formatNum(sumW)} گرم · جمع ۷۵۰: ${sumEq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم [${piecesTxt}]`);
+  }
   if (d.adj) parts.push('اصلاح پس از آزمایش');
   if (d.rev) parts.push('برگشت چک: مبلغ ردیف قبلی خنثی شد');
   if (d.edOf) parts.push('ویرایش‌شده');
@@ -454,6 +460,10 @@ function editTransaction(id) {
     cm: md.pend ? 'clear' : 'now',
     gm: md.am ? 'a' : 'w',
     goldCoin: !!(md.cg),
+    multiGold: !!(Array.isArray(md.gp) && md.gp.length > 0),
+    meltedPieces: (Array.isArray(md.gp) && md.gp.length > 0)
+      ? md.gp.map(p => ({ w: String(p.w), st: String(p.st || ''), k: String(p.k), lab: String(p.lab || '') }))
+      : [{ w: '', st: '', k: '', lab: '' }],
     editCoinPurity: (md.cg && md.cg.k > 0) ? md.cg.k : 0,
     silverBars: (md.sb && Array.isArray(md.sb.items) && md.sb.items.length)
       ? md.sb.items.map(it => ({ c: String(it.c), w: String(it.w), br: it.br || '' }))
@@ -554,18 +564,22 @@ function populateEditForm(x, all) {
       formatNumericInput(byId('fw'));
     }
   } else if (u === 'g') {
-    const adj = all.filter(t => !t.void && t.d && t.d.adj === x.id);
-    const gg = adj.length ? adj[adj.length - 1].d.g : d.g;
-    if (gg) {
-      setVal('fw', String(gg.w));
-      formatNumericInput(byId('fw'));
-      setVal('fs', gg.st || '');
-      setVal('fk', String(gg.k));
-      setVal('fl2', gg.lab || '');
-      updateMeltedEquiv750();
-    } else if (x.v) {
-      setVal('fw', String(Math.abs(x.v) / 1000));
-      formatNumericInput(byId('fw'));
+    if (FORM_STATE.multiGold && Array.isArray(d.gp) && d.gp.length) {
+      if (typeof renderMeltedPiecesList === 'function') renderMeltedPiecesList();
+    } else {
+      const adj = all.filter(t => !t.void && t.d && t.d.adj === x.id);
+      const gg = adj.length ? adj[adj.length - 1].d.g : d.g;
+      if (gg) {
+        setVal('fw', String(gg.w));
+        formatNumericInput(byId('fw'));
+        setVal('fs', gg.st || '');
+        setVal('fk', String(gg.k));
+        setVal('fl2', gg.lab || '');
+        updateMeltedEquiv750();
+      } else if (x.v) {
+        setVal('fw', String(Math.abs(x.v) / 1000));
+        formatNumericInput(byId('fw'));
+      }
     }
   } else if (u === 'irr') {
     if (FORM_STATE.multiIrr) {

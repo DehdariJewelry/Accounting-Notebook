@@ -5,10 +5,13 @@ function renderApp() {
   if ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && !LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID)) {
     ACTIVE_VIEW = 'people';
   }
-  ['home', 'people', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
+  ['home', 'people', 'safe', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
+    const tabEl = byId('t-' + k);
+    if (!tabEl) return;
     const isPplForm = (ACTIVE_VIEW === 'form' && (FORM_STATE.mode === 'open' || FORM_STATE.ret === 'people' || FORM_STATE.ret === 'person')) || ACTIVE_VIEW === 'openbal' || ACTIVE_VIEW === 'newperson';
+    const isSafeForm = ACTIVE_VIEW === 'form' && FORM_STATE.ret === 'safe';
     const isShopSet = ACTIVE_VIEW === 'newshop';
-    byId('t-' + k).className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && k === 'home')) ? 'on' : '';
+    tabEl.className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isSafeForm && k === 'safe') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && !isSafeForm && k === 'home')) ? 'on' : '';
   });
 
   const viewMap = {
@@ -18,6 +21,7 @@ function renderApp() {
     newperson: renderNewPersonView,
     newshop: renderShopFormView,
     people: renderPeopleView,
+    safe: renderSafeView,
     person: renderPersonView,
     pst: renderPersonStatementView,
     stmt: renderStatementView,
@@ -59,6 +63,9 @@ function renderApp() {
     initOpeningBalanceView();
   }
   if (ACTIVE_VIEW === 'people') filterPeopleViewList();
+  if (ACTIVE_VIEW === 'safe' && SAFE_TAB === 'melted' && typeof runSafeCombinationFinder === 'function') {
+    runSafeCombinationFinder();
+  }
   if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'search') {
     renderSearchResults();
   }
@@ -105,6 +112,12 @@ function hasUnsavedFormChanges() {
           : (qEl ? String(qEl.value || '').trim().length > 0 : String(it.qStr || '').trim().length > 0);
         const bVal = bEl ? String(bEl.value || '').trim() : String(it.b || '').trim();
         return valOk || bVal.length > 0;
+      })) return true;
+    }
+    if (typeof isMultiGoldMode === 'function' && isMultiGoldMode() && Array.isArray(FORM_STATE.meltedPieces)) {
+      if (FORM_STATE.meltedPieces.some((it, i) => {
+        const wEl = byId('mg_w_' + i), stEl = byId('mg_st_' + i), kEl = byId('mg_k_' + i), labEl = byId('mg_lab_' + i);
+        return (wEl ? wEl.value : it.w) || (stEl ? stEl.value : it.st) || (kEl ? kEl.value : it.k) || (labEl ? labEl.value : it.lab);
       })) return true;
     }
     return ['fq', 'fw', 'tot', 'mz', 'grt', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
@@ -155,6 +168,7 @@ function initTouchGestures() {
 
   const getTabTrack = () => {
     if (ACTIVE_VIEW === 'people') return { list: ['list', 'search'], get: () => PEOPLE_VIEW_MODE, set: v => { PEOPLE_VIEW_MODE = v; } };
+    if (ACTIVE_VIEW === 'safe') return { list: ['melted', 'goods'], get: () => SAFE_TAB, set: v => { SAFE_TAB = v; } };
     if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };

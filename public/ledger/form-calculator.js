@@ -46,6 +46,10 @@ function readFormQuantityData() {
     const c = Math.round(parseNumber(byId('fq') ? byId('fq').value : ''));
     return { q: c, v: c, wt: Math.round(c * (LEDGER_STATE.cw[u] || 0) * 10000) / 10000 };
   }
+  if (u === 'g' && typeof isMultiGoldMode === 'function' && isMultiGoldMode() && typeof readMeltedPiecesData === 'function') {
+    const mp = readMeltedPiecesData();
+    return { w: mp.totW, eq: mp.totEq, v: mp.totV, q: mp.totEq, gp: mp.validItems };
+  }
   if (u === 'g') {
     const w = parseNumber(byId('fw').value);
     const kr = parseNumber(byId('fk').value);

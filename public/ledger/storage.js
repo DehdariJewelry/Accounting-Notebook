@@ -182,6 +182,23 @@ function sanitizeLedgerState(stateObj) {
           }));
         if (!t.d.sb.items.length) delete t.d.sb;
       }
+      if (Array.isArray(t.d.gp)) {
+        t.d.gp = t.d.gp
+          .filter(p => p && isFiniteNum(p.w) && +p.w > 0 && isFiniteNum(p.k) && +p.k >= 100 && +p.k <= 1000)
+          .map(p => {
+            const pw = Math.round(+p.w * 1000) / 1000;
+            const pk = Math.round(+p.k * 100) / 100;
+            const peq = Math.round(pw * pk / 750 * 1000) / 1000;
+            return {
+              w: pw,
+              k: pk,
+              st: toLatin(p.st || '').replace(/\s+/g, '').slice(0, 32),
+              lab: cleanField(p.lab || '', 60),
+              eq: peq
+            };
+          });
+        if (!t.d.gp.length) delete t.d.gp;
+      }
       if (t.doc != null) {
         const cleanDoc = stripHtmlChars(toLatin(t.doc)).trim().slice(0, 32);
         if (cleanDoc) t.doc = cleanDoc; else delete t.doc;
@@ -289,6 +306,36 @@ function sanitizeLedgerState(stateObj) {
     delete stateObj.rtTs;
   }
   stateObj.dead = safeCopyObj(stateObj.dead);
+
+  const rawSafe = (stateObj.safe && typeof stateObj.safe === 'object' && !Array.isArray(stateObj.safe)) ? stateObj.safe : {};
+  const cleanSafeGoods = asArray(rawSafe.goods)
+    .filter(it => it && it.u && isFiniteNum(it.qty) && +it.qty > 0)
+    .map(it => ({
+      id: String(it.id || generateUid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || generateUid(),
+      u: String(it.u).replace(/\W/g, ''),
+      qty: Math.round(+it.qty * 1000) / 1000,
+      note: cleanField(it.note || '', 80),
+      mt: Math.round(+it.mt) || Date.now()
+    }))
+    .filter(it => it.u);
+  const cleanSafeMelted = asArray(rawSafe.melted)
+    .filter(p => p && isFiniteNum(p.w) && +p.w > 0 && isFiniteNum(p.k) && +p.k >= 100 && +p.k <= 1000)
+    .map(p => {
+      const pw = Math.round(+p.w * 1000) / 1000;
+      const pk = Math.round(+p.k * 100) / 100;
+      const peq = Math.round(pw * pk / 750 * 1000) / 1000;
+      return {
+        id: String(p.id || generateUid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || generateUid(),
+        st: toLatin(p.st || '').replace(/\s+/g, '').slice(0, 32),
+        lab: cleanField(p.lab || '', 60),
+        k: pk,
+        w: pw,
+        eq: peq,
+        note: cleanField(p.note || '', 80),
+        ts: Math.round(+p.ts) || Date.now()
+      };
+    });
+  stateObj.safe = { goods: cleanSafeGoods, melted: cleanSafeMelted };
 
   stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string' && isFiniteNum(l.t)).slice(-3000);
   stateObj.user = stripHtmlChars(stateObj.user || '').slice(0, 60);
@@ -447,6 +494,25 @@ function mergeLedgerData(base, incoming) {
     .sort((a, b) => a.t - b.t)
     .slice(-3000);
   if (!Object.keys(base.rt).length && incoming.rt) base.rt = deepClone(incoming.rt);
+  if (incoming.safe && typeof incoming.safe === 'object') {
+    base.safe = (base.safe && typeof base.safe === 'object') ? base.safe : { goods: [], melted: [] };
+    if (!Array.isArray(base.safe.goods)) base.safe.goods = [];
+    if (!Array.isArray(base.safe.melted)) base.safe.melted = [];
+    const gIds = new Set(base.safe.goods.map(x => x.id));
+    (incoming.safe.goods || []).forEach(it => {
+      if (it && it.id && !gIds.has(it.id)) {
+        base.safe.goods.push(deepClone(it));
+        gIds.add(it.id);
+      }
+    });
+    const mIds = new Set(base.safe.melted.map(x => x.id));
+    (incoming.safe.melted || []).forEach(it => {
+      if (it && it.id && !mIds.has(it.id)) {
+        base.safe.melted.push(deepClone(it));
+        mIds.add(it.id);
+      }
+    });
+  }
   sanitizeLedgerState(base);
   return stats;
 }

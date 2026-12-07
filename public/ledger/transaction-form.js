@@ -211,6 +211,8 @@ function openTransactionForm(mode, pid, ret) {
     dir: 'd',
     pm: 'نقد',
     goldCoin: false,
+    multiGold: false,
+    meltedPieces: [{ w: '', st: '', k: '', lab: '' }],
     multiIrr: false,
     multiItems: [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
     multiDefPm: 'حواله بانکی',
@@ -311,6 +313,10 @@ function switchTransactionMode(mode) {
     cm: FORM_STATE.cm || 'now',
     gm: FORM_STATE.gm || 'w',
     goldCoin: !!FORM_STATE.goldCoin && (mode === 'recv' || mode === 'pay' || mode === 'tr'),
+    multiGold: !!FORM_STATE.multiGold && (mode === 'recv' || mode === 'pay'),
+    meltedPieces: Array.isArray(FORM_STATE.meltedPieces) && FORM_STATE.meltedPieces.length
+      ? deepClone(FORM_STATE.meltedPieces)
+      : [{ w: '', st: '', k: '', lab: '' }],
     multiIrr: !!FORM_STATE.multiIrr && (mode === 'recv' || mode === 'pay'),
     multiItems: prevMultiItems.length
       ? prevMultiItems
@@ -559,6 +565,9 @@ function captureFormDraft() {
   }
   if (typeof isMultiTrMode === 'function' && isMultiTrMode() && typeof syncMultiTrItemsFromDom === 'function') {
     syncMultiTrItemsFromDom();
+  }
+  if (typeof isMultiGoldMode === 'function' && isMultiGoldMode() && typeof syncMeltedPiecesFromDom === 'function') {
+    syncMeltedPiecesFromDom();
   }
   const valOf = id => (byId(id) ? byId(id).value : undefined);
   const rialOf = id => (byId(id) ? Math.round(+byId(id).dataset.r || 0) : undefined);
@@ -2358,6 +2367,7 @@ function renderTransactionFields() {
   if (byId('fp_party')) FORM_STATE.party = byId('fp_party').value;
   if (isMultiIrrMode()) syncMultiItemsFromDom();
   if (isMultiTrMode()) syncMultiTrItemsFromDom();
+  if (isMultiGoldMode()) syncMeltedPiecesFromDom();
   const u = FORM_STATE.u, g = getUnitGroup(u), pm = isPricedTransactionMode(), isCv = FORM_STATE.mode === 'cv', d = getUnitMeta(u)[3], ga = isGoldAmountMode();
   const duo = (a, b) => `<div class="duo">${a}${b}</div>`;
   const hideCash = pm && !isCv;
@@ -2474,17 +2484,41 @@ function renderTransactionFields() {
   } else if (u === 'g' && isGoldWeightOnlyMode()) {
     f += renderTextFieldHtml('fw', 'وزن (گرم) *', 'inputmode="decimal" oninput="formatNumericInput(this);recalculateFormTotals()"');
   } else if (u === 'g') {
-    const labOpts = LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('');
-    const pendAssayOn = !!FORM_STATE.pendAssay;
-    f += `<div class="assay-chip-bar"><button type="button" class="chip${pendAssayOn ? ' on' : ''}" onclick="togglePendingAssay()">${pendAssayOn ? '✔ ' : ''}عیار موقت (به شرط ری آزمایشگاه)</button></div>` +
-      '<div class="duo">' +
-      renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۲۵/۵" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
-      renderTextFieldHtml('fs', pendAssayOn ? 'انگ (اختیاری در حالت موقت)' : 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
-      renderTextFieldHtml('fk', pendAssayOn ? 'عیار موقت *' : 'عیار *', `inputmode="decimal" placeholder="${pendAssayOn ? 'مثلاً ۷۵۰ (موقت)' : 'مثلاً ۷۴۰'}" oninput="updateMeltedEquiv750()"`) +
-      renderTextFieldHtml('fl2', 'آزمایشگاه (اختیاری)', labOpts ? 'list="dl_labs"' : '', '') +
-      '</div>' + (labOpts ? `<datalist id="dl_labs">${labOpts}</datalist>` : '') + '<div class="eq" id="eq"></div>' +
-      (pendAssayOn ? '<small class="w" style="display:block;margin-bottom:4px">این قبض در صفحه اصلی زیر بخش «آبشده‌های به شرط ری» نمایش داده می‌شود تا پس از دریافت جواب قطعی آزمایشگاه تکمیل شود.</small>' : '') +
-      buildExternalPartyFieldHtml();
+    const labDatalistHtml = typeof buildLabDatalistHtml === 'function'
+      ? buildLabDatalistHtml('dl_labs')
+      : `<datalist id="dl_labs">${LEDGER_STATE.people.filter(p => !p.arch && p.role === 'lab').map(p => `<option value="${escapeHtml(p.biz || p.name)}"></option>`).join('')}</datalist>`;
+    const multiGoldOn = !!FORM_STATE.multiGold;
+    const isPayGold = FORM_STATE.mode === 'pay';
+    const goldModeBar = `<div class="cards two" style="margin-bottom:8px">
+      <button type="button" class="chip${multiGoldOn ? '' : ' on'}" onclick="setMeltedEntryMode(false)">ثبت تکی آبشده</button>
+      <button type="button" class="chip${multiGoldOn ? ' on' : ''}" onclick="setMeltedEntryMode(true)">ثبت چند قطعه در یک سند</button>
+    </div>` + (isPayGold && typeof openSafeMeltedPickerModal === 'function'
+      ? `<div style="margin-bottom:8px"><button type="button" class="sm pri" onclick="openSafeMeltedPickerModal()">انتخاب قطعات از گاوصندوق</button></div>`
+      : '');
+    if (multiGoldOn) {
+      f += goldModeBar +
+        `<div class="callout" style="margin-bottom:8px"><small>می‌توانید چند قطعه آبشده با انگ، عیار و آزمایشگاه‌های مختلف را در یک سند ثبت کنید. مجموع وزن ترازو و مجموع وزن معادل ۷۵۰ هم‌زمان محاسبه می‌شود.</small></div>` +
+        `<div class="mi-list" id="mg_list"></div>` +
+        `<div class="mi-add-bar">
+          <button type="button" class="pri" onclick="addMeltedPieceRow()">+ افزودن قطعه آبشده</button>
+        </div>` +
+        `<div class="mi-sum" id="mg_sum"></div>` +
+        labDatalistHtml +
+        buildExternalPartyFieldHtml();
+    } else {
+      const pendAssayOn = !!FORM_STATE.pendAssay;
+      f += goldModeBar +
+        `<div class="assay-chip-bar"><button type="button" class="chip${pendAssayOn ? ' on' : ''}" onclick="togglePendingAssay()">${pendAssayOn ? '✔ ' : ''}عیار موقت (به شرط ری آزمایشگاه)</button></div>` +
+        '<div class="duo">' +
+        renderTextFieldHtml('fw', 'وزن ترازو (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۲۵/۵" oninput="formatNumericInput(this);updateMeltedEquiv750()"') +
+        renderTextFieldHtml('fs', pendAssayOn ? 'انگ (اختیاری در حالت موقت)' : 'انگ *', 'inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this)"') +
+        renderTextFieldHtml('fk', pendAssayOn ? 'عیار موقت *' : 'عیار *', `inputmode="decimal" placeholder="${pendAssayOn ? 'مثلاً ۷۵۰ (موقت)' : 'مثلاً ۷۴۰'}" oninput="updateMeltedEquiv750()"`) +
+        renderTextFieldHtml('fl2', pendAssayOn ? 'آزمایشگاه (اختیاری در حالت موقت)' : 'نام آزمایشگاه *', 'list="dl_labs" placeholder="مثلاً آزمایشگاه تهران"', '') +
+        '</div>' + labDatalistHtml + '<div class="eq" id="eq"></div>' +
+        `<div style="margin:4px 0 6px"><button type="button" class="sm" onclick="addAnotherMeltedPieceFromSingle()">+ افزودن قطعه آبشده دیگر در همین سند</button></div>` +
+        (pendAssayOn ? '<small class="w" style="display:block;margin-bottom:4px">این قبض در صفحه اصلی زیر بخش «آبشده‌های به شرط ری» نمایش داده می‌شود تا پس از دریافت جواب قطعی آزمایشگاه تکمیل شود.</small>' : '') +
+        buildExternalPartyFieldHtml();
+    }
   } else if (u === 'irr') {
     if (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay') {
       const multiOn = !!FORM_STATE.multiIrr;
@@ -2564,9 +2598,197 @@ function renderTransactionFields() {
   }
 
   byId('fl').innerHTML = f;
+  if (u === 'g' && isMultiGoldMode() && typeof renderMeltedPiecesList === 'function') renderMeltedPiecesList();
   if (u === 'agb' && typeof renderSilverBarsList === 'function') renderSilverBarsList();
   renderPaymentMethodFields();
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+const isMultiGoldMode = () => !!(FORM_STATE.multiGold && FORM_STATE.u === 'g' && (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay'));
+
+function ensureMeltedPieces() {
+  if (!Array.isArray(FORM_STATE.meltedPieces) || !FORM_STATE.meltedPieces.length) {
+    FORM_STATE.meltedPieces = [{ w: '', st: '', k: '', lab: '' }];
+  }
+  return FORM_STATE.meltedPieces;
+}
+
+function syncMeltedPiecesFromDom() {
+  const items = ensureMeltedPieces();
+  items.forEach((it, idx) => {
+    const wEl = byId('mg_w_' + idx);
+    const stEl = byId('mg_st_' + idx);
+    const kEl = byId('mg_k_' + idx);
+    const labEl = byId('mg_lab_' + idx);
+    if (wEl) it.w = wEl.value;
+    if (stEl) it.st = stEl.value;
+    if (kEl) it.k = kEl.value;
+    if (labEl) it.lab = labEl.value;
+  });
+}
+
+function readMeltedPiecesData() {
+  syncMeltedPiecesFromDom();
+  const raw = ensureMeltedPieces();
+  const items = [];
+  let totW = 0;
+  let totEq = 0;
+  raw.forEach((it, idx) => {
+    const w = parseNumber(it.w);
+    const k = parseNumber(it.k);
+    const st = toLatinDigits(String(it.st || '')).replace(/\s+/g, '');
+    const lab = String(it.lab || '').replace(/[<>&"`']/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const touched = !!(String(it.w || '').trim() || st || String(it.k || '').trim() || lab);
+    const eq = (w > 0 && k > 0) ? Math.round(w * k / 750 * 1000) / 1000 : 0;
+    const valid = w > 0 && k >= 100 && k <= 1000 && /^\d+$/.test(st) && lab.length > 0;
+    items.push({ idx, w: Math.round(w * 1000) / 1000, k: Math.round(k * 100) / 100, st, lab, eq, touched, valid });
+    if (w > 0 && k > 0) {
+      totW = Math.round((totW + w) * 1000) / 1000;
+      totEq = Math.round((totEq + eq) * 1000) / 1000;
+    }
+  });
+  return { items, validItems: items.filter(x => x.valid), totW, totEq, totV: Math.round(totEq * 1000) };
+}
+
+function renderMeltedPiecesList() {
+  const box = byId('mg_list');
+  if (!box) return;
+  const items = ensureMeltedPieces();
+  box.innerHTML = items.map((it, idx) => {
+    const w = parseNumber(it.w);
+    const k = parseNumber(it.k);
+    const eq = (w > 0 && k > 0) ? Math.round(w * k / 750 * 1000) / 1000 : 0;
+    const eqTxt = eq > 0
+      ? `معادل ۷۵۰ این قطعه: <b class="num">${eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b>`
+      : '';
+    return `<div class="mi-card" id="mg_card_${idx}" style="padding:10px;margin-bottom:8px">
+      <div class="mi-head" style="margin-bottom:6px">
+        <b class="mi-num">قطعه ${toPersianDigits(idx + 1)}</b>
+        <div class="mi-acts">
+          <button type="button" class="sm" onclick="duplicateMeltedPieceMeta(${idx})">تکرار انگ/آزمایشگاه</button>
+          ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMeltedPieceRow(${idx})">حذف</button>` : ''}
+        </div>
+      </div>
+      <div class="duo">
+        ${renderTextFieldHtml('mg_w_' + idx, 'وزن ترازو (گرم) *', `value="${escapeHtml(String(it.w || ''))}" inputmode="decimal" placeholder="مثلاً ۲۰/۵" oninput="formatNumericInput(this);onMeltedPieceInput(${idx})"`)}
+        ${renderTextFieldHtml('mg_st_' + idx, 'انگ *', `value="${escapeHtml(String(it.st || ''))}" inputmode="numeric" pattern="[0-9\\u06F0-\\u06F9\\u0660-\\u0669]*" placeholder="فقط عدد" oninput="sanitizeDigitsOnlyInput(this);onMeltedPieceInput(${idx})"`)}
+        ${renderTextFieldHtml('mg_k_' + idx, 'عیار *', `value="${escapeHtml(String(it.k || ''))}" inputmode="decimal" placeholder="مثلاً ۷۵۸" oninput="onMeltedPieceInput(${idx})"`)}
+        ${renderTextFieldHtml('mg_lab_' + idx, 'نام آزمایشگاه *', `value="${escapeHtml(String(it.lab || ''))}" list="dl_labs" placeholder="مثلاً آزمایشگاه تهران" oninput="onMeltedPieceInput(${idx})"`, '')}
+      </div>
+      <div class="eq" id="mg_eq_${idx}" style="margin:4px 0 0">${eqTxt}</div>
+    </div>`;
+  }).join('');
+  updateMeltedPiecesSummary();
+}
+
+function onMeltedPieceInput(idx) {
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  const it = items[idx];
+  const eqEl = byId('mg_eq_' + idx);
+  if (it && eqEl) {
+    const w = parseNumber(it.w);
+    const k = parseNumber(it.k);
+    const eq = (w > 0 && k > 0) ? Math.round(w * k / 750 * 1000) / 1000 : 0;
+    eqEl.innerHTML = eq > 0
+      ? `معادل ۷۵۰ این قطعه: <b class="num">${eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b>`
+      : '';
+  }
+  updateMeltedPiecesSummary();
+}
+
+function updateMeltedPiecesSummary() {
+  const box = byId('mg_sum');
+  if (!box) return;
+  const mp = readMeltedPiecesData();
+  const filledCnt = mp.items.filter(x => x.w > 0 && x.k > 0).length;
+  const verbLbl = FORM_STATE.mode === 'pay' ? 'مجموع وزن ۷۵۰ پرداختی' : 'مجموع وزن ۷۵۰ دریافتی';
+  const totalCls = FORM_STATE.mode === 'pay' ? 'c' : 'd';
+  box.innerHTML = `<div class="mi-sum-top">
+      <div class="mi-sum-lbl"><span>${verbLbl}</span><small class="num">${toPersianDigits(filledCnt)} قطعه دارای وزن از ${toPersianDigits(mp.items.length)} ردیف</small></div>
+      <b class="mi-sum-val num ${mp.totEq > 0 ? totalCls : ''}">${mp.totEq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b>
+    </div>
+    <div class="mi-sum-sub"><small>مجموع وزن ترازو: <b class="num">${formatNum(mp.totW)} گرم</b></small></div>`;
+  if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+function addMeltedPieceRow() {
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  const last = items[items.length - 1] || {};
+  items.push({ w: '', st: last.st || '', k: last.k || '', lab: last.lab || '' });
+  renderMeltedPiecesList();
+  const newW = byId('mg_w_' + (items.length - 1));
+  if (newW) { try { newW.focus(); } catch (e) {} }
+}
+
+function duplicateMeltedPieceMeta(idx) {
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  const src = items[idx] || {};
+  items.splice(idx + 1, 0, { w: '', st: src.st || '', k: src.k || '', lab: src.lab || '' });
+  renderMeltedPiecesList();
+  const newW = byId('mg_w_' + (idx + 1));
+  if (newW) { try { newW.focus(); } catch (e) {} }
+}
+
+function removeMeltedPieceRow(idx) {
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  if (items.length <= 1) return;
+  items.splice(idx, 1);
+  renderMeltedPiecesList();
+}
+
+function addAnotherMeltedPieceFromSingle() {
+  const curW = byId('fw') ? byId('fw').value : '';
+  const curSt = byId('fs') ? byId('fs').value : '';
+  const curK = byId('fk') ? byId('fk').value : '';
+  const curLab = byId('fl2') ? byId('fl2').value : '';
+  FORM_STATE.multiGold = true;
+  FORM_STATE.pendAssay = false;
+  FORM_STATE.meltedPieces = [
+    { w: curW, st: curSt, k: curK, lab: curLab },
+    { w: '', st: curSt, k: curK, lab: curLab }
+  ];
+  renderTransactionFields();
+  const newW = byId('mg_w_1');
+  if (newW) { try { newW.focus(); } catch (e) {} }
+}
+
+async function setMeltedEntryMode(on) {
+  const wantMulti = !!on;
+  if (!!FORM_STATE.multiGold === wantMulti) return;
+  if (wantMulti) {
+    const curW = byId('fw') ? byId('fw').value : '';
+    const curSt = byId('fs') ? byId('fs').value : '';
+    const curK = byId('fk') ? byId('fk').value : '';
+    const curLab = byId('fl2') ? byId('fl2').value : '';
+    const items = ensureMeltedPieces();
+    const firstBlank = items.length === 1 && !items[0].w && !items[0].st && !items[0].k && !items[0].lab;
+    if (firstBlank && (curW || curSt || curK || curLab)) {
+      items[0] = { w: curW, st: curSt, k: curK, lab: curLab };
+    }
+    FORM_STATE.pendAssay = false;
+    FORM_STATE.multiGold = true;
+    renderTransactionFields();
+    return;
+  }
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  const extraFilled = items.filter((it, idx) => idx > 0 && (String(it.w || '').trim() || String(it.st || '').trim())).length;
+  if (extraFilled > 0) {
+    const ok = await showConfirm(`در حالت چندقطعه‌ای، ${toPersianDigits(extraFilled + 1)} قطعه وارد شده است. با بازگشت به «ثبت تکی»، فقط قطعه اول نگه داشته می‌شود. ادامه می‌دهید؟`);
+    if (!ok) return;
+  }
+  const first = items[0] || { w: '', st: '', k: '', lab: '' };
+  FORM_STATE.multiGold = false;
+  renderTransactionFields();
+  if (byId('fw')) { byId('fw').value = first.w || ''; formatNumericInput(byId('fw')); }
+  if (byId('fs')) byId('fs').value = first.st || '';
+  if (byId('fk')) byId('fk').value = first.k || '';
+  if (byId('fl2')) byId('fl2').value = first.lab || '';
+  updateMeltedEquiv750();
 }
 
 function ensureSilverBarItems() {
@@ -3048,14 +3270,49 @@ async function submitTransactionImpl() {
     if (!gc.items.length || gc.w <= 0) return showAlert('تعداد و وزن حداقل یک نوع سکه را وارد کنید.');
     if (!q.v) return showAlert('مقدار معادل ۷۵۰ معتبر نیست.');
     d.cg = { grp: gc.g, items: gc.items, w: gc.w, k: gc.k, eq: gc.eq };
+  } else if (u === 'g' && isMultiGoldMode()) {
+    const mp = readMeltedPiecesData();
+    const touched = mp.items.filter(x => x.touched);
+    if (!touched.length) {
+      if (byId('mg_w_0')) byId('mg_w_0').focus();
+      return showAlert('حداقل یک قطعه آبشده با وزن، انگ، عیار و نام آزمایشگاه وارد کنید.');
+    }
+    for (let i = 0; i < touched.length; i++) {
+      const p = touched[i];
+      const nLbl = toPersianDigits(p.idx + 1);
+      if (!(p.w > 0)) {
+        if (byId('mg_w_' + p.idx)) byId('mg_w_' + p.idx).focus();
+        return showAlert(`وزن ترازو برای قطعه ${nLbl} الزامی است.`);
+      }
+      if (!p.st || !/^\d+$/.test(p.st)) {
+        if (byId('mg_st_' + p.idx)) byId('mg_st_' + p.idx).focus();
+        return showAlert(`شماره انگ برای قطعه ${nLbl} الزامی است و باید فقط شامل عدد باشد.`);
+      }
+      if (!(p.k >= 100 && p.k <= 1000)) {
+        if (byId('mg_k_' + p.idx)) byId('mg_k_' + p.idx).focus();
+        return showAlert(`عیار قطعه ${nLbl} باید عددی بین ۱۰۰ تا ۱۰۰۰ باشد.`);
+      }
+      if (!p.lab) {
+        if (byId('mg_lab_' + p.idx)) byId('mg_lab_' + p.idx).focus();
+        return showAlert(`نام آزمایشگاه برای قطعه ${nLbl} الزامی است.`);
+      }
+    }
+    const cleanPieces = touched.map(p => ({ w: p.w, k: p.k, st: p.st, lab: p.lab, eq: p.eq }));
+    if (cleanPieces.length === 1) {
+      d.g = cleanPieces[0];
+    } else {
+      d.gp = cleanPieces;
+    }
   } else if (u === 'g' && !isGoldWeightOnlyMode()) {
     const st = toLatinDigits(byId('fs').value).replace(/\s+/g, '');
+    const lab = String(byId('fl2') ? byId('fl2').value : '').replace(/[<>&"`']/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
     const isPendAssay = !!FORM_STATE.pendAssay;
-    if (!q.w || !q.kr || (!isPendAssay && !st)) {
+    if (!q.w || !q.kr || (!isPendAssay && (!st || !lab))) {
       if (!q.w && byId('fw')) byId('fw').focus();
       else if (!isPendAssay && !st && byId('fs')) byId('fs').focus();
       else if (!q.kr && byId('fk')) byId('fk').focus();
-      return showAlert(isPendAssay ? 'وزن ترازو و عیار موقت الزامی است.' : 'وزن ترازو، انگ و عیار الزامی است.');
+      else if (!isPendAssay && !lab && byId('fl2')) byId('fl2').focus();
+      return showAlert(isPendAssay ? 'وزن ترازو و عیار موقت الزامی است.' : 'وزن ترازو، انگ، عیار و نام آزمایشگاه الزامی است.');
     }
     if (st && !/^\d+$/.test(st)) {
       if (byId('fs')) byId('fs').focus();
@@ -3065,7 +3322,7 @@ async function submitTransactionImpl() {
       if (byId('fk')) byId('fk').focus();
       return showAlert('عیار را به‌صورت هزارم وارد کنید (مثلاً ۷۵۰ یا ۷۴۰)، عددی بین ۱۰۰ تا ۱۰۰۰.');
     }
-    d.g = { w: q.w, k: q.kr, st, lab: byId('fl2').value.trim(), eq: q.eq };
+    d.g = { w: q.w, k: q.kr, st, lab, eq: q.eq };
     if (isPendAssay) d.g.pendAssay = 1;
   } else if (u === 'agb' && q.sb && q.sb.items && q.sb.items.length) {
     if (q.sb.items.some(it => it.badInt)) return showAlert('تعداد شمش نقره باید عدد صحیح باشد.');
