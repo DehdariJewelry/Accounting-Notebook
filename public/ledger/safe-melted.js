@@ -746,8 +746,9 @@ function computeSafeInventorySummary() {
     else unpricedCount++;
   }
   gmItems.forEach(it => {
-    if (rt.gm > 0) { estimatedValIrr += it.qty * rt.gm; pricedAny = true; }
-    else if (goldPerGramIrr > 0) { estimatedValIrr += getSafeItemEq750(it) * goldPerGramIrr; pricedAny = true; }
+    const eq750 = getSafeItemEq750(it);
+    if (rt.gm > 0) { estimatedValIrr += eq750 * rt.gm; pricedAny = true; }
+    else if (goldPerGramIrr > 0) { estimatedValIrr += eq750 * goldPerGramIrr; pricedAny = true; }
     else unpricedCount++;
   });
   cbItems.concat(cnItems, cpItems).forEach(it => {
@@ -756,7 +757,8 @@ function computeSafeInventorySummary() {
     else unpricedCount++;
   });
   agbItems.concat(agItems, agmItems).forEach(it => {
-    if (rt[it.u] > 0) { estimatedValIrr += it.qty * rt[it.u]; pricedAny = true; }
+    if (it.u === 'ag' && rt.ag > 0) { estimatedValIrr += getSafeSilverItemEq999(it) * rt.ag; pricedAny = true; }
+    else if (rt[it.u] > 0) { estimatedValIrr += it.qty * rt[it.u]; pricedAny = true; }
     else if (rt.ag > 0) { estimatedValIrr += getSafeSilverItemEq999(it) * rt.ag; pricedAny = true; }
     else unpricedCount++;
   });
@@ -1121,10 +1123,11 @@ function addSafeGoodItem() {
     }
     const rFromDataset = qEl && qEl.dataset ? Math.round(+qEl.dataset.r || 0) : 0;
     if (rFromDataset > 0) {
-      cleanQty = rFromDataset;
+      cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rFromDataset) : rFromDataset;
     } else {
       const rawNum = parseNumber(qEl ? qEl.value : '');
-      cleanQty = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
+      const rawR = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
+      cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rawR) : rawR;
     }
     if (!Number.isSafeInteger(cleanQty) || cleanQty <= 0 || cleanQty > MAX_SAFE_MONEY_RIAL) {
       return showAlert('مبلغ نقد معتبر بیشتر از صفر و در محدوده مجاز وارد کنید.');
@@ -1201,13 +1204,14 @@ function addSafeCoinItem() {
   const cpUw = u === 'cp' ? parseNumber(byId('sc_cp_uw') ? byId('sc_cp_uw').value : '') : 0;
   const maker = u === 'cp' ? normalizeLabName(byId('sc_cp_maker') ? byId('sc_cp_maker').value : '') : '';
   if (cpC > 0 && Math.abs(cpC - Math.round(cpC)) > 1e-9) return showAlert('تعداد سکه پارسیان باید عدد صحیح باشد.');
+  const cpMatch = u === 'cp' && cpC > 0 && cpUw > 0 && Math.abs(cpC * cpUw - q) < 0.005;
   upsertSafeGoodEntry({
     u,
     qty: u === 'cp' ? Math.round(q * 1000) / 1000 : Math.round(q),
     note,
     maker,
-    c: cpC > 0 && cpUw > 0 ? Math.round(cpC) : 0,
-    uw: cpC > 0 && cpUw > 0 ? Math.round(cpUw * 1000) / 1000 : 0
+    c: cpMatch ? Math.round(cpC) : 0,
+    uw: cpMatch ? Math.round(cpUw * 1000) / 1000 : 0
   });
 }
 
@@ -1332,10 +1336,12 @@ function addSafeCashItem() {
   }
   const rFromDataset = qEl && qEl.dataset ? Math.round(+qEl.dataset.r || 0) : 0;
   let cleanQty = 0;
-  if (rFromDataset > 0) cleanQty = rFromDataset;
-  else {
+  if (rFromDataset > 0) {
+    cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rFromDataset) : rFromDataset;
+  } else {
     const rawNum = parseNumber(qEl ? qEl.value : '');
-    cleanQty = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
+    const rawR = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
+    cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rawR) : rawR;
   }
   if (!Number.isSafeInteger(cleanQty) || cleanQty <= 0 || cleanQty > MAX_SAFE_MONEY_RIAL) {
     return showAlert('مبلغ نقد معتبر بیشتر از صفر و در محدوده مجاز وارد کنید.');
@@ -1360,7 +1366,8 @@ async function editSafeGoodQty(id) {
   if (q === 0) {
     safe.goods = safe.goods.filter(x => x.id !== id);
   } else if (isIrr) {
-    const qRial = Math.round(q * factor);
+    const rawR = Math.round(q * factor);
+    const qRial = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rawR) : rawR;
     if (!Number.isSafeInteger(qRial) || qRial <= 0 || qRial > MAX_SAFE_MONEY_RIAL) {
       return showAlert('مبلغ نقد واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
     }
@@ -1779,6 +1786,9 @@ function renderSafeMeltedHistoryPartial() {
   const inv = computeMeltedInventory();
   const clr = byId('sf_search_clr');
   if (clr) clr.style.display = SAFE_SEARCH_Q ? '' : 'none';
+  queryAll('[data-hflt]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.hflt === SAFE_MELTED_HIST_FILTER);
+  });
   if (byId('sf_hist_box')) byId('sf_hist_box').innerHTML = buildSafeMeltedHistoryHtml(inv);
 }
 
@@ -1910,7 +1920,7 @@ function renderSafeOverviewTab(sum) {
 
   // ۶. ارز
   const fxRows = sum.fx.byUnit.length
-    ? sum.fx.byUnit.map(x => `<div class="b"><span>${escapeHtml(x.name)}</span><b class="num">${formatUnitAmount(x.total * (10 ** getUnitMeta(x.u)[3]), x.u)}</b></div>`).join('')
+    ? sum.fx.byUnit.map(x => `<div class="b"><span>${escapeHtml(x.name)}</span><b class="num">${formatUnitAmount(Math.round(x.total * (10 ** getUnitMeta(x.u)[3])), x.u)}</b></div>`).join('')
     : '';
 
   // ۷. پول نقد
@@ -1992,7 +2002,7 @@ function renderSafeMeltedTab(inv) {
     </div>
     ${manualList.length ? `<div class="card">
       <div class="lbl">قطعات ثبت‌شده دستی در گاوصندوق (${toPersianDigits(manualList.length)})</div>
-      <div class="safe-piece-list">${manualList.slice(0, 12).map(p => `<div class="safe-piece-item">
+      <div class="safe-piece-list">${manualList.map(p => `<div class="safe-piece-item">
         <div class="safe-piece-top">
           <span>انگ <b class="num">${escapeHtml(p.st)}</b> · ${escapeHtml(p.lab)}</span>
           <b class="num">${formatNum(p.w)} گرم <small>(۷۵۰: ${formatNum(p.eq)})</small></b>
@@ -2010,7 +2020,7 @@ function renderSafeMeltedTab(inv) {
     sectionHtml = `${searchBarHtml}
     <div class="cards seg" style="margin-bottom:8px">
       ${[['all', 'همه رویدادها'], ['in', 'فقط ورودی‌ها (دریافت/دستی)'], ['out', 'فقط خروجی‌ها (پرداخت)']].map(([fk, fn]) =>
-        `<button type="button" class="chip${SAFE_MELTED_HIST_FILTER === fk ? ' on' : ''}" onclick="setSafeMeltedHistFilter('${fk}')">${fn}</button>`
+        `<button type="button" class="chip${SAFE_MELTED_HIST_FILTER === fk ? ' on' : ''}" data-hflt="${fk}" onclick="setSafeMeltedHistFilter('${fk}')">${fn}</button>`
       ).join('')}
     </div>
     <div id="sf_hist_box">${buildSafeMeltedHistoryHtml(inv)}</div>`;
@@ -2307,7 +2317,7 @@ function renderSafeFxTab(sum) {
   const kpiCard = `<div class="card">
     <div class="lbl">خلاصه موجودی ارز در گاوصندوق</div>
     ${fx.byUnit.length
-      ? `<div class="kpi2 safe-kpi-grid">${fx.byUnit.map(x => `<div class="kpi2-box"><small>${escapeHtml(x.name)}</small><b class="num" style="color:var(--ac)">${formatUnitAmount(x.total * (10 ** getUnitMeta(x.u)[3]), x.u)}</b></div>`).join('')}</div>`
+      ? `<div class="kpi2 safe-kpi-grid">${fx.byUnit.map(x => `<div class="kpi2-box"><small>${escapeHtml(x.name)}</small><b class="num" style="color:var(--ac)">${formatUnitAmount(Math.round(x.total * (10 ** getUnitMeta(x.u)[3])), x.u)}</b></div>`).join('')}</div>`
       : '<small class="hint" style="margin:0">هنوز ارزی در گاوصندوق ثبت نشده است.</small>'}
   </div>`;
 
@@ -2332,7 +2342,7 @@ function renderSafeFxTab(sum) {
     ${fx.items.length
       ? fx.items.map(it => `<div class="safe-good-row">
           <div style="min-width:0;flex:1">
-            <div><b>${escapeHtml(getUnitMeta(it.u)[1])}</b>: <b class="num" style="color:var(--ac)">${formatUnitAmount(it.qty * (10 ** getUnitMeta(it.u)[3]), it.u)}</b></div>
+            <div><b>${escapeHtml(getUnitMeta(it.u)[1])}</b>: <b class="num" style="color:var(--ac)">${formatUnitAmount(Math.round(it.qty * (10 ** getUnitMeta(it.u)[3])), it.u)}</b></div>
             ${it.note ? `<div class="safe-piece-sub">${escapeHtml(it.note)}</div>` : ''}
           </div>
           <div class="safe-lot-actions">

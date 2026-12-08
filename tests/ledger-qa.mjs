@@ -4064,6 +4064,104 @@ test('T42: Smart Safe 8-tab modularization (Overview, آبشده mobile sections
   }
 });
 
+test('T43: Safe audit fixes — purity-adjusted gm/ag valuation, Parsian c*uw guard, Toman rounding, ID dedup, nav snapshot & touch exclusion', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.rt = { gm: 10000000, ag: 1000000 };
+      LEDGER_STATE.safe = {
+        goods: [
+          { id: 'dup1', u: 'gm', qty: 100, k: 585, note: '14k', mt: 1000 },
+          { id: 'dup1', u: 'gm', qty: 999, k: 750, note: 'duplicate', mt: 1001 },
+          { id: 'ag1', u: 'ag', qty: 100, k: 900, note: '900', mt: 1000 }
+        ],
+        melted: [
+          { id: 'mdup', st: '111', lab: 'تهران', k: 750, w: 10, eq: 10, ts: 1000 },
+          { id: 'mdup', st: '111', lab: 'تهران', k: 750, w: 20, eq: 20, ts: 1001 }
+        ],
+        bullions: [
+          { id: 'bdup', w: 10, c: 1, k: 995, maker: 'PAMP', ts: 1000 },
+          { id: 'bdup', w: 20, c: 1, k: 995, maker: 'PAMP', ts: 1001 }
+        ]
+      };
+      sanitizeLedgerState(LEDGER_STATE);
+      const dedupCounts = {
+        goods: LEDGER_STATE.safe.goods.length,
+        melted: LEDGER_STATE.safe.melted.length,
+        bullions: LEDGER_STATE.safe.bullions.length
+      };
+
+      // 1. Purity-adjusted valuation: 100g @ 585 -> 78g eq750 * 10M = 780M; 100g @ 900 -> 90.090g eq999 * 1M = 90.09M
+      const sum = computeSafeInventorySummary();
+
+      // 2. Parsian c*uw mismatch guard: user sets c=5, uw=0.5 (2.5g) then manually edits sc_q to 3.0g
+      setSafeTab('coin');
+      setSafeCoinSub('cp');
+      byId('sc_u').value = 'cp';
+      byId('sc_cp_c').value = '5';
+      byId('sc_cp_uw').value = '0.5';
+      byId('sc_q').value = '3';
+      addSafeCoinItem();
+      const cpItem = LEDGER_STATE.safe.goods.find(x => x.u === 'cp');
+
+      // 3. Toman rounding invariant on cash entry fallback (100.5 Toman -> 1010 Rials, multiple of 10)
+      setSafeTab('cash');
+      byId('scash_q').value = '100.5';
+      delete byId('scash_q').dataset.r;
+      addSafeCashItem();
+      const cashItem = LEDGER_STATE.safe.goods.find(x => x.u === 'irr');
+
+      // 4. Nav snapshot preserves safe sub-states
+      ACTIVE_VIEW = 'safe';
+      SAFE_TAB = 'melted';
+      SAFE_MELTED_SECTION = 'history';
+      SAFE_COIN_SUB = 'cn';
+      SAFE_SILVER_SUB = 'agm';
+      const snap = snapshotNavEntry(false);
+      SAFE_TAB = 'overview';
+      SAFE_MELTED_SECTION = 'stock';
+      SAFE_COIN_SUB = 'all';
+      SAFE_SILVER_SUB = 'all';
+      restoreNavSnapshot(snap);
+
+      // 5. History filter chips carry data-hflt attributes
+      const histTabHtml = byId('m').innerHTML;
+
+      return {
+        dedupCounts,
+        estimatedValIrr: sum.totals.estimatedValIrr,
+        cpQty: cpItem ? cpItem.qty : 0,
+        cpHasContradictoryC: !!(cpItem && cpItem.c),
+        cashQtyMod10: cashItem ? (cashItem.qty % 10) : -1,
+        restoredSafeTab: SAFE_TAB,
+        restoredMeltedSec: SAFE_MELTED_SECTION,
+        restoredCoinSub: SAFE_COIN_SUB,
+        restoredSilverSub: SAFE_SILVER_SUB,
+        hasDataHflt: histTabHtml.includes('data-hflt="in"') && histTabHtml.includes('data-hflt="out"')
+      };
+    })();
+  `);
+
+  assert.equal(res.dedupCounts.goods, 2);
+  assert.equal(res.dedupCounts.melted, 1);
+  assert.equal(res.dedupCounts.bullions, 1);
+  // 78 * 10,000,000 + 90.090 * 1,000,000 = 870,090,000
+  assert.equal(res.estimatedValIrr, 870090000);
+  assert.equal(res.cpQty, 3);
+  assert.equal(res.cpHasContradictoryC, false);
+  assert.equal(res.cashQtyMod10, 0);
+  assert.equal(res.restoredSafeTab, 'melted');
+  assert.equal(res.restoredMeltedSec, 'history');
+  assert.equal(res.restoredCoinSub, 'cn');
+  assert.equal(res.restoredSilverSub, 'agm');
+  assert.equal(res.hasDataHflt, true);
+
+  const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
+  assert.ok(appInitSrc.includes('.safe-tabs, .safe-subnav, .subtabs'));
+});
+
 
 
 

@@ -421,7 +421,19 @@ function sanitizeLedgerState(stateObj) {
       if (isFiniteNum(b.mt) && +b.mt > 0) item.mt = Math.round(+b.mt);
       return item;
     });
-  stateObj.safe = { goods: cleanSafeGoods, melted: cleanSafeMelted, bullions: cleanSafeBullions };
+  const dedupById = arr => {
+    const seen = new Set();
+    return arr.filter(x => {
+      if (!x || !x.id || seen.has(x.id)) return false;
+      seen.add(x.id);
+      return true;
+    });
+  };
+  stateObj.safe = {
+    goods: dedupById(cleanSafeGoods),
+    melted: dedupById(cleanSafeMelted),
+    bullions: dedupById(cleanSafeBullions)
+  };
 
   stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string' && isFiniteNum(l.t)).slice(-3000);
   stateObj.user = stripHtmlChars(stateObj.user || '').slice(0, 60);

@@ -209,7 +209,7 @@ function initTouchGestures() {
     if (e.touches.length !== 1) return;
     const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
     if (!targetEl) return;
-    if (targetEl.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap')) return;
+    if (targetEl.closest('input, textarea, select, button, label.btn, .cards.seg, .tbl-wrap, .safe-tabs, .safe-subnav, .subtabs')) return;
     const t = e.touches[0];
     const card = targetEl.closest('.swipe-card');
     const slot = card ? card.closest('.swipe-slot') : null;

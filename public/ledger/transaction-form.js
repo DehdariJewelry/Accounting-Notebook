@@ -15,7 +15,10 @@ function snapshotNavEntry(isTransient) {
     stmtTab: STATEMENT_TAB,
     backupTab: BACKUP_TAB,
     settingsTab: SETTINGS_TAB,
-    safeTab: typeof SAFE_TAB !== 'undefined' ? SAFE_TAB : 'melted',
+    safeTab: typeof SAFE_TAB !== 'undefined' ? SAFE_TAB : 'overview',
+    safeMeltedSection: typeof SAFE_MELTED_SECTION !== 'undefined' ? SAFE_MELTED_SECTION : 'stock',
+    safeCoinSub: typeof SAFE_COIN_SUB !== 'undefined' ? SAFE_COIN_SUB : 'all',
+    safeSilverSub: typeof SAFE_SILVER_SUB !== 'undefined' ? SAFE_SILVER_SUB : 'all',
     repTab: typeof REPORT_TAB !== 'undefined' ? REPORT_TAB : 'per',
     isTransient: !!isTransient
   };
@@ -39,6 +42,9 @@ function restoreNavSnapshot(entry) {
   if (entry.backupTab) BACKUP_TAB = entry.backupTab;
   if (entry.settingsTab) SETTINGS_TAB = entry.settingsTab;
   if (entry.safeTab && typeof SAFE_TAB !== 'undefined') SAFE_TAB = entry.safeTab;
+  if (entry.safeMeltedSection && typeof SAFE_MELTED_SECTION !== 'undefined') SAFE_MELTED_SECTION = entry.safeMeltedSection;
+  if (entry.safeCoinSub && typeof SAFE_COIN_SUB !== 'undefined') SAFE_COIN_SUB = entry.safeCoinSub;
+  if (entry.safeSilverSub && typeof SAFE_SILVER_SUB !== 'undefined') SAFE_SILVER_SUB = entry.safeSilverSub;
   if (entry.repTab && typeof REPORT_TAB !== 'undefined') REPORT_TAB = entry.repTab;
   TX_PAGE_LIMIT = 40;
   TX_VOID_LIMIT = 40;
