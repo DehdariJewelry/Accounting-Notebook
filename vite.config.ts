@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '2.0.2').replace(/^v/i, '');
+  const rawVer = (pkg.version || '2.0.3').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -56,7 +56,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: [],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'splash-screen.png'],
         manifest: {
           id: base,
           name: 'دفتر حساب طلافروشی',
@@ -72,19 +72,19 @@ export default defineConfig(() => {
           scope: base,
           icons: [
             {
-              src: `${base}pwa-192x192.png`,
+              src: `${base}pwa-192x192.png?v=${rawVer}`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${base}pwa-512x512.png`,
+              src: `${base}pwa-512x512.png?v=${rawVer}`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${base}pwa-maskable-512x512.png`,
+              src: `${base}pwa-maskable-512x512.png?v=${rawVer}`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

@@ -1569,7 +1569,7 @@ function renderFinancialAnalysisBody() {
   const chk = fin.upcomingChecks || { buckets: [], totalCount: 0, totalRecvIrr: 0, totalPayIrr: 0, netIrr: 0, overdueCount: 0 };
   const maxChkDir = chk.buckets.reduce((mx, b) => Math.max(mx, b.recvIrr || 0, b.payIrr || 0), 1);
   const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
-  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
+  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--tr)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
   if ((fin.txMix.open || 0) > 0) mixList.push(['open', 'مانده اول دوره', 'var(--mut)']);
 
   const renderPersonBarList = (list, maxVal, sideCls, emptyTxt) => {

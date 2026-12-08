@@ -4332,29 +4332,47 @@ test('T44: Cross-version backup compatibility (legacy v1 raw, v1.x signed, multi
   assert.equal(res.mergedPeopleCount, 1);
 });
 
-test('T45: Borderless refined logo (no orange outer ring/frame), Light Mode logo-orange active buttons, and 4-file version sync', () => {
+test('T45: Borderless refined logo (no orange outer ring/frame), distinct pure-orange Light Mode buttons, refreshed PWA icons, and 4-file version sync', () => {
   const rootDir = path.resolve(__dirname, '..');
   const iconSvg = fs.readFileSync(path.join(rootDir, 'public/icon.svg'), 'utf8');
   const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
   const splashTsx = fs.readFileSync(path.join(rootDir, 'src/components/SplashScreen.tsx'), 'utf8');
   const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
+  const viewsJs = fs.readFileSync(path.join(rootDir, 'public/ledger/views.js'), 'utf8');
+  const pnlModalTsx = fs.readFileSync(path.join(rootDir, 'src/components/PnlChartModal.tsx'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
   const notes = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/data/releaseNotes.json'), 'utf8'));
 
-  // No orange ring/frame around the logo anywhere
+  // No orange ring/frame or reddish #c2410c rust around the logo anywhere
   assert.ok(!iconSvg.includes('stroke="url(#rim)"') && !/<rect[^>]*width="120"[^>]*stroke=/.test(iconSvg));
+  assert.ok(!iconSvg.includes('#c2410c') && !iconSvg.includes('#9a3412') && !iconSvg.includes('#7c2d12'));
   const brandSvg = appHtml.slice(appHtml.indexOf('class="brand-ico"'), appHtml.indexOf('</svg>'));
   assert.ok(brandSvg.includes('<rect width="120" height="120" rx="28" fill="url(#glBg)"/>') && !/<rect[^>]*width="120"[^>]*stroke=/.test(brandSvg));
+  assert.ok(!brandSvg.includes('#c2410c') && !brandSvg.includes('#9a3412'));
   assert.ok(!splashTsx.includes('p-[2.5px]') && !splashTsx.includes('glOrangeLight') && !/<rect[^>]*width="112"[^>]*stroke=/.test(splashTsx));
+  assert.ok(!splashTsx.includes('#c2410c') && !splashTsx.includes('#9a3412'));
   assert.ok(iconSvg.includes('viewBox="0 0 120 120"') && appHtml.includes('viewBox="0 0 120 120"'));
 
-  // Light mode active buttons use logo orange while Dark mode stays unchanged
+  // Light mode active buttons use distinct pure orange while Dark mode stays unchanged
   const rootBlockMatch = stylesCss.match(/:root\s*\{[\s\S]*?\}/);
-  assert.ok(rootBlockMatch && rootBlockMatch[0].includes('--ac: #c2410c;') && rootBlockMatch[0].includes('--hon-bg: #f97316;'));
+  assert.ok(
+    rootBlockMatch &&
+      rootBlockMatch[0].includes('--ac: #b85800;') &&
+      rootBlockMatch[0].includes('--ac-btn: #fb8c00;') &&
+      rootBlockMatch[0].includes('--hon-bg: #fb8c00;')
+  );
   assert.ok(stylesCss.includes(':root[data-theme="dark"]'));
   assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--ac:\s*#dfe5ee;/));
-  assert.match(stylesCss, /\.safe-subnav button\.on\s*\{\s*background:\s*var\(--ac\);/);
+  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--ac-btn:\s*#dfe5ee;/));
+  assert.match(stylesCss, /\.safe-subnav button\.on\s*\{[^}]*background:\s*var\(--ac-btn,\s*var\(--ac\)\);/);
+  assert.ok(viewsJs.includes("['tr', 'حواله', 'var(--tr)']"));
+  assert.ok(pnlModalTsx.includes('bg-[#fb8c00] text-[#141920]'));
+
+  // Installed app (PWA) icons cache-busted with version in manifest & index.html
+  assert.ok(viteCfg.includes('pwa-192x192.png?v=${rawVer}') && viteCfg.includes('pwa-512x512.png?v=${rawVer}') && viteCfg.includes('pwa-maskable-512x512.png?v=${rawVer}'));
+  assert.ok(indexHtml.includes('pwa-512x512.png?v=%APP_VERSION%') && indexHtml.includes('apple-touch-icon.png?v=%APP_VERSION%') && indexHtml.includes('icon.svg?v=%APP_VERSION%'));
 
   // 4-file version consistency check
   const ver = String(pkg.version || '');

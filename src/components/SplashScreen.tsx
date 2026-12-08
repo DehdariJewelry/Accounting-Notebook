@@ -35,7 +35,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
       {/* Warm orange ambient aura expanding behind the 3D white emblem */}
       <div
         aria-hidden="true"
-        className="gl-aura-bloom pointer-events-none absolute top-1/2 left-1/2 h-96 w-96 rounded-full bg-orange-400/25 blur-3xl"
+        className="gl-aura-bloom pointer-events-none absolute top-1/2 left-1/2 h-96 w-96 rounded-full bg-[#fb8c00]/20 blur-3xl"
       />
 
       {/* 3D Perspective Stage */}
@@ -44,11 +44,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
           {/* Soft 3D ground shadow reacting to levitation */}
           <div
             aria-hidden="true"
-            className="gl-logo-floor-shadow pointer-events-none absolute -bottom-5 left-1/2 h-7 w-36 -translate-x-1/2 rounded-full bg-orange-900/20 blur-xl sm:w-44"
+            className="gl-logo-floor-shadow pointer-events-none absolute -bottom-5 left-1/2 h-7 w-36 -translate-x-1/2 rounded-full bg-[#92400e]/20 blur-xl sm:w-44"
           />
 
           {/* Borderless Glossy White 3D Card */}
-          <div className="gl-logo-card-3d relative overflow-hidden rounded-[36px] bg-gradient-to-br from-white via-[#fffdfa] to-[#fff7ee] p-4 sm:p-5 shadow-[0_24px_60px_rgba(15,23,42,0.11),0_10px_28px_rgba(234,88,12,0.09)]">
+          <div className="gl-logo-card-3d relative overflow-hidden rounded-[36px] bg-gradient-to-br from-white via-[#fffdfa] to-[#fff4e8] p-4 sm:p-5 shadow-[0_24px_60px_rgba(15,23,42,0.11),0_10px_28px_rgba(251,140,0,0.14)]">
             {/* Top-left subtle glass specular highlight */}
             <div
               aria-hidden="true"
@@ -64,50 +64,50 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
             >
               <defs>
                 <linearGradient id="glGoldBeam" x1="22" y1="14" x2="98" y2="42" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffb85c" />
-                  <stop offset="48%" stopColor="#f97316" />
-                  <stop offset="100%" stopColor="#ea580c" />
+                  <stop offset="0%" stopColor="#ffc266" />
+                  <stop offset="48%" stopColor="#fb8c00" />
+                  <stop offset="100%" stopColor="#e67300" />
                 </linearGradient>
                 <linearGradient id="glPanMetal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#fb923c" />
-                  <stop offset="100%" stopColor="#ea580c" />
+                  <stop offset="0%" stopColor="#ffa726" />
+                  <stop offset="100%" stopColor="#e67300" />
                 </linearGradient>
                 <linearGradient id="glPanBowl" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#fb923c" />
-                  <stop offset="55%" stopColor="#ea580c" />
-                  <stop offset="100%" stopColor="#9a3412" />
+                  <stop offset="0%" stopColor="#ffa726" />
+                  <stop offset="55%" stopColor="#e67300" />
+                  <stop offset="100%" stopColor="#92400e" />
                 </linearGradient>
                 <linearGradient id="glBookSpine" x1="36" y1="44" x2="72" y2="97" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ea580c" />
-                  <stop offset="100%" stopColor="#9a3412" />
+                  <stop offset="0%" stopColor="#e67300" />
+                  <stop offset="100%" stopColor="#92400e" />
                 </linearGradient>
                 <linearGradient id="glBookCover" x1="45" y1="46" x2="74" y2="83" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffa94d" />
-                  <stop offset="50%" stopColor="#f97316" />
-                  <stop offset="100%" stopColor="#c2410c" />
+                  <stop offset="0%" stopColor="#ffb74d" />
+                  <stop offset="50%" stopColor="#fb8c00" />
+                  <stop offset="100%" stopColor="#d97706" />
                 </linearGradient>
                 <linearGradient id="glBookPages" x1="42" y1="86" x2="74" y2="92" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#ffffff" />
                   <stop offset="100%" stopColor="#ffedd5" />
                 </linearGradient>
                 <linearGradient id="glGemCrown" x1="72" y1="67" x2="94" y2="78" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffd180" />
-                  <stop offset="100%" stopColor="#fb923c" />
+                  <stop offset="0%" stopColor="#ffd580" />
+                  <stop offset="100%" stopColor="#ffa726" />
                 </linearGradient>
                 <linearGradient id="glGemPavL" x1="66" y1="77" x2="84" y2="103" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#fb923c" />
-                  <stop offset="100%" stopColor="#ea580c" />
+                  <stop offset="0%" stopColor="#ffa726" />
+                  <stop offset="100%" stopColor="#e67300" />
                 </linearGradient>
                 <linearGradient id="glGemPavC" x1="84" y1="77" x2="84" y2="104" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#f97316" />
-                  <stop offset="100%" stopColor="#c2410c" />
+                  <stop offset="0%" stopColor="#fb8c00" />
+                  <stop offset="100%" stopColor="#b45309" />
                 </linearGradient>
                 <linearGradient id="glGemPavR" x1="90" y1="77" x2="98" y2="103" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#c2410c" />
-                  <stop offset="100%" stopColor="#7c2d12" />
+                  <stop offset="0%" stopColor="#b45309" />
+                  <stop offset="100%" stopColor="#78350f" />
                 </linearGradient>
                 <filter id="glOrangeShadow" x="-12%" y="-12%" width="128%" height="132%">
-                  <feDropShadow dx="0" dy="3" stdDeviation="2.2" floodColor="#9a3412" floodOpacity="0.2" />
+                  <feDropShadow dx="0" dy="3" stdDeviation="2.2" floodColor="#92400e" floodOpacity="0.2" />
                 </filter>
               </defs>
 
@@ -121,7 +121,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx="24.5" cy="31.5" r="1.5" fill="#ffb85c" />
+                  <circle cx="24.5" cy="31.5" r="1.5" fill="#ffc266" />
                   <rect x="12.5" y="53" width="24" height="3.2" rx="1.6" fill="url(#glPanMetal)" />
                   <path
                     d="M13.5 56.2H35.5C35.2 63.2 30.5 67.2 24.5 67.2C18.5 67.2 13.8 63.2 13.5 56.2Z"
@@ -129,8 +129,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                   />
                   <path
                     d="M16.5 58.3C17.2 61.6 19.5 63.8 22.3 64.5"
-                    stroke="#ffd28e"
-                    strokeOpacity="0.48"
+                    stroke="#ffd580"
+                    strokeOpacity="0.52"
                     strokeWidth="1.3"
                     strokeLinecap="round"
                   />
@@ -145,7 +145,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx="95.5" cy="31.5" r="1.5" fill="#ffb85c" />
+                  <circle cx="95.5" cy="31.5" r="1.5" fill="#ffc266" />
                   <rect x="83.5" y="53" width="24" height="3.2" rx="1.6" fill="url(#glPanMetal)" />
                   <path
                     d="M84.5 56.2H106.5C106.2 63.2 101.5 67.2 95.5 67.2C89.5 67.2 84.8 63.2 84.5 56.2Z"
@@ -153,8 +153,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                   />
                   <path
                     d="M87.5 58.3C88.2 61.6 90.5 63.8 93.3 64.5"
-                    stroke="#ffd28e"
-                    strokeOpacity="0.48"
+                    stroke="#ffd580"
+                    strokeOpacity="0.52"
                     strokeWidth="1.3"
                     strokeLinecap="round"
                   />
@@ -176,11 +176,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                     strokeLinecap="round"
                   />
                   <circle cx="60" cy="29.4" r="5.4" fill="url(#glGoldBeam)" />
-                  <circle cx="60" cy="29.4" r="3.6" fill="#fb923c" />
+                  <circle cx="60" cy="29.4" r="3.6" fill="#ffa726" />
                   <circle cx="60" cy="29.4" r="1.8" fill="#ffffff" />
                   <path d="M58.3 34.4H61.7L60 41.2Z" fill="url(#glGoldBeam)" />
-                  <circle cx="24.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#ea580c" strokeWidth="1.1" />
-                  <circle cx="95.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#ea580c" strokeWidth="1.1" />
+                  <circle cx="24.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#e67300" strokeWidth="1.1" />
+                  <circle cx="95.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#e67300" strokeWidth="1.1" />
                 </g>
 
                 {/* Center-left Ledger Book body & folded spine */}
@@ -255,7 +255,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                   <polygon points="73.5,67 79,77.5 64,77.5" fill="#ffe4b5" />
                   <polygon points="73.5,67 95.5,67 90,77.5 79,77.5" fill="url(#glGemCrown)" />
                   <polygon points="77.5,69.5 91.5,69.5 88.5,75.5 80.5,75.5" fill="#fff5e0" opacity="0.48" />
-                  <polygon points="95.5,67 105,77.5 90,77.5" fill="#f97316" />
+                  <polygon points="95.5,67 105,77.5 90,77.5" fill="#fb8c00" />
                   <polygon points="64,77.5 79,77.5 84.5,103.5" fill="url(#glGemPavL)" />
                   <polygon points="79,77.5 90,77.5 84.5,103.5" fill="url(#glGemPavC)" />
                   <polygon points="90,77.5 105,77.5 84.5,103.5" fill="url(#glGemPavR)" />
@@ -283,7 +283,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
           <h1 className="text-2xl font-extrabold text-slate-900 sm:text-[28px] text-balance">
             دفتر حساب طلافروشی
           </h1>
-          <span className="inline-flex items-center rounded-lg bg-gradient-to-r from-[#ea580c] to-[#c2410c] px-2.5 py-0.5 text-xs font-bold text-white shadow-sm shadow-orange-900/20">
+          <span className="inline-flex items-center rounded-lg bg-gradient-to-r from-[#fb8c00] to-[#f57c00] px-2.5 py-0.5 text-xs font-bold text-[#141920] shadow-sm shadow-amber-900/15">
             نسخه ۲
           </span>
         </div>
