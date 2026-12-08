@@ -1,6 +1,37 @@
 // ================= چک‌ها و مدیریت اشخاص =================
 const getOpenChecks = () => LEDGER_STATE.tx.filter(t => !t.void && t.d && t.d.pm === 'چک' && !t.d.cl && !t.d.bn).sort((a, b) => (a.d.cd || 0) - (b.d.cd || 0));
 
+function getCheckActionLockError(tx, nowTs) {
+  if (!tx || typeof getPersonLockError !== 'function') return '';
+  const pids = new Set();
+  if (tx.p) pids.add(tx.p);
+  const d = tx.d || {};
+  if (d.to) pids.add(d.to);
+  if (d.from) pids.add(d.from);
+  if (d.linkP) pids.add(d.linkP);
+  if (tx.g != null || d.linkG != null) {
+    LEDGER_STATE.tx.forEach(x => {
+      if (x.void) return;
+      if ((tx.g != null && x.g === tx.g) || (d.linkG != null && x.g === d.linkG)) {
+        if (x.p) pids.add(x.p);
+        if (x.d) {
+          if (x.d.to) pids.add(x.d.to);
+          if (x.d.from) pids.add(x.d.from);
+          if (x.d.linkP) pids.add(x.d.linkP);
+        }
+      }
+    });
+  }
+  const tsList = [tx.t, nowTs || Date.now()];
+  for (const pid of pids) {
+    for (const ts of tsList) {
+      const err = getPersonLockError(pid, ts);
+      if (err) return err;
+    }
+  }
+  return '';
+}
+
 let CHECK_ACTION_LOCK = 0;
 async function markCheckBounced(id) {
   if (CHECK_ACTION_LOCK) return;
@@ -8,31 +39,35 @@ async function markCheckBounced(id) {
   try {
     const t = LEDGER_STATE.tx.find(x => x.id === id);
     if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
+    const lockErr0 = getCheckActionLockError(t, Date.now());
+    if (lockErr0) return showAlert(lockErr0);
     if (!await showConfirm(`برگشت خوردن چک ${t.d.ck || ''} ثبت شود؟` + (t.d.pend ? '\nاین چک هنوز در حساب نیامده بود و تأثیری در مانده ایجاد نمی‌شود.' : '\nمبلغ چک از حساب برگردانده می‌شود (یک ردیف «برگشت چک» ثبت می‌شود).'))) return;
     const freshTx = LEDGER_STATE.tx.find(x => x.id === id);
     if (!freshTx || freshTx.void || !freshTx.d || freshTx.d.bn || freshTx.d.cl) return;
-  const now = Date.now();
-  freshTx.d.bn = now;
-  freshTx.mt = now;
-  if (!freshTx.d.pend) {
-    const revRow = {
-      id: LEDGER_STATE.n++,
-      uid: generateUid(),
-      g: LEDGER_STATE.n++,
-      doc: allocateDocNumber(now),
-      mt: now,
-      t: now,
-      p: freshTx.p,
-      k: 'bounce',
-      u: freshTx.u,
-      v: -freshTx.v,
-      n: 'برگشت چک ' + (freshTx.d.ck || ''),
-      void: 0,
-      d: { rev: freshTx.id }
-    };
-    LEDGER_STATE.tx.push(revRow);
-    freshTx.d.bnId = revRow.id;
-  }
+    const now = Date.now();
+    const lockErr1 = getCheckActionLockError(freshTx, now);
+    if (lockErr1) return showAlert(lockErr1);
+    freshTx.d.bn = now;
+    freshTx.mt = now;
+    if (!freshTx.d.pend) {
+      const revRow = {
+        id: LEDGER_STATE.n++,
+        uid: generateUid(),
+        g: LEDGER_STATE.n++,
+        doc: allocateDocNumber(now),
+        mt: now,
+        t: now,
+        p: freshTx.p,
+        k: 'bounce',
+        u: freshTx.u,
+        v: -freshTx.v,
+        n: 'برگشت چک ' + (freshTx.d.ck || ''),
+        void: 0,
+        d: { rev: freshTx.id }
+      };
+      LEDGER_STATE.tx.push(revRow);
+      freshTx.d.bnId = revRow.id;
+    }
     appendAuditLog('برگشت چک ' + getPersonName(freshTx.p) + ' ' + (freshTx.d.ck || ''));
     saveLedger();
     renderApp();
@@ -47,10 +82,14 @@ async function markCheckCleared(id) {
   try {
     const t = LEDGER_STATE.tx.find(x => x.id === id);
     if (!t || t.void || !t.d || t.d.bn || t.d.cl) return;
+    const lockErr0 = getCheckActionLockError(t, Date.now());
+    if (lockErr0) return showAlert(lockErr0);
     if (!await showConfirm(`وصول چک ${t.d.ck || ''} به مبلغ ${formatUnitAmount(t.v, t.u)} ثبت شود؟` + (t.d.pend ? '\nبا وصول این چک معلق، مبلغ آن در مانده حساب اعمال می‌شود.' : ''))) return;
     const freshTx = LEDGER_STATE.tx.find(x => x.id === id);
     if (!freshTx || freshTx.void || !freshTx.d || freshTx.d.bn || freshTx.d.cl) return;
     const now = Date.now();
+    const lockErr1 = getCheckActionLockError(freshTx, now);
+    if (lockErr1) return showAlert(lockErr1);
     freshTx.d.cl = now;
     freshTx.mt = now;
     appendAuditLog('وصول چک ' + getPersonName(freshTx.p) + ' ' + (freshTx.d.ck || ''));
@@ -462,7 +501,16 @@ function buildPersonShareSummary() {
   LEDGER_STATE.units.map(u => u[0]).filter(k => b[k]).forEach(k => lines.push(`${formatUnitAmount(b[k], k)} — ${formatBalanceDirection(b[k])}`));
   if (lines.length === 3) lines.push('تسویه‌شده');
   const w = computeGoldWeightSummary(b);
-  if (Math.abs(w.g) > 1e-9) lines.push('', 'جمع وزنی خالص: ' + formatNum(Math.abs(w.g)) + ' گرم (' + formatBalanceDirection(w.g) + ')');
+  const hasGoldW = Math.abs(w.g) > 1e-9;
+  if (hasGoldW) lines.push('', 'جمع وزنی خالص: ' + formatNum(Math.abs(w.g)) + ' گرم (' + formatBalanceDirection(w.g) + ')');
+  if (typeof computeSilverWeightSummary === 'function' && Object.keys(b).some(k => b[k] && getUnitGroup(k) === 'sv')) {
+    const sw = computeSilverWeightSummary(b);
+    if (Math.abs(sw.g) > 1e-9 || Math.abs(sw.e) > 1e-9) {
+      const svDir = Math.abs(sw.e) > 1e-9 ? ' (' + formatBalanceDirection(sw.e) + ')' : (Math.abs(sw.g) > 1e-9 ? ' (' + formatBalanceDirection(sw.g) + ')' : '');
+      if (!hasGoldW) lines.push('');
+      lines.push(`جمع وزنی نقره: ${formatNum(Math.abs(sw.g))} گرم · معادل ۹۹۹ نقره: ${formatNum(Math.abs(sw.e))} گرم${svDir}`);
+    }
+  }
   const docs = groupUnifiedDocuments(LEDGER_STATE.tx.filter(t => t.p === ACTIVE_PERSON_ID && !t.void).sort((a, b2) => b2.t - a.t || b2.id - a.id)).slice(0, 10);
   if (docs.length) {
     lines.push('', 'آخرین اسناد:');

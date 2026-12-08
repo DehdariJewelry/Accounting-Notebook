@@ -24,7 +24,7 @@ export const PWAInstallButton: React.FC = () => {
     return (
       <div
         dir="rtl"
-        className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 z-40 flex items-center gap-1 rounded-xl border border-amber-500/40 bg-[#262b33] p-1 text-white shadow-lg sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:left-4"
+        className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 z-40 flex items-center gap-1 rounded-xl border border-amber-500/40 bg-[#262b33] p-1 text-white shadow-lg min-[701px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] min-[701px]:left-4"
       >
         <button
           type="button"
@@ -51,7 +51,7 @@ export const PWAInstallButton: React.FC = () => {
       <>
         <div
           dir="rtl"
-          className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 z-40 flex items-center gap-1 rounded-xl border border-amber-500/40 bg-[#262b33] p-1 text-white shadow-lg sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] sm:left-4"
+          className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 z-40 flex items-center gap-1 rounded-xl border border-amber-500/40 bg-[#262b33] p-1 text-white shadow-lg min-[701px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] min-[701px]:left-4"
         >
           <button
             type="button"

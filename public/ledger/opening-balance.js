@@ -134,7 +134,7 @@ function renderOpeningBalanceEditor() {
     `<button type="button" class="opt${x === g ? ' on' : ''}" onclick="selectOpeningBalanceUnit('${x === g ? u : GROUP_DEFAULT_UNITS[x]}')">${n}</button>`
   ).join('');
 
-  sb.innerHTML = ['g', 'cb', 'cn', 'm'].includes(g)
+  sb.innerHTML = ['g', 'cb', 'cn', 'sv', 'm'].includes(g)
     ? LEDGER_STATE.units.filter(a => getUnitGroup(a[0]) === g).map(a =>
       `<button type="button" class="chip${a[0] === u ? ' on' : ''}" onclick="selectOpeningBalanceUnit('${a[0]}')">${escapeHtml(a[1])}</button>`
     ).join('')

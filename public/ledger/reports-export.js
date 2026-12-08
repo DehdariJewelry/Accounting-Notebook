@@ -199,6 +199,12 @@ function formatWeightSummaryLine(sn) {
   return `جمع وزنی خالص: ${formatNum(Math.abs(w.g))} گرم${Math.abs(w.g) > 1e-9 ? ' (' + formatBalanceDirection(w.g) + ')' : ''} · معادل ۷۵۰: ${formatNum(Math.abs(w.e))} گرم`;
 }
 
+function formatSilverWeightSummaryLine(sn) {
+  if (!Object.keys(sn).some(k => sn[k] && getUnitGroup(k) === 'sv')) return '';
+  const w = computeSilverWeightSummary(sn);
+  return `جمع وزنی خالص نقره: ${formatNum(Math.abs(w.g))} گرم${Math.abs(w.g) > 1e-9 ? ' (' + formatBalanceDirection(w.g) + ')' : ''} · معادل ۹۹۹: ${formatNum(Math.abs(w.e))} گرم`;
+}
+
 function formatNetValuationLine(sn) {
   if (!hasAnyMarketRates() || !Object.keys(sn).some(k => sn[k])) return '';
   const x = computeNetValuation(sn);
@@ -543,6 +549,7 @@ function buildPersonStatementReport(pid, a, b) {
   B.push({ t: 'h', x: 'مانده پایان بازه' });
   const cl = formatBalanceLines(close);
   const closeWt = formatWeightSummaryLine(close);
+  const closeSvWt = formatSilverWeightSummaryLine(close);
   const closeNv = formatNetValuationLine(close);
   const closeRows = [
     ['طرف حساب', { x: pTitle, b: 1 }],
@@ -550,6 +557,7 @@ function buildPersonStatementReport(pid, a, b) {
   ].concat(cl.length
     ? cl.map(x => { const q = x.split(' — '); return [q[1] || 'مانده پایان', { x: q[0], c: /او به ما/.test(x) ? 'd' : 'c' }]; })
       .concat(closeWt ? [['وزن', { x: closeWt, c: 'm' }]] : [])
+      .concat(closeSvWt ? [['وزن نقره', { x: closeSvWt, c: 'm' }]] : [])
       .concat(closeNv ? [['ارزش‌گذاری', { x: closeNv, c: 'm' }]] : [])
     : [['وضعیت مانده پایان', { x: 'تسویه‌شده (۰)', c: 'm' }]]);
   B.push({ t: 'kv', rows: closeRows });
@@ -710,12 +718,14 @@ function buildPersonInstantBalanceReport(pid) {
 
   const nonZeroCount = LEDGER_STATE.units.filter(u => b[u[0]]).length;
   const closeWt = formatWeightSummaryLine(b);
+  const closeSvWt = formatSilverWeightSummaryLine(b);
   const closeNv = formatNetValuationLine(b);
   const pendCount = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.d && t.d.pend && !t.d.cl && !t.d.bn).length;
   const sumRows = [
     ['اقلام دارای مانده', nonZeroCount ? toPersianDigits(nonZeroCount) + ' مورد' : { x: 'همه حساب‌ها تسویه (۰)', c: 'd' }]
   ];
   if (closeWt) sumRows.push(['جمع وزنی طلا و مسکوکات', { x: closeWt, c: 'm' }]);
+  if (closeSvWt) sumRows.push(['جمع وزنی نقره (۹۹۹)', { x: closeSvWt, c: 'm' }]);
   if (closeNv) sumRows.push(['ارزش خالص با نرخ روز', { x: closeNv, c: 'm' }]);
   if (pendCount) sumRows.push(['چک‌های معلق در انتظار وصول', { x: toPersianDigits(pendCount) + ' فقره (در مانده حساب لحاظ نشده)', c: 'w' }]);
   B.push({ t: 'h', x: 'خلاصه وضعیت' }, { t: 'kv', rows: sumRows });
@@ -770,6 +780,7 @@ function buildAllBalancesReport() {
       B.push({ t: 'tbl', cols: [{ h: 'طرف حساب', w: 2 }, { h: 'مانده', w: 4 }], rows: o.rows });
       const tl = Object.keys(o.totals).map(k => formatUnitAmount(o.totals[k], k));
       const sideWt = formatWeightSummaryLine(o.totals);
+      const sideSvWt = formatSilverWeightSummaryLine(o.totals);
       const sideNv = formatNetValuationLine(o.totals);
       B.push({
         t: 'kv',
@@ -779,6 +790,7 @@ function buildAllBalancesReport() {
           ['جمع', { x: tl.join('\n'), c: sign > 0 ? 'd' : 'c' }]
         ]
           .concat(sideWt ? [['وزن', { x: sideWt, c: 'm' }]] : [])
+          .concat(sideSvWt ? [['وزن نقره', { x: sideSvWt, c: 'm' }]] : [])
           .concat(sideNv ? [['ارزش‌گذاری', { x: sideNv, c: 'm' }]] : [])
       });
     } else {
@@ -1412,13 +1424,27 @@ function resolveCsvUnit(rawUnit, rawMeasure) {
   const uNorm = normalizeSearchText(rawUnit);
   const mNorm = normalizeSearchText(rawMeasure);
   if (!uNorm && !mNorm) return 'irr';
-  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm === 'طلای ۷۵۰' || uNorm.includes('آبشده') || (uNorm.includes('طلا') && !uNorm.includes('متفرقه'))) return 'g';
-  if (uNorm === 'تومان' || uNorm === 'ریال' || uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول' || uNorm.startsWith('پول (')) return 'irr';
-  const hit = LEDGER_STATE.units.find(u => normalizeSearchText(u[1]) === uNorm || normalizeSearchText(u[0]) === uNorm);
+  if (
+    uNorm === 'irr' || uNorm === 'تومان' || uNorm === 'ریال' ||
+    uNorm === 'نقد' || uNorm === 'وجه نقد' || uNorm === 'پول' ||
+    uNorm === 'پول نقد' || uNorm === 'پول نقد (ریال/تومان)' ||
+    uNorm.startsWith('پول (') || uNorm.startsWith('پول نقد (')
+  ) return 'irr';
+  const hit = uNorm && LEDGER_STATE.units.find(u =>
+    normalizeSearchText(u[0]) === uNorm ||
+    normalizeSearchText(u[1]) === uNorm ||
+    (u[2] && normalizeSearchText(u[2]) === uNorm)
+  );
   if (hit) return hit[0];
+  if (uNorm.includes('نقره')) {
+    if (uNorm.includes('شمش')) return 'agb';
+    if (uNorm.includes('متفرقه') || uNorm.includes('925')) return 'agm';
+    return 'ag';
+  }
+  if (uNorm === 'طلا' || uNorm === 'طلای 750' || uNorm.includes('آبشده') || (uNorm.includes('طلا') && !uNorm.includes('متفرقه'))) return 'g';
+  if (uNorm.includes('پارسیان') || (mNorm === 'گرم' && uNorm.includes('پارسیان'))) return 'cp';
+  if (uNorm.includes('متفرقه') || (mNorm === 'گرم' && uNorm.includes('متفرقه'))) return 'gm';
   if (mNorm.includes('تومان') || mNorm.includes('ریال')) return 'irr';
-  if (mNorm === 'گرم' && uNorm.includes('پارسیان')) return 'cp';
-  if (mNorm === 'گرم' && uNorm.includes('متفرقه')) return 'gm';
   return null;
 }
 
@@ -1845,17 +1871,42 @@ async function importCsvBackupFile(e) {
   const pByNorm = {};
   LEDGER_STATE.people.forEach(p => { pByNorm[normalizeSearchText(p.name)] = p; });
   const now = Date.now();
+  let addedPeopleCount = 0;
   plan.newPeople.forEach(np => {
     if (!pByNorm[np.norm]) {
-      const hasOpen = plan.txs.some(t => t.pNorm === np.norm && t.k === 'open' && !t.void);
-      const pObj = { id: LEDGER_STATE.n++, uid: generateUid(), name: np.name, arch: 0, mt: now, ob: { st: hasOpen ? 'set' : 'zero', at: now } };
+      const pObj = { id: LEDGER_STATE.n++, uid: generateUid(), name: np.name, arch: 0, mt: now, ob: { st: 'zero', at: now } };
       LEDGER_STATE.people.push(pObj);
       pByNorm[np.norm] = pObj;
+      addedPeopleCount += 1;
     }
   });
+  const activeOpenKeys = new Set();
+  LEDGER_STATE.tx.forEach(tx => {
+    if (!tx.void && tx.k === 'open') activeOpenKeys.add(tx.p + '|' + tx.u);
+  });
+  const importedOpenPids = new Set();
+  let addedTxCount = 0;
+  let skippedGuardCount = 0;
   plan.txs.forEach(t => {
     const pObj = pByNorm[t.pNorm];
     if (!pObj) return;
+    if (typeof getPersonLockError === 'function' && getPersonLockError(pObj.id, t.t)) {
+      skippedGuardCount += 1;
+      return;
+    }
+    if (t.k === 'open' && !t.void) {
+      const openKey = pObj.id + '|' + t.u;
+      if (activeOpenKeys.has(openKey)) {
+        skippedGuardCount += 1;
+        return;
+      }
+      if (typeof hasNonOpeningTxForUnit === 'function' && hasNonOpeningTxForUnit(pObj.id, t.u)) {
+        skippedGuardCount += 1;
+        return;
+      }
+      activeOpenKeys.add(openKey);
+      importedOpenPids.add(pObj.id);
+    }
     LEDGER_STATE.tx.push({
       id: LEDGER_STATE.n++,
       uid: generateUid(),
@@ -1869,10 +1920,18 @@ async function importCsvBackupFile(e) {
       mt: now,
       d: t.d || {}
     });
+    addedTxCount += 1;
+  });
+  importedOpenPids.forEach(pid => {
+    const pObj = LEDGER_STATE.people.find(x => x.id === pid);
+    if (pObj) {
+      pObj.ob = { st: 'set', at: now };
+      pObj.mt = now;
+    }
   });
   sanitizeLedgerState(LEDGER_STATE);
-  appendAuditLog(`درون‌ریزی CSV (${f.name}): ${plan.txs.length} تراکنش، ${plan.newPeople.length} شخص جدید`);
+  appendAuditLog(`درون‌ریزی CSV (${f.name}): ${addedTxCount} تراکنش، ${addedPeopleCount} شخص جدید` + (skippedGuardCount ? ` (${skippedGuardCount} ردیف تکراری/قفل‌شده نادیده گرفته شد)` : ''));
   saveLedger();
   renderApp();
-  await showAlert(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${formatNum(plan.txs.length)} تراکنش و ${formatNum(plan.newPeople.length)} شخص جدید به «${getActiveShop().name}» اضافه شد.`);
+  await showAlert(`✔ درون‌ریزی CSV با موفقیت انجام شد.\n${formatNum(addedTxCount)} تراکنش و ${formatNum(addedPeopleCount)} شخص جدید به «${getActiveShop().name}» اضافه شد.` + (skippedGuardCount ? `\n${formatNum(skippedGuardCount)} ردیف تکراری یا دارای محدودیت مانده/قفل نادیده گرفته شد.` : ''));
 }

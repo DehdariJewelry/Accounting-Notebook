@@ -37,6 +37,9 @@ function renderApp() {
     } else {
       renderPersonSelector('pid');
       if (FORM_STATE.mode === 'tr') renderPersonSelector('pid2');
+      if (FORM_STATE._draft && FORM_STATE._draft.u && FORM_STATE._draft.safePrefill && !FORM_STATE.edit) {
+        FORM_STATE.u = FORM_STATE._draft.u;
+      }
       renderTransactionFields();
       if (FORM_STATE._draft) restoreFormDraft();
       if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
@@ -44,7 +47,8 @@ function renderApp() {
       updateTopPersonCard();
       if (FORM_STATE._draft) {
         if (FORM_STATE.duo) refreshTwoSidedCalculations();
-        delete FORM_STATE._draft;
+        const keepSafeDraft = FORM_STATE._draft.safePrefill && !FORM_STATE.multiGold && !byId('fw');
+        if (!keepSafeDraft) delete FORM_STATE._draft;
       }
       if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
       if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
@@ -120,6 +124,20 @@ function hasUnsavedFormChanges() {
         return (wEl ? wEl.value : it.w) || (stEl ? stEl.value : it.st) || (kEl ? kEl.value : it.k) || (labEl ? labEl.value : it.lab);
       })) return true;
     }
+    if (FORM_STATE.pendAssay) return true;
+    if (FORM_STATE.u === 'agb' && Array.isArray(FORM_STATE.silverBars)) {
+      if (FORM_STATE.silverBars.some((it, i) => {
+        const cEl = byId('sb_c_' + i), wEl = byId('sb_w_' + i), brEl = byId('sb_br_' + i);
+        const c = cEl ? String(cEl.value || '').trim() : String(it.c || '').trim();
+        const w = wEl ? String(wEl.value || '').trim() : String(it.w || '').trim();
+        const br = brEl ? String(brEl.value || '').trim() : String(it.br || '').trim();
+        if (i === 0 && FORM_STATE.silverBars.length === 1 && !c && toLatinDigits(w) === '250' && !br) return false;
+        return !!(c || br || (w && toLatinDigits(w) !== '250'));
+      })) return true;
+    }
+    const agKEl = byId('ag_k');
+    const agKVal = agKEl ? toLatinDigits(String(agKEl.value || '').trim()) : toLatinDigits(String(FORM_STATE.ag_k || '').trim());
+    if (agKVal && agKVal !== '999') return true;
     return ['fq', 'fw', 'tot', 'mz', 'grt', 'rt', 'fck', 'nt', 'fb', 'fp_party', 'duo_pf_pct', 'duo_pf_amt', 'duo_tot2'].some(hasVal);
   }
   if (ACTIVE_VIEW === 'newperson') {
@@ -173,7 +191,7 @@ function initTouchGestures() {
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
     if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
-    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'fin', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
+    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'daily', 'fin', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
     return null;
   };
 

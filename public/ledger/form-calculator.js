@@ -62,6 +62,13 @@ function readFormQuantityData() {
   }
   if (u === 'agb' && typeof readSilverBarsData === 'function') {
     const sb = readSilverBarsData();
+    if (sb && sb.items && sb.items.some(it => it.badInt)) {
+      return { q: 0, badInt: true, sb };
+    }
+    const fqVal = parseNumber(byId('fq') ? byId('fq').value : '');
+    if (fqVal > 0 && Math.abs(fqVal - sb.totW) > 1e-6) {
+      return { q: fqVal, v: Math.round(fqVal * 1000), sb };
+    }
     if (sb.items.length > 0 && sb.totW > 0) {
       return { q: sb.totW, v: sb.totV, sb };
     }

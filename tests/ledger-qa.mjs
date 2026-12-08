@@ -2830,6 +2830,992 @@ test('T36: Multi-piece melted gold, mandatory lab, Eng+Lab inventory/history & S
   }
 });
 
+test('T37: Smart Safe chronological consumption, pendAssay/unstamped exclusion, partial search, quote-safe pay, Step-1 draft preservation & 5-category irr goods', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = async msg => { alerts.push(String(msg)); };
+      showConfirm = async () => true;
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'تامین‌کننده اول', ob: { st: 'zero' } },
+        { id: 2, name: 'خریدار اول', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Chronological consumption: older pay (t=1000) must NOT consume newer manual safe.melted (t=2000),
+      // and lot.remCount > 0 keeps positive remScaleW / remEq750 even with unmatchedOutW > 0
+      LEDGER_STATE.tx.push(
+        { id: 1, uid: 'p1', g: 1, doc: '1405-0001', t: 1000, p: 2, k: 'pay', u: 'g', v: 5000, n: '', void: 0, mt: 1, d: { g: { w: 5, k: 750, st: '555', lab: 'آزمایشگاه تهران', eq: 5 } } }
+      );
+      LEDGER_STATE.safe.melted.push(
+        { id: 'sm_new', st: '555', lab: 'آزمایشگاه تهران', k: 750, w: 10, eq: 10, note: 'قطعه جدید', ts: 2000, mt: 2000 }
+      );
+      const invChrono = computeMeltedInventory();
+      const lot555 = invChrono.lots.find(l => l.st === '555');
+      SAFE_TAB = 'melted';
+      const safeHtmlChrono = renderSafeView();
+
+      // 2. Both pendAssay: true AND unstamped/no-lab (!st || !lab) in d.g, d.gp, and safe.melted are excluded
+      LEDGER_STATE.tx.push(
+        { id: 2, uid: 'r_pa', g: 2, doc: '1405-0002', t: 3000, p: 1, k: 'recv', u: 'g', v: -8000, n: '', void: 0, mt: 3, d: { g: { w: 8, k: 750, st: '777', lab: 'تهران', eq: 8, pendAssay: 1 } } },
+        { id: 3, uid: 'r_ns', g: 3, doc: '1405-0003', t: 3100, p: 1, k: 'recv', u: 'g', v: -6000, n: '', void: 0, mt: 3, d: { g: { w: 6, k: 750, st: '', lab: 'تهران', eq: 6 } } },
+        { id: 4, uid: 'r_gp', g: 4, doc: '1405-0004', t: 3200, p: 1, k: 'recv', u: 'g', v: -14000, n: '', void: 0, mt: 4, d: { gp: [
+          { w: 4, k: 750, st: '888', lab: '', eq: 4 },
+          { w: 10, k: 750, st: '999', lab: "آزمایشگاه 'تست'", eq: 10 }
+        ] } },
+        // Unstamped pay & pending-assay pay must NOT create ''||'' deficit lots
+        { id: 5, uid: 'p_ns', g: 5, doc: '1405-0005', t: 3300, p: 2, k: 'pay', u: 'g', v: 3000, n: '', void: 0, mt: 5, d: { g: { w: 3, k: 750, st: '', lab: '', eq: 3 } } },
+        { id: 6, uid: 'p_pa', g: 6, doc: '1405-0006', t: 3400, p: 2, k: 'pay', u: 'g', v: 4000, n: '', void: 0, mt: 6, d: { g: { w: 4, k: 750, st: '666', lab: 'تهران', eq: 4, pendAssay: 1 } } }
+      );
+      LEDGER_STATE.safe.melted.push(
+        { id: 'sm_nolab', st: '444', lab: '', k: 750, w: 9, eq: 9, note: '', ts: 3500, mt: 3500 }
+      );
+      const invExcl = computeMeltedInventory();
+      const availStamps = invExcl.availablePieces.map(p => p.st).sort();
+      const hasBlankLot = invExcl.lots.some(l => l.key === '||' || (!l.st && !l.lab));
+      const hasPendingLot = invExcl.lots.some(l => l.st === '777' || l.st === '666');
+
+      const directComboWithExcluded = findBestMeltedCombinations([
+        { st: '777', lab: 'تهران', k: 750, w: 8, pendAssay: true },
+        { st: '', lab: 'تهران', k: 750, w: 6 },
+        { st: '444', lab: '', k: 750, w: 9 },
+        { st: '101', lab: 'اصفهان', k: 750, w: 5 }
+      ], 8, { maxResults: 3 });
+
+      // 3. editSafeMeltedPiece validates st/lab and updates mt
+      const badStPrompts = ['12', '750', 'abc', 'تهران', ''];
+      let pIdx = 0;
+      showPrompt = async () => badStPrompts[pIdx++];
+      await editSafeMeltedPiece('sm_new');
+      const invalidStAlerted = alerts.some(a => a.includes('انگ'));
+      alerts.length = 0;
+
+      const badLabPrompts = ['12', '750', '555', '', ''];
+      pIdx = 0;
+      showPrompt = async () => badLabPrompts[pIdx++];
+      await editSafeMeltedPiece('sm_new');
+      const invalidLabAlerted = alerts.some(a => a.includes('آزمایشگاه'));
+      alerts.length = 0;
+
+      const okPrompts = ['12.5', '760', '556', 'آزمایشگاه شیراز', 'ویرایش‌شده'];
+      pIdx = 0;
+      showPrompt = async () => okPrompts[pIdx++];
+      await editSafeMeltedPiece('sm_new');
+      const editedSm = LEDGER_STATE.safe.melted.find(x => x.id === 'sm_new');
+
+      // 4. Partial re-render (#sf_lots_box) preserves #sf_search identity & rebuilds SAFE_UI_PIECES cleanly
+      navigateTo('safe');
+      const searchElBefore = byId('sf_search');
+      const lotsHtmlAll = byId('m').innerHTML;
+      SAFE_SEARCH_Q = '999';
+      renderSafeMeltedLotsPartial();
+      const searchElAfter = byId('sf_search');
+      const filteredPiecesCount = SAFE_UI_PIECES.length;
+      const filteredFirstSt = SAFE_UI_PIECES[0] ? SAFE_UI_PIECES[0].st : '';
+      const lotsHtmlFiltered = byId('sf_lots_box').innerHTML;
+
+      // Quote-safe payWithSafePieceIdx (no raw string interpolation in onclick)
+      const hasRawQuoteOnclick = lotsHtmlFiltered.includes("payWithMeltedPieces([");
+      const hasIdxOnclick = lotsHtmlFiltered.includes('onclick="payWithSafePieceIdx(0)"');
+      payWithSafePieceIdx(0);
+      const stepAfterSafePay = FORM_STATE.step;
+      const draftAfterSafePay = deepClone(FORM_STATE._draft || null);
+
+      // Step-1 preservation across switchTransactionMode, addQuickPersonFromForm, and goBackOneStep
+      switchTransactionMode('recv');
+      const draftAfterModeSwitch = deepClone(FORM_STATE._draft || null);
+      switchTransactionMode('pay');
+      byId('pspid').value = 'خریدار اول';
+      addQuickPersonFromForm('pid');
+      const stepAfterQuickPerson = FORM_STATE.step;
+      const pidAfterQuickPerson = FORM_STATE.pid;
+      const fwAfterQuick = byId('fw') ? byId('fw').value : '';
+      const fsAfterQuick = byId('fs') ? byId('fs').value : '';
+      const fkAfterQuick = byId('fk') ? byId('fk').value : '';
+      const fl2AfterQuick = byId('fl2') ? byId('fl2').value : '';
+
+      // goBackOneStep from Step 2 -> Step 1 -> selectFormPerson -> Step 2 preserves edited values
+      byId('fw').value = '11.25';
+      FORM_STATE.originStep1 = true;
+      goBackOneStep(false);
+      const stepAfterGoBack = FORM_STATE.step;
+      selectFormPerson(2, 'pid');
+      const fwAfterReturn = byId('fw') ? byId('fw').value : '';
+      const fsAfterReturn = byId('fs') ? byId('fs').value : '';
+
+      // Multi-piece array payWithMeltedPieces
+      payWithMeltedPieces([
+        { w: 5, k: 750, st: '11', lab: 'تهران' },
+        { w: 6, k: 750, st: '22', lab: 'شیراز' }
+      ]);
+      const multiPayState = { multiGold: !!FORM_STATE.multiGold, count: (FORM_STATE.meltedPieces || []).length };
+
+      // 5. 5-category safe.goods + 'irr' Toman/Rial integer storage without *1000/1000 + SAFE_TAB snapshot
+      SAFE_TAB = 'goods';
+      navigateTo('safe');
+      const navSnap = snapshotNavEntry(false);
+      SAFE_TAB = 'melted';
+      restoreNavSnapshot(navSnap);
+      const restoredSafeTab = SAFE_TAB;
+
+      const goodsHtml = renderSafeView();
+      const catMatches = (goodsHtml.match(/class="safe-goods-cat(?:"|\\s)/g) || []).length;
+      const sgUHasIrr = goodsHtml.includes('value="irr"');
+      byId('sg_u').value = 'irr';
+      onSafeGoodUnitChange();
+      const sgQIsMny = byId('sg_q_wrap').innerHTML.includes('class="n mny" id="sg_q"') && byId('sg_q_wrap').innerHTML.includes('onMoneyInput(this)');
+      // 1,500,000,000,000 Toman = 15,000,000,000,000 Rials (> 1e13)
+      setMoneyInputRial(byId('sg_q'), 15000000000000);
+      byId('sg_note').value = 'صندوق';
+      addSafeGoodItem();
+      // Add another 1,000,000,000,000 Rials to same note -> exact integer sum 16,000,000,000,000
+      byId('sg_u').value = 'irr';
+      byId('sg_note').value = 'صندوق';
+      setMoneyInputRial(byId('sg_q'), 1000000000000);
+      addSafeGoodItem();
+      const irrGood = LEDGER_STATE.safe.goods.find(x => x.u === 'irr');
+
+      // Add 1 item in each of the other 4 categories & verify category mapping
+      const cats = ['cb1', 'ag', 'usd', 'irr', 'gm'].map(u => getSafeGoodCategoryKey(u));
+
+      return {
+        alertsLen: alerts.length,
+        lot555RemCount: lot555 ? lot555.remCount : -1,
+        lot555RemScaleW: lot555 ? lot555.remScaleW : -1,
+        lot555RemEq750: lot555 ? lot555.remEq750 : -1,
+        lot555UnmatchedOutW: lot555 ? lot555.unmatchedOutW : -1,
+        safeHtmlHasAvailBadge: safeHtmlChrono.includes('موجود: ۱ قطعه') && safeHtmlChrono.includes('کسری قبلی'),
+        availStamps,
+        hasBlankLot,
+        hasPendingLot,
+        directComboStamps: directComboWithExcluded.length ? directComboWithExcluded[0].pieces.map(p => p.st) : [],
+        invalidStAlerted,
+        invalidLabAlerted,
+        editedSm,
+        sameSearchEl: searchElBefore === searchElAfter,
+        lotsAllHadTwo: lotsHtmlAll.includes('556') && lotsHtmlAll.includes('999'),
+        filteredPiecesCount,
+        filteredFirstSt,
+        hasRawQuoteOnclick,
+        hasIdxOnclick,
+        stepAfterSafePay,
+        draftAfterSafePay,
+        draftAfterModeSwitch,
+        stepAfterQuickPerson,
+        pidAfterQuickPerson,
+        fwAfterQuick,
+        fsAfterQuick,
+        fkAfterQuick,
+        fl2AfterQuick,
+        stepAfterGoBack,
+        fwAfterReturn,
+        fsAfterReturn,
+        multiPayState,
+        restoredSafeTab,
+        catMatches,
+        sgUHasIrr,
+        sgQIsMny,
+        irrGoodQty: irrGood ? irrGood.qty : 0,
+        irrIsExactInt: irrGood ? Number.isSafeInteger(irrGood.qty) : false,
+        cats
+      };
+    })();
+  `);
+
+  assert.equal(res.alertsLen, 0);
+  assert.equal(res.lot555RemCount, 1);
+  assert.equal(res.lot555RemScaleW, 10);
+  assert.equal(res.lot555RemEq750, 10);
+  assert.equal(res.lot555UnmatchedOutW, 5);
+  assert.equal(res.safeHtmlHasAvailBadge, true);
+  assert.equal(JSON.stringify(res.availStamps), JSON.stringify(['555', '999']));
+  assert.equal(res.hasBlankLot, false);
+  assert.equal(res.hasPendingLot, false);
+  assert.equal(JSON.stringify(res.directComboStamps), JSON.stringify(['101']));
+  assert.equal(res.invalidStAlerted, true);
+  assert.equal(res.invalidLabAlerted, true);
+  assert.equal(res.editedSm.w, 12.5);
+  assert.equal(res.editedSm.k, 760);
+  assert.equal(res.editedSm.st, '556');
+  assert.equal(res.editedSm.lab, 'آزمایشگاه شیراز');
+  assert.ok(res.editedSm.mt > 0);
+  assert.equal(res.sameSearchEl, true);
+  assert.equal(res.lotsAllHadTwo, true);
+  assert.equal(res.filteredPiecesCount, 1);
+  assert.equal(res.filteredFirstSt, '999');
+  assert.equal(res.hasRawQuoteOnclick, false);
+  assert.equal(res.hasIdxOnclick, true);
+  assert.equal(res.stepAfterSafePay, 1);
+  assert.equal(res.draftAfterSafePay.safePrefill, true);
+  assert.equal(res.draftAfterSafePay.fs, '999');
+  assert.equal(res.draftAfterModeSwitch.fs, '999');
+  assert.equal(res.stepAfterQuickPerson, 2);
+  assert.equal(res.pidAfterQuickPerson, 2);
+  assert.equal(res.fwAfterQuick, '10');
+  assert.equal(res.fsAfterQuick, '999');
+  assert.equal(res.fkAfterQuick, '750');
+  assert.ok(res.fl2AfterQuick.includes('آزمایشگاه'));
+  assert.equal(res.stepAfterGoBack, 1);
+  assert.equal(res.fwAfterReturn, '11.25');
+  assert.equal(res.fsAfterReturn, '999');
+  assert.equal(res.multiPayState.multiGold, true);
+  assert.equal(res.multiPayState.count, 2);
+  assert.equal(res.restoredSafeTab, 'goods');
+  assert.equal(res.catMatches, 5);
+  assert.equal(res.sgUHasIrr, true);
+  assert.equal(res.sgQIsMny, true);
+  assert.equal(res.irrGoodQty, 16000000000000);
+  assert.equal(res.irrIsExactInt, true);
+  assert.equal(JSON.stringify(res.cats), JSON.stringify(['coins', 'sv', 'm', 'cash', 'gm']));
+});
+
+test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanSafeGoods irr+coin) & mergeLedgerData (lockTs/groupIdMap/safe mt)', () => {
+  const h = createLedgerHarness();
+  const res = h.run(`
+    (() => {
+      // 1. resetShopSessionState clears all session globals
+      SAFE_TAB = 'goods';
+      SAFE_SEARCH_Q = '123';
+      SAFE_ONLY_IN_STOCK = false;
+      SAFE_FINDER_TARGET = '25';
+      SAFE_FINDER_NO_OVER = true;
+      SAFE_LAST_COMBOS = [{ count: 1 }];
+      SAFE_UI_PIECES = [{ w: 10 }];
+      DAILY_RECON_DATE = '1405/09/10';
+      STATEMENT_BALANCE_ONLY = true;
+      STMT_TAB_BALANCE_ONLY = true;
+      CALC_ACCORDION = { rt: true, dv: true, cw: true, cur: true, usr: true, test: true, arch: true };
+      resetShopSessionState('home');
+      const resetSnapshot = {
+        SAFE_TAB,
+        SAFE_SEARCH_Q,
+        SAFE_ONLY_IN_STOCK,
+        SAFE_FINDER_TARGET,
+        SAFE_FINDER_NO_OVER,
+        SAFE_LAST_COMBOS,
+        SAFE_UI_PIECES,
+        DAILY_RECON_DATE,
+        STATEMENT_BALANCE_ONLY,
+        STMT_TAB_BALANCE_ONLY,
+        CALC_ACCORDION
+      };
+
+      // 2. sanitizeLedgerState preserves d.g/d.ag/safe.melted.mt, recalculates d.sb.totW, enforces coin int & irr <= MAX_SAFE_MONEY_RIAL without *1000/1000 loss
+      const s = createEmptyLedger();
+      s.people = [{ id: 1, uid: 'p1', name: 'تست', ob: { st: 'zero', at: 100 } }];
+      s.tx = [
+        {
+          id: 1, uid: 't1', g: 1, t: 1000, p: 1, k: 'recv', u: 'g', v: -10000,
+          d: { g: { w: 10.1234, k: 749.555, st: ' ۱۲۳ ', lab: ' <b>تهران</b> ', pendAssay: 1 } }
+        },
+        {
+          id: 2, uid: 't2', g: 2, t: 2000, p: 1, k: 'recv', u: 'ag', v: -5000,
+          d: { ag: { w: 5.4, k: 925 } }
+        },
+        {
+          id: 3, uid: 't3', g: 3, t: 3000, p: 1, k: 'buy', u: 'agb', v: 500000,
+          d: { sb: { items: [{ c: 2.2, w: 250.5, br: ' <اماراتی> ' }, { c: 0, w: 100, br: 'bad' }], totW: 99999 } }
+        }
+      ];
+      s.safe = {
+        goods: [
+          { id: 'g_irr_ok', u: 'irr', qty: 15000000000001, note: 'کلان', mt: 5000 },
+          { id: 'g_irr_over', u: 'irr', qty: MAX_SAFE_MONEY_RIAL + 100, note: 'سقف', mt: 5000 },
+          { id: 'g_coin_frac', u: 'cb1', qty: 2.6, note: 'سکه', mt: 5000 },
+          { id: 'g_coin_zero', u: 'cb2', qty: 0.4, note: 'حذفی', mt: 5000 }
+        ],
+        melted: [
+          { id: 'm1', st: ' 789 ', lab: ' <اصفهان> ', k: 750, w: 10, mt: 7777, ts: 7000 }
+        ]
+      };
+      sanitizeLedgerState(s);
+
+      // 3. mergeLedgerData syncs lockTs, remaps linkG/rcvG/linkBuyG/linkSellG/refG via groupIdMap, updates safe by newer mt/ts
+      const base = createEmptyLedger();
+      base.n = 100;
+      base.people = [
+        { id: 1, uid: 'pu1', name: 'شخص الف', mt: 100, ob: { st: 'zero', at: 100 } }
+      ];
+      base.tx = [
+        { id: 10, uid: 'tu10', g: 50, t: 1000, p: 1, k: 'buy', u: 'irr', v: -1000, mt: 100, d: { it: 'g', q: 1000 } }
+      ];
+      base.safe = {
+        goods: [
+          { id: 'sg_1', u: 'irr', qty: 1000, note: 'قدیم', mt: 100 },
+          { id: 'sg_2', u: 'cb1', qty: 5, note: 'جدیدتر در پایه', mt: 900 }
+        ],
+        melted: [
+          { id: 'sm_1', st: '100', lab: 'تهران', k: 750, w: 10, eq: 10, ts: 100, mt: 100 }
+        ]
+      };
+      sanitizeLedgerState(base);
+
+      const inc = createEmptyLedger();
+      inc.people = [
+        { id: 7, uid: 'pu1', name: 'شخص الف', mt: 500, lockTs: 999999, ob: { st: 'zero', at: 100 } }
+      ];
+      // Note: incTx id !== incTx g so txIdMap and groupIdMap are distinctly different
+      inc.tx = [
+        { id: 201, uid: 'tu10', g: 300, t: 1000, p: 7, k: 'buy', u: 'irr', v: -1000, mt: 100, d: { it: 'g', q: 1000 } },
+        { id: 202, uid: 'tu_buy', g: 301, t: 2000, p: 7, k: 'buy', u: 'irr', v: -2000, mt: 200, d: { it: 'g', q: 1000, linkG: 300, rcvG: 302 } },
+        { id: 203, uid: 'tu_rcv', g: 302, t: 2001, p: 7, k: 'recv', u: 'g', v: -1000, mt: 200, d: { linkBuyG: 301, linkSellG: 300, refG: 301 } }
+      ];
+      inc.safe = {
+        goods: [
+          { id: 'sg_1', u: 'irr', qty: 9999, note: 'جدید', mt: 500 },
+          { id: 'sg_2', u: 'cb1', qty: 99, note: 'قدیمی‌تر', mt: 200 }
+        ],
+        melted: [
+          { id: 'sm_1', st: '100', lab: 'تهران', k: 755, w: 10, eq: 10.067, ts: 100, mt: 500 }
+        ]
+      };
+      sanitizeLedgerState(inc);
+      mergeLedgerData(base, inc);
+
+      const mergedPerson = base.people.find(p => p.uid === 'pu1');
+      const mergedBuyBase = base.tx.find(t => t.uid === 'tu10');
+      const mergedBuyNew = base.tx.find(t => t.uid === 'tu_buy');
+      const mergedRcvNew = base.tx.find(t => t.uid === 'tu_rcv');
+
+      return {
+        resetSnapshot,
+        sanitizedG: s.tx[0].d.g,
+        sanitizedAg: s.tx[1].d.ag,
+        sanitizedSb: s.tx[2].d.sb,
+        sanitizedSafeGoods: s.safe.goods,
+        sanitizedSafeMelted: s.safe.melted,
+        mergedLockTs: mergedPerson ? mergedPerson.lockTs : 0,
+        baseGroup50: mergedBuyBase ? mergedBuyBase.g : 0,
+        remappedLinkG: mergedBuyNew ? mergedBuyNew.d.linkG : 0,
+        remappedRcvG: mergedBuyNew ? mergedBuyNew.d.rcvG : 0,
+        rcvActualG: mergedRcvNew ? mergedRcvNew.g : 0,
+        remappedLinkBuyG: mergedRcvNew ? mergedRcvNew.d.linkBuyG : 0,
+        buyActualG: mergedBuyNew ? mergedBuyNew.g : 0,
+        remappedLinkSellG: mergedRcvNew ? mergedRcvNew.d.linkSellG : 0,
+        remappedRefG: mergedRcvNew ? mergedRcvNew.d.refG : 0,
+        mergedSafeSg1: base.safe.goods.find(x => x.id === 'sg_1'),
+        mergedSafeSg2: base.safe.goods.find(x => x.id === 'sg_2'),
+        mergedSafeSm1: base.safe.melted.find(x => x.id === 'sm_1')
+      };
+    })();
+  `);
+
+  assert.equal(res.resetSnapshot.SAFE_TAB, 'melted');
+  assert.equal(res.resetSnapshot.SAFE_SEARCH_Q, '');
+  assert.equal(res.resetSnapshot.SAFE_ONLY_IN_STOCK, true);
+  assert.equal(res.resetSnapshot.SAFE_FINDER_TARGET, '');
+  assert.equal(res.resetSnapshot.SAFE_FINDER_NO_OVER, false);
+  assert.equal(JSON.stringify(res.resetSnapshot.SAFE_LAST_COMBOS), JSON.stringify([]));
+  assert.equal(JSON.stringify(res.resetSnapshot.SAFE_UI_PIECES), JSON.stringify([]));
+  assert.equal(res.resetSnapshot.DAILY_RECON_DATE, '');
+  assert.equal(res.resetSnapshot.STATEMENT_BALANCE_ONLY, false);
+  assert.equal(res.resetSnapshot.STMT_TAB_BALANCE_ONLY, false);
+  assert.equal(JSON.stringify(res.resetSnapshot.CALC_ACCORDION), JSON.stringify({ rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false }));
+
+  assert.equal(res.sanitizedG.w, 10.123);
+  assert.equal(res.sanitizedG.k, 749.56);
+  assert.equal(res.sanitizedG.st, '123');
+  assert.equal(res.sanitizedG.lab, 'bتهران/b');
+  assert.equal(res.sanitizedG.pendAssay, 1);
+  assert.equal(res.sanitizedAg.w, 5.4);
+  assert.equal(res.sanitizedAg.k, 925);
+  assert.equal(res.sanitizedSb.items.length, 1);
+  assert.equal(res.sanitizedSb.items[0].c, 2);
+  assert.equal(res.sanitizedSb.totW, 501);
+
+  assert.equal(res.sanitizedSafeGoods.some(x => x.id === 'g_irr_over'), false);
+  assert.equal(res.sanitizedSafeGoods.some(x => x.id === 'g_coin_zero'), false);
+  assert.equal(res.sanitizedSafeGoods.find(x => x.id === 'g_irr_ok').qty, 15000000000001);
+  assert.equal(res.sanitizedSafeGoods.find(x => x.id === 'g_coin_frac').qty, 3);
+  assert.equal(res.sanitizedSafeMelted[0].mt, 7777);
+
+  assert.equal(res.mergedLockTs, 999999);
+  assert.equal(res.remappedLinkG, res.baseGroup50);
+  assert.equal(res.remappedRcvG, res.rcvActualG);
+  assert.equal(res.remappedLinkBuyG, res.buyActualG);
+  assert.equal(res.remappedLinkSellG, res.baseGroup50);
+  assert.equal(res.remappedRefG, res.buyActualG);
+  assert.equal(res.mergedSafeSg1.qty, 9999);
+  assert.equal(res.mergedSafeSg2.qty, 5);
+  assert.equal(res.mergedSafeSm1.k, 755);
+});
+
+test('T39: Silver bars badInt/manual #fq/draft/dirty tracking, opening-balance sv + irr & CSV unit/open integrity', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = async m => { alerts.push(String(m)); };
+      showConfirm = async () => true;
+      FileReader = class { readAsText(f) { this.result = f.content; this.onload && this.onload(); } };
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'شخص نقره', ob: { st: 'pending', at: 0 } },
+        { id: 2, uid: 'p2', name: 'شخص قدیمی', ob: { st: 'zero', at: 0 } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. opening-balance supports 'sv' group units (ag, agb, agm) alongside 'irr'
+      openOpeningBalanceView(1, 'people');
+      OPENING_BAL_FORM.u = 'ag';
+      renderOpeningBalanceEditor();
+      const svChipsHtml = byId('ob_sb').innerHTML;
+      byId('ob_fq').value = '100';
+      addOpeningBalanceItem();
+      OPENING_BAL_FORM.u = 'agb';
+      renderOpeningBalanceEditor();
+      byId('ob_fq').value = '250';
+      addOpeningBalanceItem();
+      OPENING_BAL_FORM.u = 'agm';
+      renderOpeningBalanceEditor();
+      byId('ob_fq').value = '50';
+      addOpeningBalanceItem();
+      OPENING_BAL_FORM.u = 'irr';
+      renderOpeningBalanceEditor();
+      setMoneyInputRial(byId('ob_fq'), 2000000);
+      addOpeningBalanceItem();
+      const obUnits = OPENING_BAL_FORM.items.map(it => it.u);
+
+      // 2. readFormQuantityData badInt, manual #fq override on agb, draft persistence, and hasUnsavedFormChanges
+      openTransactionForm('recv', 2, 'person');
+      selectFormUnit('agb');
+      const untouchedDirty = hasUnsavedFormChanges();
+
+      // Fractional bar count with totW === 0 -> badInt: true
+      byId('sb_c_0').value = '1.5';
+      byId('sb_w_0').value = '250';
+      const qBadInt = readFormQuantityData();
+
+      // Manual #fq override on agb
+      byId('sb_c_0').value = '2';
+      byId('sb_w_0').value = '250';
+      byId('fq').value = '620';
+      const qManualFq = readFormQuantityData();
+      const modifiedBarsDirty = hasUnsavedFormChanges();
+
+      // Draft persistence for silverBars, ag_k, pendAssay
+      FORM_STATE.pendAssay = true;
+      byId('ag_k').value = '925';
+      FORM_STATE.ag_k = '925';
+      byId('sb_br_0').value = 'اماراتی';
+      captureFormDraft();
+      const draftSnap = deepClone(FORM_STATE._draft);
+      switchTransactionMode('pay');
+      const modeSwitchState = {
+        silverBars: deepClone(FORM_STATE.silverBars),
+        ag_k: FORM_STATE.ag_k,
+        pendAssay: FORM_STATE.pendAssay
+      };
+      // Restore draft on single silver 'ag'
+      selectFormUnit('ag');
+      restoreFormDraft();
+      const restoredAgK = byId('ag_k') ? byId('ag_k').value : '';
+      const dirtyWithAgK925 = hasUnsavedFormChanges();
+
+      // Restore pendAssay on single gold 'g'
+      selectFormUnit('g');
+      FORM_STATE.pendAssay = false;
+      FORM_STATE._draft = Object.assign({}, draftSnap, { pendAssay: true });
+      restoreFormDraft();
+      const restoredPendAssay = !!FORM_STATE.pendAssay;
+      const dirtyWithPendAssay = hasUnsavedFormChanges();
+
+      // 3. resolveCsvUnit + importCsvBackupFile
+      const csvUnits = {
+        ag: resolveCsvUnit('ساچمه / آبشده نقره (۹۹۹)'),
+        agm: resolveCsvUnit('نقره متفرقه'),
+        irr: resolveCsvUnit('پول نقد (ریال/تومان)')
+      };
+
+      // Existing open tx on (pid=2, 'g') + duplicate active open rows within CSV plan
+      LEDGER_STATE.tx.push(
+        { id: 50, uid: 'op50', g: 50, t: parseJalaliDate('1405/09/01'), p: 2, k: 'open', u: 'g', v: 5000, d: {} }
+      );
+      const csvRows = [
+        ['تاریخ', 'نام طرف حساب', 'نوع عملیات', 'کالا / واحد', 'واحد سنجش', 'مقدار / وزن', 'مبلغ کل', 'یادداشت'],
+        ['1405/09/01', 'شخص قدیمی', 'مانده اول دوره', 'طلا', 'گرم', '10', '0', 'تکراری با دفتر'],
+        ['1405/09/01', 'شخص قدیمی', 'مانده اول دوره', 'ساچمه / آبشده نقره (۹۹۹)', 'گرم', '200', '0', 'اول دوره نقره ۱'],
+        ['1405/09/01', 'شخص قدیمی', 'مانده اول دوره', 'ساچمه / آبشده نقره (۹۹۹)', 'گرم', '300', '0', 'تکراری داخل فایل'],
+        ['1405/09/02', 'شخص قدیمی', 'دریافت', 'پول نقد (ریال/تومان)', 'ریال', '0', '500000', 'نقد']
+      ];
+      const csvTxt = rowsToCsv(csvRows);
+      await importCsvBackupFile({ target: { value: 'x', files: [{ name: 'test.csv', content: csvTxt }] } });
+
+      const p2 = LEDGER_STATE.people.find(x => x.id === 2);
+      const p2ObKeys = p2 && p2.ob ? Object.keys(p2.ob).sort() : [];
+      const p2OpenAg = LEDGER_STATE.tx.filter(t => !t.void && t.p === 2 && t.k === 'open' && t.u === 'ag');
+      const p2OpenG = LEDGER_STATE.tx.filter(t => !t.void && t.p === 2 && t.k === 'open' && t.u === 'g');
+
+      return {
+        svChipsHasAll: ['ag', 'agb', 'agm'].every(u => svChipsHtml.includes("selectOpeningBalanceUnit('" + u + "')")),
+        obUnits,
+        untouchedDirty,
+        qBadInt,
+        qManualFq,
+        modifiedBarsDirty,
+        draftHasSilverBars: Array.isArray(draftSnap.silverBars) && draftSnap.silverBars[0].br === 'اماراتی',
+        draftAgK: draftSnap.ag_k,
+        draftPendAssay: draftSnap.pendAssay,
+        modeSwitchState,
+        restoredAgK,
+        dirtyWithAgK925,
+        restoredPendAssay,
+        dirtyWithPendAssay,
+        csvUnits,
+        p2Ob: p2 ? p2.ob : null,
+        p2ObKeys,
+        p2OpenAgCount: p2OpenAg.length,
+        p2OpenAgVal: p2OpenAg[0] ? p2OpenAg[0].v : 0,
+        p2OpenGCount: p2OpenG.length
+      };
+    })();
+  `);
+
+  assert.equal(res.svChipsHasAll, true);
+  assert.equal(JSON.stringify(res.obUnits), JSON.stringify(['ag', 'agb', 'agm', 'irr']));
+  assert.equal(res.untouchedDirty, false);
+  assert.equal(res.qBadInt.badInt, true);
+  assert.equal(res.qManualFq.q, 620);
+  assert.equal(res.qManualFq.v, 620000);
+  assert.equal(res.modifiedBarsDirty, true);
+  assert.equal(res.draftHasSilverBars, true);
+  assert.equal(res.draftAgK, '925');
+  assert.equal(res.draftPendAssay, true);
+  assert.equal(res.modeSwitchState.ag_k, '925');
+  assert.equal(res.modeSwitchState.pendAssay, true);
+  assert.equal(res.restoredAgK, '925');
+  assert.equal(res.dirtyWithAgK925, true);
+  assert.equal(res.restoredPendAssay, true);
+  assert.equal(res.dirtyWithPendAssay, true);
+  assert.equal(res.csvUnits.ag, 'ag');
+  assert.equal(res.csvUnits.agm, 'agm');
+  assert.equal(res.csvUnits.irr, 'irr');
+  assert.equal(res.p2Ob.st, 'set');
+  assert.ok(res.p2Ob.at > 0);
+  assert.equal(JSON.stringify(res.p2ObKeys), JSON.stringify(['at', 'st']));
+  assert.equal(res.p2OpenAgCount, 1);
+  assert.equal(res.p2OpenAgVal, 200000);
+  assert.equal(res.p2OpenGCount, 1);
+});
+
+test('T40: Assay completion (#fs focus & delta===0), tx desc/details, search KPI sign/filters, XSS escape, concise home & silver 999 reports', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      showAlert = async () => {};
+      showConfirm = async () => true;
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 100;
+      const ts1 = parseJalaliDate('1405/09/15');
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'بنکدار', role: 'wholesaler', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'مشتری نقره', role: 'customer', ob: { st: 'zero' } }
+      ];
+      LEDGER_STATE.units.push(['x_bad', '<img src=x onerror=1>', 'واحد', 2]);
+      LEDGER_STATE.rt = { g: 200000000 };
+
+      LEDGER_STATE.tx = [
+        // Pending assay recv (10g @ 750 -> -10000mg)
+        { id: 1, uid: 't1', g: 1, doc: '1405-0001', t: ts1, p: 1, k: 'recv', u: 'g', v: -10000, n: '', void: 0, mt: 1, d: { g: { w: 10, k: 750, st: '', lab: '', eq: 10, pendAssay: 1 } } },
+        // Gold pay with pendAssay + adj test (10g @ 750 -> +10000mg)
+        { id: 2, uid: 't2', g: 2, doc: '1405-0002', t: ts1 + 100, p: 1, k: 'pay', u: 'g', v: 10000, n: '', void: 0, mt: 2, d: { g: { w: 10, k: 750, st: '321', lab: 'آزمایشگاه ری', eq: 10 } } },
+        // Multi-piece buy + silver bars/ag
+        { id: 3, uid: 't3', g: 3, doc: '1405-0003', t: ts1 + 200, p: 1, k: 'buy', u: 'irr', v: -500000000, n: '', void: 0, mt: 3, d: { it: 'g', q: 10000, r: 50000000, gp: [{ w: 5, k: 750, st: '7701', lab: 'لابراتوار پارس', eq: 5 }, { w: 5, k: 750, st: '7702', lab: 'لابراتوار پارس', eq: 5 }] } },
+        { id: 4, uid: 't4', g: 3, doc: '1405-0003', t: ts1 + 200, p: 1, k: 'buy', u: 'g', v: 10000, n: '', void: 0, mt: 3, d: { lg: 1 } },
+        // Silver ag buy + agm recv + cg recv
+        { id: 5, uid: 't5', g: 5, doc: '1405-0005', t: ts1 + 300, p: 2, k: 'buy', u: 'irr', v: -100000000, n: '', void: 0, mt: 5, d: { it: 'ag', q: 100000, r: 1000, ag: { w: 108, k: 925, eq: 100 } } },
+        { id: 6, uid: 't6', g: 5, doc: '1405-0005', t: ts1 + 300, p: 2, k: 'buy', u: 'ag', v: 100000, n: '', void: 0, mt: 5, d: { lg: 1 } },
+        { id: 7, uid: 't7', g: 7, doc: '1405-0007', t: ts1 + 400, p: 2, k: 'recv', u: 'agm', v: -50000, n: '', void: 0, mt: 7, d: {} },
+        { id: 8, uid: 't8', g: 8, doc: '1405-0008', t: ts1 + 500, p: 2, k: 'recv', u: 'g', v: -9756, n: '', void: 0, mt: 8, d: { cg: { grp: 'cb', items: [{ u: 'cb1', n: 'تمام بانکی', c: 1, w: 8.13 }], w: 8.13, k: 900, eq: 9.756 } } },
+        // irr2ag and ag2irr cv
+        { id: 9, uid: 't9', g: 9, doc: '1405-0009', t: ts1 + 600, p: 2, k: 'cv', u: 'irr', v: 50000000, n: '', void: 0, mt: 9, d: { fromU: 'irr', tu: 'ag', fq: 50000000, q: 50000, r: 1000 } },
+        { id: 10, uid: 't10', g: 9, doc: '1405-0009', t: ts1 + 600, p: 2, k: 'cv', u: 'ag', v: 50000, n: '', void: 0, mt: 9, d: { lg: 1 } },
+        { id: 11, uid: 't11', g: 11, doc: '1405-0011', t: ts1 + 700, p: 2, k: 'cv', u: 'irr', v: -20000000, n: '', void: 0, mt: 11, d: { fromU: 'ag', tu: 'irr', tq: 20000000, q: 20000, r: 1000 } },
+        { id: 12, uid: 't12', g: 11, doc: '1405-0011', t: ts1 + 700, p: 2, k: 'cv', u: 'ag', v: -20000, n: '', void: 0, mt: 11, d: { lg: 1 } },
+        // XSS unpriced unit balance
+        { id: 13, uid: 't13', g: 13, doc: '1405-0013', t: ts1 + 800, p: 2, k: 'recv', u: 'x_bad', v: -100, n: '', void: 0, mt: 13, d: {} }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. formatTxDescription and buildUnifiedDocDetailLines checks
+      const t1 = LEDGER_STATE.tx.find(x => x.id === 1);
+      const t3 = LEDGER_STATE.tx.find(x => x.id === 3), t4 = LEDGER_STATE.tx.find(x => x.id === 4);
+      const t5 = LEDGER_STATE.tx.find(x => x.id === 5), t6 = LEDGER_STATE.tx.find(x => x.id === 6);
+      const descPend = formatTxDescription(t1);
+      const doc3Lines = buildUnifiedDocDetailLines(t3, t4).join(' | ');
+      const doc5Lines = buildUnifiedDocDetailLines(t5, t6).join(' | ');
+
+      // 2. finalizeAssayTransaction clears pendAssay and focuses #fs
+      let fsFocused = false;
+      const origGetById = document.getElementById;
+      document.getElementById = id => {
+        const el = origGetById(id);
+        if (id === 'fs' && !el._wrappedFocus) {
+          el._wrappedFocus = true;
+          const prevFocus = el.focus;
+          el.focus = () => { fsFocused = true; return prevFocus.call(el); };
+        }
+        return el;
+      };
+      finalizeAssayTransaction(1);
+      const pendAfterFinalize = FORM_STATE.pendAssay;
+      document.getElementById = origGetById;
+
+      // 3. adjustGoldLabPurity prompt order [nk, lab, st], delta !== 0 removes pendAssay, delta === 0 updates parent + latest adj without 0-value tx
+      const promptCalls = [];
+      let pIdx = 0;
+      const pVals1 = ['780', 'آزمایشگاه مرجع', '9001'];
+      showPrompt = async (msg, defVal) => { promptCalls.push({ msg, defVal }); return pVals1[pIdx++]; };
+      await adjustGoldLabPurity(1); // 10g * 780 / 750 = 10.4g => delta = -400 on recv
+      const t1AfterAdj1 = LEDGER_STATE.tx.find(x => x.id === 1);
+      const adjRowsFor1 = LEDGER_STATE.tx.filter(x => !x.void && x.d && x.d.adj === 1);
+
+      // delta === 0 updates parent and latest adj in place without adding a 0-value tx
+      const txCountBeforeZero = LEDGER_STATE.tx.length;
+      pIdx = 0;
+      const pVals2 = ['780', 'آزمایشگاه جدید', '9002'];
+      showPrompt = async () => pVals2[pIdx++];
+      await adjustGoldLabPurity(1);
+      const txCountAfterZero = LEDGER_STATE.tx.length;
+      const latestAdj1 = LEDGER_STATE.tx.find(x => !x.void && x.d && x.d.adj === 1);
+
+      // Also create a pay adj (+500mg on id=2: 10g @ 787.5 -> 10.5g) to verify signed goldMg for both recv & pay adj
+      pIdx = 0;
+      const pVals3 = ['787.5', 'آزمایشگاه ری', '321'];
+      showPrompt = async () => pVals3[pIdx++];
+      await adjustGoldLabPurity(2);
+
+      // 4. filterTransactions checks
+      const dateErrBad = filterTransactions({ name: '', doc: '', role: 'all', dateText: '', from: '1405/13/01', to: '', type: 'all', showVoid: false });
+      const dateErrRange = filterTransactions({ name: '', doc: '', role: 'all', dateText: '', from: '1405/09/20', to: '1405/09/10', type: 'all', showVoid: false });
+      const roleLabRes = filterTransactions({ name: '', doc: '', role: 'lab', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+      const nqGpStRes = filterTransactions({ name: '7701', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+      const nqGpLabRes = filterTransactions({ name: 'لابراتوار پارس', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+      const allSearchRes = filterTransactions({ name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+
+      // 5. getPeopleTxHistoryIndex indexes d.gp, d.sb, d.cg
+      STATE_REV_GEN++;
+      const histIdx = getPeopleTxHistoryIndex();
+
+      // 6. renderValuationSummaryHtml escapes HTML even if unit name contains raw angle brackets
+      LEDGER_STATE.units.push(['x_raw', '<img src=x onerror=1>', 'واحد', 2]);
+      const balForVal = Object.assign({}, getPersonBalance(2), { x_raw: 100 });
+      const valHtml = renderValuationSummaryHtml(balForVal);
+
+      // 7. formatConciseHomeTxText irr2ag & ag2irr
+      const t9 = LEDGER_STATE.tx.find(x => x.id === 9), t10 = LEDGER_STATE.tx.find(x => x.id === 10);
+      const t11 = LEDGER_STATE.tx.find(x => x.id === 11), t12 = LEDGER_STATE.tx.find(x => x.id === 12);
+      const conciseIrr2Ag = formatConciseHomeTxText({ t: t9, leg2: t10 });
+      const conciseAg2Irr = formatConciseHomeTxText({ t: t11, leg2: t12 });
+
+      // 8. Silver 999 summaries in reports, renderStatementSideList, buildPersonShareSummary
+      const repStmt = renderReportTxt(buildPersonStatementReport(2, 0, Infinity));
+      const repInst = renderReportTxt(buildPersonInstantBalanceReport(2));
+      const repAll = renderReportTxt(buildAllBalancesReport());
+      const sideListHtml = renderStatementSideList(1);
+      ACTIVE_PERSON_ID = 2;
+      const shareTxt = buildPersonShareSummary();
+
+      return {
+        descPend,
+        doc3Lines,
+        doc5Lines,
+        fsFocused,
+        pendAfterFinalize,
+        promptOrderOk: promptCalls.length === 3 && promptCalls[0].defVal === '' && promptCalls[0].msg.includes('عیار') && promptCalls[1].msg.includes('آزمایشگاه') && promptCalls[2].msg.includes('انگ'),
+        t1PendAfterAdj: !!(t1AfterAdj1 && t1AfterAdj1.d && t1AfterAdj1.d.g && t1AfterAdj1.d.g.pendAssay),
+        adj1Val: adjRowsFor1[0] ? adjRowsFor1[0].v : 0,
+        txCountSameOnZeroDelta: txCountBeforeZero === txCountAfterZero,
+        latestAdjLabUpdated: latestAdj1 ? latestAdj1.d.g.lab : '',
+        latestAdjStUpdated: latestAdj1 ? latestAdj1.d.g.st : '',
+        t1StUpdated: t1AfterAdj1 ? t1AfterAdj1.d.g.st : '',
+        dateErrBadHasSilverG: dateErrBad.stats.silverG === 0 && !!dateErrBad.dateErr,
+        dateErrRangeHasSilverG: dateErrRange.stats.silverG === 0 && !!dateErrRange.dateErr,
+        roleLabIds: roleLabRes.items.map(x => x.id),
+        nqGpStIds: nqGpStRes.items.map(x => x.id),
+        nqGpLabIds: nqGpLabRes.items.map(x => x.id),
+        allGoldG: allSearchRes.stats.goldG,
+        allSilverG: allSearchRes.stats.silverG,
+        hist1HasGp: !!(histIdx[1] && histIdx[1].corpus.includes('7701') && histIdx[1].corpus.includes('لابراتوار پارس')),
+        hist2HasCg: !!(histIdx[2] && histIdx[2].corpus.includes('تمام بانکی')),
+        valHtmlEscaped: !valHtml.includes('<img src=x') && valHtml.includes('&lt;img src=x'),
+        conciseIrr2Ag,
+        conciseAg2Irr,
+        repStmtHasSv: repStmt.includes('معادل ۹۹۹'),
+        repInstHasSv: repInst.includes('معادل ۹۹۹'),
+        repAllHasSv: repAll.includes('معادل ۹۹۹'),
+        sideListHasSv: sideListHtml.includes('معادل ۹۹۹ نقره'),
+        shareHasSv: shareTxt.includes('معادل ۹۹۹ نقره')
+      };
+    })();
+  `);
+
+  assert.ok(res.descPend.includes('انگ —'));
+  assert.ok(res.descPend.includes('به شرط ری (بدون تأیید آزمایشگاه)'));
+  assert.ok(res.doc3Lines.includes('قطعه آبشده') && res.doc3Lines.includes('7701'));
+  assert.ok(res.doc5Lines.includes('نقره ترازو') && res.doc5Lines.includes('معادل ۹۹۹'));
+  assert.equal(res.fsFocused, true);
+  assert.equal(res.pendAfterFinalize, false);
+  assert.equal(res.promptOrderOk, true);
+  assert.equal(res.t1PendAfterAdj, false);
+  assert.equal(res.adj1Val, -400);
+  assert.equal(res.txCountSameOnZeroDelta, true);
+  assert.equal(res.latestAdjLabUpdated, 'آزمایشگاه جدید');
+  assert.equal(res.latestAdjStUpdated, '9002');
+  assert.equal(res.t1StUpdated, '9002');
+  assert.equal(res.dateErrBadHasSilverG, true);
+  assert.equal(res.dateErrRangeHasSilverG, true);
+  assert.ok(res.roleLabIds.includes(3));
+  assert.equal(JSON.stringify(res.nqGpStIds), JSON.stringify([3]));
+  assert.equal(JSON.stringify(res.nqGpLabIds), JSON.stringify([3]));
+  // Gold: t1(10000) + adj1(-(-400)=+400) + t2(10000) + adj2(+500) + t3(10000) + t8(9756) = 40656
+  assert.equal(res.allGoldG, 40656);
+  // Silver: t5(100000) + t7(50000) + t9(50000) + t11(0 because tu==='irr') = 200000
+  assert.equal(res.allSilverG, 200000);
+  assert.equal(res.hist1HasGp, true);
+  assert.equal(res.hist2HasCg, true);
+  assert.equal(res.valHtmlEscaped, true);
+  assert.ok(res.conciseIrr2Ag.includes('تسویه تبدیل') && res.conciseIrr2Ag.includes('ساچمه / آبشده نقره (۹۹۹)') && res.conciseIrr2Ag.includes('ریال به'));
+  assert.ok(res.conciseAg2Irr.includes('تسویه تبدیل') && res.conciseAg2Irr.includes('ساچمه / آبشده نقره (۹۹۹)') && res.conciseAg2Irr.includes('گرم ساچمه / آبشده نقره (۹۹۹) به'));
+  assert.equal(res.repStmtHasSv, true);
+  assert.equal(res.repInstHasSv, true);
+  assert.equal(res.repAllHasSv, true);
+  assert.equal(res.sideListHasSv, true);
+  assert.equal(res.shareHasSv, true);
+});
+
+test('T41: Settlement locks (checks/date-edit/assay/partners), toast(), gold-only PnL weight, Daily Recon & UI/CSS static contracts', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = async msg => { alerts.push(String(msg)); };
+      showConfirm = async () => true;
+      showPrompt = async () => 'دلیل تست';
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.n = 100;
+      const d1 = parseJalaliDate('1405/09/10');
+      const d2 = parseJalaliDate('1405/09/15');
+      const d3 = parseJalaliDate('1405/09/20');
+
+      // Person 1 unlocked; Person 2 locked through end of d2
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'آزاد', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'قفل‌شده', ob: { st: 'zero' }, lockTs: endOfDayTs(d2) }
+      ];
+      LEDGER_STATE.tx = [
+        // Unlocked person 1 check with locked linkP=2 on d2
+        { id: 1, uid: 'c1', g: 1, doc: '1405-0001', t: d2, p: 1, k: 'recv', u: 'irr', v: -5000000, n: '', void: 0, mt: 1, d: { pm: 'چک', ck: '111', cd: d3, pend: 1, linkP: 2 } },
+        // Unlocked person 1 transfer to locked partner 2 on d1
+        { id: 2, uid: 'tr1', g: 2, doc: '1405-0002', t: d1, p: 1, k: 'tr', u: 'irr', v: -2000000, n: '', void: 0, mt: 2, d: { to: 2, pm: 'نقد' } },
+        { id: 3, uid: 'tr2', g: 2, doc: '1405-0002', t: d1, p: 2, k: 'tr', u: 'irr', v: 2000000, n: '', void: 0, mt: 2, d: { from: 1, pm: 'نقد' } },
+        // Unlocked person 1 tx on d3 that user tries to move to locked d1 (with linkP=2)
+        { id: 4, uid: 'm1', g: 4, doc: '1405-0004', t: d3, p: 1, k: 'recv', u: 'irr', v: -1000000, n: '', void: 0, mt: 4, d: { linkP: 2 } },
+        // Locked person 2 gold tx on d1 for adjustGoldLabPurity lock check
+        { id: 5, uid: 'g1', g: 5, doc: '1405-0005', t: d1, p: 2, k: 'recv', u: 'g', v: -10000, n: '', void: 0, mt: 5, d: { g: { w: 10, k: 750, st: '10', lab: 'تهران', eq: 10, pendAssay: 1 } } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Settlement lock checks
+      await markCheckBounced(1);
+      const bounceBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      await markCheckCleared(1);
+      const clearBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      // editTransactionDateAndNote blocked on old date (tr1 on d1 with locked partner 2)
+      openCalendarPicker = async () => '1405/09/20';
+      await editTransactionDateAndNote(2);
+      const editOldBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      // editTransactionDateAndNote blocked on new date (m1 on d3 moved to d1 with locked linkP=2)
+      openCalendarPicker = async () => '1405/09/10';
+      await editTransactionDateAndNote(4);
+      const editNewBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      await adjustGoldLabPurity(5);
+      const assayLockBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      await toggleVoidTransaction(2);
+      const voidPartnerBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      // Voided tx with locked partner cannot be permanently deleted
+      LEDGER_STATE.tx.find(x => x.id === 2).void = 1;
+      LEDGER_STATE.tx.find(x => x.id === 3).void = 1;
+      await permanentlyDeleteTransaction(2);
+      const delPartnerBlocked = alerts.some(a => a.includes('قفل تسویه'));
+      alerts.length = 0;
+
+      // 2. toast() safe degradation + lazy DOM creation + timer hide
+      const origCreate = document.createElement;
+      const origGetById = document.getElementById;
+      const origSetTimeout = setTimeout;
+      document.createElement = undefined;
+      toast('بی‌خطر');
+      const headlessNoThrow = true;
+
+      document.createElement = origCreate;
+      let createdToastEl = null;
+      let scheduledToastCb = null;
+      document.getElementById = id => (id === 'toast' ? createdToastEl : origGetById(id));
+      document.createElement = tag => {
+        const el = origCreate(tag);
+        if (tag === 'div') createdToastEl = el;
+        return el;
+      };
+      setTimeout = fn => { scheduledToastCb = fn; return 99; };
+      toast('ذخیره شد', 'ok', 2500);
+      const toastCreatedOk = !!(createdToastEl && createdToastEl.id === 'toast' && createdToastEl.textContent === 'ذخیره شد' && createdToastEl.className === 'ok' && createdToastEl.classList.contains('show'));
+      if (scheduledToastCb) scheduledToastCb();
+      const toastHiddenAfterTimer = !!(createdToastEl && !createdToastEl.classList.contains('show'));
+      document.createElement = origCreate;
+      document.getElementById = origGetById;
+      setTimeout = origSetTimeout;
+
+      // 3. computeComprehensivePnl hasWeightActivity === false when only non-gold (ag/usd) trades exist
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [{ id: 1, uid: 'p1', name: 'تست', ob: { st: 'zero' } }];
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: d1, p: 1, k: 'buy', u: 'irr', v: -10000000, d: { it: 'ag', q: 10000, r: 1000 } },
+        { id: 2, g: 1, t: d1, p: 1, k: 'buy', u: 'ag', v: 10000, d: { lg: 1 } },
+        { id: 3, g: 2, t: d1, p: 1, k: 'sell', u: 'irr', v: 12000000, d: { it: 'ag', q: 10000, r: 1200 } },
+        { id: 4, g: 2, t: d1, p: 1, k: 'sell', u: 'ag', v: -10000, d: { lg: 1 } },
+        { id: 5, g: 3, t: d1, p: 1, k: 'buy', u: 'irr', v: -5000000, d: { it: 'usd', q: 1000, r: 5000 } },
+        { id: 6, g: 3, t: d1, p: 1, k: 'buy', u: 'usd', v: 1000, d: { lg: 1 } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      const nonGoldPnl = computeComprehensivePnl();
+
+      // 4. computeDailyReconciliation tests
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'الف', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'ب', ob: { st: 'zero' } }
+      ];
+      LEDGER_STATE.tx = [
+        // Immediate check (pend falsy) registered on d1 and cleared on d2 -> counted ONLY on d1, NOT double-counted on d2
+        { id: 10, g: 10, t: d1 + 100, p: 1, k: 'recv', u: 'irr', v: -1000000, d: { pm: 'چک', ck: 'C1', cl: d2 + 100 } },
+        // Pending check (pend === 1) registered on d1 and cleared on d2 -> pending on d1, cashIn on d2
+        { id: 11, g: 11, t: d1 + 200, p: 1, k: 'recv', u: 'irr', v: -2000000, d: { pm: 'چک', ck: 'C2', pend: 1, cl: d2 + 200 } },
+        // Bounced check row on d2 (k === 'bounce') -> out of cashIn/cashOut, in bouncedCheckCount/Irr
+        { id: 12, g: 12, t: d2 + 300, p: 1, k: 'bounce', u: 'irr', v: 3000000, d: { rev: 99 } },
+        // adj row on d2 -> excluded from physByUnit
+        { id: 13, g: 13, t: d2 + 400, p: 1, k: 'recv', u: 'g', v: -500, d: { adj: 98, g: { w: 10, k: 750, st: '1', lab: 'ت', eq: 10.5 } } },
+        // Transfer pair on d2 -> deduplicated in docs (1 doc, not 2)
+        { id: 14, g: 14, t: d2 + 500, p: 1, k: 'tr', u: 'irr', v: -4000000, d: { to: 2, pm: 'نقد' } },
+        { id: 15, g: 14, t: d2 + 501, p: 2, k: 'tr', u: 'irr', v: 4000000, d: { from: 1, pm: 'نقد' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      const recD1 = computeDailyReconciliation('1405/09/10');
+      const recD2 = computeDailyReconciliation('1405/09/15');
+      DAILY_RECON_DATE = '1405/09/15';
+      const dailyBodyHtml = renderDailyReconciliationBody();
+
+      // 5. getDesiredNavDepth in edit Step 1 & pickOpen
+      NAV_STACK = [];
+      ACTIVE_VIEW = 'form';
+      FORM_STATE = { edit: { ids: [1] }, originStep1: true, step: 2, pickOpen: false };
+      const depthEditStep1 = getDesiredNavDepth();
+      FORM_STATE.pickOpen = true;
+      const depthEditPickOpen = getDesiredNavDepth();
+
+      return {
+        bounceBlocked,
+        clearBlocked,
+        editOldBlocked,
+        editNewBlocked,
+        assayLockBlocked,
+        voidPartnerBlocked,
+        delPartnerBlocked,
+        headlessNoThrow,
+        toastCreatedOk,
+        toastHiddenAfterTimer,
+        nonGoldHasWeightActivity: nonGoldPnl.totals.hasWeightActivity,
+        recD1CashIn: recD1.cashInIrr,
+        recD1PendCount: recD1.pendingCheckCount,
+        recD1PendIrr: recD1.pendingCheckIrr,
+        recD2CashIn: recD2.cashInIrr,
+        recD2CashOut: recD2.cashOutIrr,
+        recD2BouncedCount: recD2.bouncedCheckCount,
+        recD2BouncedIrr: recD2.bouncedCheckIrr,
+        recD2PhysLen: recD2.physByUnit.length,
+        recD2DocsCount: recD2.docs.length,
+        dailyBodyHasBounce: dailyBodyHtml.includes('چک برگشتی در این روز'),
+        depthEditStep1,
+        depthEditPickOpen
+      };
+    })();
+  `);
+
+  assert.equal(res.bounceBlocked, true);
+  assert.equal(res.clearBlocked, true);
+  assert.equal(res.editOldBlocked, true);
+  assert.equal(res.editNewBlocked, true);
+  assert.equal(res.assayLockBlocked, true);
+  assert.equal(res.voidPartnerBlocked, true);
+  assert.equal(res.delPartnerBlocked, true);
+  assert.equal(res.headlessNoThrow, true);
+  assert.equal(res.toastCreatedOk, true);
+  assert.equal(res.toastHiddenAfterTimer, true);
+  assert.equal(res.nonGoldHasWeightActivity, false);
+  assert.equal(res.recD1CashIn, 1000000);
+  assert.equal(res.recD1PendCount, 1);
+  assert.equal(res.recD1PendIrr, 2000000);
+  assert.equal(res.recD2CashIn, 2000000);
+  assert.equal(res.recD2CashOut, 0);
+  assert.equal(res.recD2BouncedCount, 1);
+  assert.equal(res.recD2BouncedIrr, 3000000);
+  assert.equal(res.recD2PhysLen, 0);
+  // d2 docs: C2 (collected pend check), bounce row, adj row, 1 deduplicated tr doc = 4 (C1 was registered on d1 with pend=0 so not in d2)
+  assert.equal(res.recD2DocsCount, 4);
+  assert.equal(res.dailyBodyHasBounce, true);
+  assert.equal(res.depthEditStep1, 1);
+  assert.equal(res.depthEditPickOpen, 2);
+
+  // Static contracts: app-init.js swipe 'daily', styles.css @media print & #tabs > button, TSX 100dvh & min-[701px]:
+  const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
+  assert.match(appInitSrc, /ACTIVE_VIEW === 'rep'[\s\S]*\['per', 'daily', 'fin', 'search', 'pos', 'chq', 'log'\]/);
+
+  const css = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  assert.match(css, /@media \(max-width: 700px\)[\s\S]*#tabs > button\s*\{[^}]*min-width:\s*0/);
+  const printBlock = css.slice(css.indexOf('@media print'));
+  assert.match(printBlock, /\.tbl-wrap\s*\{[^}]*overflow:\s*visible\s*!important/);
+  assert.match(printBlock, /table\.rt\s*\{[^}]*display:\s*table\s*!important/);
+  assert.match(printBlock, /#toast[^}]*display:\s*none\s*!important/);
+
+  const rootDir = path.resolve(__dirname, '..');
+  const appTsx = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf8');
+  const frameTsx = fs.readFileSync(path.join(rootDir, 'src/components/LedgerFrame.tsx'), 'utf8');
+  const pwaTsx = fs.readFileSync(path.join(rootDir, 'src/components/PWAInstallButton.tsx'), 'utf8');
+  const offlineTsx = fs.readFileSync(path.join(rootDir, 'src/components/OfflineIndicator.tsx'), 'utf8');
+
+  assert.ok(appTsx.includes('100dvh') && !appTsx.includes('h-screen'));
+  assert.ok(frameTsx.includes('100dvh') && !frameTsx.includes('h-screen'));
+  assert.ok(pwaTsx.includes('min-[701px]:bottom-[calc(1rem+env(safe-area-inset-bottom))]'));
+  assert.ok(!/\bsm:bottom-/.test(pwaTsx));
+  assert.ok(offlineTsx.includes('min-[701px]:bottom-[calc(1rem+env(safe-area-inset-bottom))]'));
+  assert.ok(!/\bsm:/.test(offlineTsx));
+});
+
+
 
 
 

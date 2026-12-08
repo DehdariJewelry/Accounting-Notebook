@@ -15,6 +15,7 @@ function snapshotNavEntry(isTransient) {
     stmtTab: STATEMENT_TAB,
     backupTab: BACKUP_TAB,
     settingsTab: SETTINGS_TAB,
+    safeTab: typeof SAFE_TAB !== 'undefined' ? SAFE_TAB : 'melted',
     repTab: typeof REPORT_TAB !== 'undefined' ? REPORT_TAB : 'per',
     isTransient: !!isTransient
   };
@@ -37,6 +38,7 @@ function restoreNavSnapshot(entry) {
   if (entry.stmtTab) STATEMENT_TAB = entry.stmtTab;
   if (entry.backupTab) BACKUP_TAB = entry.backupTab;
   if (entry.settingsTab) SETTINGS_TAB = entry.settingsTab;
+  if (entry.safeTab && typeof SAFE_TAB !== 'undefined') SAFE_TAB = entry.safeTab;
   if (entry.repTab && typeof REPORT_TAB !== 'undefined') REPORT_TAB = entry.repTab;
   TX_PAGE_LIMIT = 40;
   TX_VOID_LIMIT = 40;
@@ -109,7 +111,7 @@ function goBackOneStep(fromHardwareBack) {
       return true;
     }
     if (FORM_STATE.originStep1 && FORM_STATE.step === 2) {
-      if (FORM_STATE.edit) captureFormDraft();
+      captureFormDraft();
       FORM_STATE.step = 1;
       if (!FORM_STATE.edit) FORM_STATE.pid = 0;
       FORM_STATE.pickOpen = false;
@@ -213,6 +215,9 @@ function openTransactionForm(mode, pid, ret) {
     goldCoin: false,
     multiGold: false,
     meltedPieces: [{ w: '', st: '', k: '', lab: '' }],
+    silverBars: [{ c: '', w: '250', br: '' }],
+    pendAssay: false,
+    ag_k: '',
     multiIrr: false,
     multiItems: [{ amtR: 0, pm: 'حواله بانکی', cm: 'now', b: '', ck: '', cd: '', origCdTs: 0, origCl: 0, origPend: false, bn: 0 }],
     multiDefPm: 'حواله بانکی',
@@ -241,7 +246,7 @@ function openTransactionForm(mode, pid, ret) {
 }
 
 function openEditStep1() {
-  if (FORM_STATE.step === 2 || FORM_STATE.edit) captureFormDraft();
+  if (FORM_STATE.step === 2) captureFormDraft();
   FORM_STATE.originStep1 = true;
   FORM_STATE.step = 1;
   FORM_STATE.pickOpen = false;
@@ -257,7 +262,7 @@ function toggleSubTransactionMode(target) {
 
 function switchTransactionMode(mode) {
   if (FORM_STATE.mode === mode || !['buy', 'sell', 'recv', 'pay', 'tr', 'cv'].includes(mode)) return;
-  if (FORM_STATE.step === 2 || FORM_STATE.edit) captureFormDraft();
+  if (FORM_STATE.step === 2) captureFormDraft();
   const keepDraft = FORM_STATE._draft ? deepClone(FORM_STATE._draft) : null;
   const keepEdit = FORM_STATE.edit ? deepClone(FORM_STATE.edit) : undefined;
   const keepPid = FORM_STATE.pid || 0;
@@ -317,6 +322,12 @@ function switchTransactionMode(mode) {
     meltedPieces: Array.isArray(FORM_STATE.meltedPieces) && FORM_STATE.meltedPieces.length
       ? deepClone(FORM_STATE.meltedPieces)
       : [{ w: '', st: '', k: '', lab: '' }],
+    editCoinPurity: FORM_STATE.editCoinPurity || 0,
+    silverBars: Array.isArray(FORM_STATE.silverBars) && FORM_STATE.silverBars.length
+      ? deepClone(FORM_STATE.silverBars)
+      : [{ c: '', w: '250', br: '' }],
+    pendAssay: !!FORM_STATE.pendAssay && (mode === 'recv' || mode === 'pay'),
+    ag_k: FORM_STATE.ag_k || '',
     multiIrr: !!FORM_STATE.multiIrr && (mode === 'recv' || mode === 'pay'),
     multiItems: prevMultiItems.length
       ? prevMultiItems
@@ -569,12 +580,17 @@ function captureFormDraft() {
   if (typeof isMultiGoldMode === 'function' && isMultiGoldMode() && typeof syncMeltedPiecesFromDom === 'function') {
     syncMeltedPiecesFromDom();
   }
+  if (FORM_STATE.u === 'agb' && typeof syncSilverBarsFromDom === 'function') {
+    syncSilverBarsFromDom();
+  }
   const valOf = id => (byId(id) ? byId(id).value : undefined);
   const rialOf = id => (byId(id) ? Math.round(+byId(id).dataset.r || 0) : undefined);
   if (byId('duo_pf_pct')) FORM_STATE.pfVal = byId('duo_pf_pct').value;
   if (byId('duo_pf_amt')) FORM_STATE.pfAmtR = Math.round(+byId('duo_pf_amt').dataset.r || 0);
   if (byId('duo_tot2')) FORM_STATE.duoTotR = Math.round(+byId('duo_tot2').dataset.r || 0);
   if (byId('fp_party')) FORM_STATE.party = byId('fp_party').value;
+  if (byId('ag_k')) FORM_STATE.ag_k = byId('ag_k').value;
+  const prevSafePrefill = !!(FORM_STATE._draft && FORM_STATE._draft.safePrefill);
   FORM_STATE._draft = {
     fw: valOf('fw'),
     fk: valOf('fk'),
@@ -590,13 +606,30 @@ function captureFormDraft() {
     fb: valOf('fb'),
     fck: valOf('fck'),
     fcd: valOf('fcd'),
-    fp_party: valOf('fp_party')
+    fp_party: valOf('fp_party'),
+    ag_k: valOf('ag_k'),
+    silverBars: Array.isArray(FORM_STATE.silverBars) ? deepClone(FORM_STATE.silverBars) : undefined,
+    pendAssay: !!FORM_STATE.pendAssay
   };
+  if (prevSafePrefill) FORM_STATE._draft.safePrefill = true;
 }
 
 function restoreFormDraft() {
   const dr = FORM_STATE._draft;
   if (!dr) return;
+  if (dr.pendAssay !== undefined && (FORM_STATE.mode === 'recv' || FORM_STATE.mode === 'pay') && FORM_STATE.u === 'g' && !FORM_STATE.multiGold) {
+    const wantPend = !!dr.pendAssay;
+    if (!!FORM_STATE.pendAssay !== wantPend) {
+      FORM_STATE.pendAssay = wantPend;
+      renderTransactionFields();
+    }
+  }
+  if (Array.isArray(dr.silverBars) && dr.silverBars.length) {
+    FORM_STATE.silverBars = deepClone(dr.silverBars);
+    if (FORM_STATE.u === 'agb' && typeof renderSilverBarsList === 'function') {
+      renderSilverBarsList();
+    }
+  }
   const setVal = (id, v) => { if (v !== undefined && byId(id)) byId(id).value = v; };
   setVal('fw', dr.fw);
   setVal('fk', dr.fk);
@@ -606,6 +639,10 @@ function restoreFormDraft() {
     if (byId('fq') && dr.fqR) setMoneyInputRial(byId('fq'), dr.fqR);
   } else {
     setVal('fq', dr.fq);
+  }
+  if (dr.ag_k !== undefined) {
+    FORM_STATE.ag_k = dr.ag_k;
+    setVal('ag_k', dr.ag_k);
   }
   if (byId('mz') && dr.mzR) setMoneyInputRial(byId('mz'), dr.mzR);
   if (byId('rt') && dr.rtR) setMoneyInputRial(byId('rt'), dr.rtR);
@@ -635,6 +672,8 @@ function restoreFormDraft() {
     else if (isCoinUnit(FORM_STATE.u)) updateCoinWeightHint();
   } else if (FORM_STATE.u === 'g' && !isGoldWeightOnlyMode()) {
     updateMeltedEquiv750();
+  } else if (FORM_STATE.u === 'ag' && !isPricedTransactionMode() && FORM_STATE.mode !== 'tr' && FORM_STATE.mode !== 'open') {
+    if (typeof updateSilverPurityEquiv999 === 'function') updateSilverPurityEquiv999();
   } else if (isCoinUnit(FORM_STATE.u) && !isGoldBackedCoinMode()) {
     updateCoinWeightHint();
   }
@@ -1308,12 +1347,13 @@ function addQuickPersonFromForm(fieldKey, allowEmpty) {
   fieldKey = fieldKey || 'pid';
   const name = (byId('ps' + fieldKey) ? byId('ps' + fieldKey).value : '').trim();
   if (!name && !allowEmpty) return;
-  if (FORM_STATE.step === 2 || FORM_STATE.edit) captureFormDraft();
+  if (FORM_STATE.step === 2) captureFormDraft();
+  const keepStep1Draft = !!(FORM_STATE.step === 1 && FORM_STATE._draft);
   if (name) {
     const ex = LEDGER_STATE.people.find(p => normalizeSearchText(p.name) === normalizeSearchText(name));
     if (ex) {
       if (ex.arch) {
-        delete FORM_STATE._draft;
+        if (!keepStep1Draft) delete FORM_STATE._draft;
         return unarchiveAndSelectPerson(ex.id, fieldKey);
       }
       if (ex.ob && ex.ob.st === 'pending') {
@@ -1322,7 +1362,7 @@ function addQuickPersonFromForm(fieldKey, allowEmpty) {
         if (snap.pid && snap.step === 1) snap.step = 2;
         return openOpeningBalanceView(ex.id, 'form', snap, fieldKey);
       }
-      delete FORM_STATE._draft;
+      if (!keepStep1Draft) delete FORM_STATE._draft;
       return selectFormPerson(ex.id, fieldKey);
     }
   }
@@ -2588,7 +2628,7 @@ function renderTransactionFields() {
         </div>`
       : '';
     const agPurityHtml = isAgRecvPay
-      ? duo(q, renderTextFieldHtml('ag_k', 'عیار نقره (پیش‌فرض ۹۹۹)', 'value="999" inputmode="decimal" placeholder="۹۹۹" oninput="updateSilverPurityEquiv999()"')) + '<div class="eq" id="ag_eq"></div>'
+      ? duo(q, renderTextFieldHtml('ag_k', 'عیار نقره (پیش‌فرض ۹۹۹)', `value="${escapeHtml(FORM_STATE.ag_k || '999')}" inputmode="decimal" placeholder="۹۹۹" oninput="FORM_STATE.ag_k=this.value;updateSilverPurityEquiv999()"`, '')) + '<div class="eq" id="ag_eq"></div>'
       : '';
     if (isAgRecvPay) {
       f += agPurityHtml + buildExternalPartyFieldHtml();

@@ -14,12 +14,14 @@ export default function LedgerFrame({
   onLoad,
 }: LedgerFrameProps) {
   return (
-    <iframe
-      ref={iframeRef}
-      src={src}
-      title={title}
-      onLoad={onLoad}
-      className="block h-screen w-full border-0 bg-[#232a34]"
-    />
+    <div className="h-[100dvh] min-h-[100dvh] w-full bg-[#232a34] print:h-auto print:min-h-0">
+      <iframe
+        ref={iframeRef}
+        src={src}
+        title={title}
+        onLoad={onLoad}
+        className="block h-full w-full border-0 bg-[#232a34]"
+      />
+    </div>
   );
 }

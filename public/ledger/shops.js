@@ -176,6 +176,17 @@ function resetShopSessionState(targetView) {
   REPORT_PERIODS.rep = { k: 'day', a: null };
   REPORT_PERIODS.pst = { k: 'all', a: null };
   TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
+  if (typeof SAFE_TAB !== 'undefined') SAFE_TAB = 'melted';
+  if (typeof SAFE_SEARCH_Q !== 'undefined') SAFE_SEARCH_Q = '';
+  if (typeof SAFE_ONLY_IN_STOCK !== 'undefined') SAFE_ONLY_IN_STOCK = true;
+  if (typeof SAFE_FINDER_TARGET !== 'undefined') SAFE_FINDER_TARGET = '';
+  if (typeof SAFE_FINDER_NO_OVER !== 'undefined') SAFE_FINDER_NO_OVER = false;
+  if (typeof SAFE_LAST_COMBOS !== 'undefined') SAFE_LAST_COMBOS = [];
+  if (typeof SAFE_UI_PIECES !== 'undefined') SAFE_UI_PIECES = [];
+  if (typeof DAILY_RECON_DATE !== 'undefined') DAILY_RECON_DATE = '';
+  if (typeof STATEMENT_BALANCE_ONLY !== 'undefined') STATEMENT_BALANCE_ONLY = false;
+  if (typeof STMT_TAB_BALANCE_ONLY !== 'undefined') STMT_TAB_BALANCE_ONLY = false;
+  if (typeof CALC_ACCORDION !== 'undefined') CALC_ACCORDION = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
 }
 
 let SHOP_SWITCH_LOCK = 0;

@@ -9,7 +9,7 @@ function getOpenBackableModalCount() {
 
 function getDesiredNavDepth() {
   let depth = NAV_STACK.length;
-  if (ACTIVE_VIEW === 'form' && !FORM_STATE.edit) {
+  if (ACTIVE_VIEW === 'form') {
     if (FORM_STATE.originStep1 && FORM_STATE.step === 2) depth += 1;
     if (FORM_STATE.pickOpen) depth += 1;
   }
@@ -272,6 +272,46 @@ function openDialog(msg, opts) {
       okBtn.focus();
     }
   });
+}
+
+let TOAST_TIMER = null;
+function toast(msg, tone, durationMs) {
+  const text = String(msg == null ? '' : msg).trim();
+  if (!text) return;
+  if (typeof document === 'undefined' || !document || typeof document.createElement !== 'function' || !document.body) {
+    return;
+  }
+  try {
+    let el = typeof document.getElementById === 'function' ? document.getElementById('toast') : null;
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+      }
+      if (typeof document.body.appendChild === 'function') {
+        document.body.appendChild(el);
+      }
+    } else if (!el.parentNode && typeof document.body.appendChild === 'function') {
+      if (!Array.isArray(document.body.children) || !document.body.children.includes(el)) {
+        document.body.appendChild(el);
+      }
+    }
+    el.className = tone ? String(tone) : '';
+    el.textContent = text;
+    if (el.classList && typeof el.classList.add === 'function') {
+      el.classList.add('show');
+    }
+    if (TOAST_TIMER) clearTimeout(TOAST_TIMER);
+    const ms = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 3000;
+    TOAST_TIMER = setTimeout(() => {
+      TOAST_TIMER = null;
+      if (el.classList && typeof el.classList.remove === 'function') {
+        el.classList.remove('show');
+      }
+    }, ms);
+  } catch (e) {}
 }
 
 function showAlert(msg) { return openDialog(msg, { al: 1 }); }

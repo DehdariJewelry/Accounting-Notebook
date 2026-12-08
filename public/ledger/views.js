@@ -72,16 +72,24 @@ function formatConciseHomeTxText(doc) {
   }
 
   if (t.k === 'cv') {
-    if ((d.fromU === 'irr' && d.tu === 'g') || (d.fromU === 'g' && d.tu === 'irr')) {
-      const gVal = d.q != null ? d.q : (leg2 ? Math.abs(leg2.v) : 0);
-      const mVal = d.fromU === 'irr' ? (d.fq != null ? d.fq : Math.abs(t.v)) : (d.tq != null ? d.tq : Math.abs(t.v));
+    if ((d.fromU === 'irr' && d.tu && d.tu !== 'irr') || (d.tu === 'irr' && d.fromU && d.fromU !== 'irr')) {
+      const otherU = d.fromU === 'irr' ? d.tu : d.fromU;
+      const otherQ = d.q != null
+        ? d.q
+        : (leg2 && leg2.u === otherU ? Math.abs(leg2.v) : (d.fromU === 'irr' ? (d.tq || 0) : (d.fq || 0)));
+      const mVal = d.fromU === 'irr'
+        ? (d.fq != null ? d.fq : (t.u === 'irr' ? Math.abs(t.v) : (leg2 && leg2.u === 'irr' ? Math.abs(leg2.v) : 0)))
+        : (d.tq != null ? d.tq : (t.u === 'irr' ? Math.abs(t.v) : (leg2 && leg2.u === 'irr' ? Math.abs(leg2.v) : 0)));
       return d.fromU === 'irr'
-        ? `تسویه تبدیل ${formatUnitAmount(mVal, 'irr')} به ${formatConciseUnitQty(gVal, 'g')} با ${pName}`
-        : `تسویه تبدیل ${formatConciseUnitQty(gVal, 'g')} به ${formatUnitAmount(mVal, 'irr')} با ${pName}`;
+        ? `تسویه تبدیل ${formatUnitAmount(mVal, 'irr')} به ${formatConciseUnitQty(otherQ, otherU)} با ${pName}`
+        : `تسویه تبدیل ${formatConciseUnitQty(otherQ, otherU)} به ${formatUnitAmount(mVal, 'irr')} با ${pName}`;
     }
     if (d.tu) {
-      const fromTxt = d.fq ? formatConciseUnitQty(d.fq, d.fromU || t.u) : getUnitMeta(d.fromU || t.u)[1];
-      return `تبدیل ${fromTxt} به ${formatConciseUnitQty(d.tq || 0, d.tu)} با ${pName}`;
+      const srcU = d.fromU || (leg2 && leg2.u !== d.tu ? leg2.u : t.u);
+      const fromQ = d.fq != null ? d.fq : (d.q != null && srcU !== d.tu ? d.q : (leg2 && leg2.u === srcU ? Math.abs(leg2.v) : (t.u === srcU ? Math.abs(t.v) : 0)));
+      const toQ = d.tq != null ? d.tq : (t.u === d.tu ? Math.abs(t.v) : (leg2 && leg2.u === d.tu ? Math.abs(leg2.v) : 0));
+      const fromTxt = fromQ ? formatConciseUnitQty(fromQ, srcU) : getUnitMeta(srcU)[1];
+      return `تبدیل ${fromTxt} به ${formatConciseUnitQty(toQ, d.tu)} با ${pName}`;
     }
     return `تبدیل / تسویه ${formatConciseUnitQty(Math.abs(t.v), t.u)} با ${pName}`;
   }
@@ -225,7 +233,7 @@ function renderHomeView() {
   const pendAssayCard = pendAssays.length
     ? `<div class="card" style="border-color:color-mix(in srgb,var(--w) 50%,var(--bd))">
         <div class="lbl" style="color:var(--w)">آبشده‌های به شرط ری (${formatNum(pendAssays.length)})</div>
-        ${pendAssays.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatNum(t.d.g.w)} گرم</span> <small>(عیار موقت ${toPersianDigits(t.d.g.k)}${t.d.g.lab ? ' · ' + escapeHtml(t.d.g.lab) : ''})</small></span><button type="button" class="pri sm" onclick="editTransaction(${t.id})">ثبت جواب قطعی ری</button></div>`).join('')}
+        ${pendAssays.map(t => `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatNum(t.d.g.w)} گرم</span> <small>(عیار موقت ${toPersianDigits(t.d.g.k)}${t.d.g.lab ? ' · ' + escapeHtml(t.d.g.lab) : ''})</small></span><button type="button" class="pri sm" onclick="finalizeAssayTransaction(${t.id})">ثبت جواب قطعی ری</button></div>`).join('')}
       </div>`
     : '';
 
@@ -802,7 +810,7 @@ function renderStatementSideList(sign) {
       rows.push(`<div class="r"><span><b>${escapeHtml(p.name)}</b>${p.arch ? ' <small>(بایگانی)</small>' : ''}<br><span class="num">${l.map(k => formatUnitAmount(b[k], k)).join(' + ')}</span></span><span class="cards" style="margin:0"><button class="pri sm" onclick="navigateTo('person',${p.id})">حساب</button><button class="sm" onclick="openPersonStatement(${p.id})">صورتحساب</button></span></div>`);
     }
   });
-  return rows.length ? rows.join('') + `<div class="r tot"><span>جمع</span><span class="num">${Object.keys(totals).map(k => formatUnitAmount(totals[k], k)).join(' + ')}</span></div>` + renderWeightSummaryHtml(totals) + renderValuationSummaryHtml(totals) : '<small>موردی نیست.</small>';
+  return rows.length ? rows.join('') + `<div class="r tot"><span>جمع</span><span class="num">${Object.keys(totals).map(k => formatUnitAmount(totals[k], k)).join(' + ')}</span></div>` + renderWeightSummaryHtml(totals) + (typeof renderSilverWeightSummaryHtml === 'function' ? renderSilverWeightSummaryHtml(totals) : '') + renderValuationSummaryHtml(totals) : '<small>موردی نیست.</small>';
 }
 
 let STATEMENT_BALANCE_ONLY = false;
@@ -1003,10 +1011,10 @@ function filterTransactions(q) {
   const badTo = !!(toStr && !tsB);
   if (badFrom || badTo) {
     const dateErr = (badFrom && badTo) ? 'تاریخ شروع و پایان نامعتبر است.' : badFrom ? 'تاریخ «از» نامعتبر است.' : 'تاریخ «تا» نامعتبر است.';
-    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0 }, dateErr };
+    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0, silverG: 0 }, dateErr };
   }
   if (tsA && isFinite(tsB) && tsA > tsB) {
-    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0 }, dateErr: 'تاریخ «از» نمی‌تواند بعد از تاریخ «تا» باشد.' };
+    return { items: [], stats: { count: 0, buyIrr: 0, sellIrr: 0, goldG: 0, silverG: 0 }, dateErr: 'تاریخ «از» نمی‌تواند بعد از تاریخ «تا» باشد.' };
   }
   const tp = q.type || 'all';
   const showV = !!q.showVoid;
@@ -1070,7 +1078,13 @@ function filterTransactions(q) {
         const p2 = t.d && t.d.to ? peopleById[t.d.to] : null;
         const p3 = t.d && t.d.from ? peopleById[t.d.from] : null;
         const p4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
-        const hitRole = [p1, p2, p3, p4].some(px => px && (roleF === 'none' ? !isValidPersonRole(px.role) : px.role === roleF));
+        let hitRole = [p1, p2, p3, p4].some(px => px && (roleF === 'none' ? !isValidPersonRole(px.role) : px.role === roleF));
+        if (!hitRole && roleF === 'lab') {
+          const leg2 = findPairedLeg2(t);
+          const mLegs = multiLegsByPrimaryId[t.id] || null;
+          const hasLabMeta = dObj => !!(dObj && ((dObj.g && dObj.g.lab) || (Array.isArray(dObj.gp) && dObj.gp.some(gp => gp && gp.lab))));
+          hitRole = hasLabMeta(t.d) || (leg2 && hasLabMeta(leg2.d)) || (mLegs && mLegs.some(ml => hasLabMeta(ml.d)));
+        }
         if (!hitRole) return false;
       }
       if (nq) {
@@ -1081,7 +1095,15 @@ function filterTransactions(q) {
         const leg2 = findPairedLeg2(t);
         const mLegs = multiLegsByPrimaryId[t.id] || null;
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'profile', 'all'));
-        const hitParty = (t.d && ((t.d.rf && normalizeSearchText(t.d.rf).includes(nq)) || (t.d.pt && normalizeSearchText(t.d.pt).includes(nq)) || (t.d.b && normalizeSearchText(t.d.b).includes(nq)) || (t.d.g && t.d.g.lab && normalizeSearchText(t.d.g.lab).includes(nq)))) || (mLegs && mLegs.some(ml => ml.d && ml.d.b && normalizeSearchText(ml.d.b).includes(nq)));
+        const hasMetaQuery = dObj => !!(dObj && (
+          (dObj.rf && normalizeSearchText(dObj.rf).includes(nq)) ||
+          (dObj.pt && normalizeSearchText(dObj.pt).includes(nq)) ||
+          (dObj.b && normalizeSearchText(dObj.b).includes(nq)) ||
+          (dObj.g && ((dObj.g.lab && normalizeSearchText(dObj.g.lab).includes(nq)) || (dObj.g.st && normalizeSearchText(dObj.g.st).includes(nq)))) ||
+          (Array.isArray(dObj.gp) && dObj.gp.some(gp => gp && ((gp.st && normalizeSearchText(gp.st).includes(nq)) || (gp.lab && normalizeSearchText(gp.lab).includes(nq))))) ||
+          (dObj.sb && Array.isArray(dObj.sb.items) && dObj.sb.items.some(sbIt => sbIt && sbIt.br && normalizeSearchText(sbIt.br).includes(nq)))
+        ));
+        const hitParty = hasMetaQuery(t.d) || (leg2 && hasMetaQuery(leg2.d)) || (mLegs && mLegs.some(ml => hasMetaQuery(ml.d)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
         const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq)) || (mLegs && mLegs.some(ml => normalizeSearchText(getUnitMeta(ml.u)[1]).includes(nq)));
         const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq);
@@ -1094,7 +1116,10 @@ function filterTransactions(q) {
     })
     .sort((a, b) => b.t - a.t || b.id - a.id);
 
-  let buyIrr = 0, sellIrr = 0, goldMg = 0;
+  const txById = {};
+  LEDGER_STATE.tx.forEach(x => { txById[x.id] = x; });
+  const isSvU = k => k === 'ag' || k === 'agb' || k === 'agm';
+  let buyIrr = 0, sellIrr = 0, goldMg = 0, silverMg = 0;
   items.forEach(t => {
     if (t.void) return;
     if (t.k === 'buy' && t.u === 'irr') buyIrr += Math.abs(t.v);
@@ -1105,13 +1130,21 @@ function filterTransactions(q) {
       if (row.d && row.d.it === 'g') goldMg += row.d.q || 0;
       else if (row.d && row.d.tu === 'g') goldMg += row.d.tq || 0;
       else if (row.u === 'g' && !(row.d && row.d.lg)) {
-        if (row.d && row.d.adj) goldMg += row.v;
-        else goldMg += Math.abs(row.v);
+        if (row.d && row.d.adj) {
+          const parent = txById[row.d.adj];
+          const dirSign = parent ? (parent.v < 0 ? -1 : 1) : (row.k === 'recv' ? -1 : 1);
+          goldMg += dirSign * row.v;
+        } else {
+          goldMg += Math.abs(row.v);
+        }
       }
+      if (row.d && isSvU(row.d.it)) silverMg += row.d.q || 0;
+      else if (row.d && isSvU(row.d.tu)) silverMg += (row.d.tq != null ? row.d.tq : (row.d.q || 0));
+      else if (isSvU(row.u) && !(row.d && row.d.lg)) silverMg += Math.abs(row.v);
     });
   });
 
-  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg }, multiLegsByPrimaryId };
+  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg, silverG: silverMg }, multiLegsByPrimaryId };
 }
 
 function renderSearchResults() {
@@ -1128,6 +1161,7 @@ function renderSearchResults() {
     ${stats.buyIrr ? `<div class="srch-kpi"><small>جمع خریدها</small><b class="num">${formatUnitAmount(stats.buyIrr, 'irr')}</b></div>` : ''}
     ${stats.sellIrr ? `<div class="srch-kpi"><small>جمع فروش‌ها</small><b class="num d">${formatUnitAmount(stats.sellIrr, 'irr')}</b></div>` : ''}
     ${stats.goldG ? `<div class="srch-kpi"><small>جمع وزن طلا (آبشده)</small><b class="num">${formatUnitAmount(stats.goldG, 'g')}</b></div>` : ''}
+    ${stats.silverG ? `<div class="srch-kpi"><small>جمع وزن نقره</small><b class="num">${(stats.silverG / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>` : ''}
   </div>`;
 
   const list = shown.map(t => {
@@ -1719,8 +1753,9 @@ function renderDailyReconciliationBody() {
       <div class="kpi2-box fin-kpi d"><small>ورودی پول امروز (دریافت)</small><b class="num d">${formatUnitAmount(roundMoneyByCurrency(rec.cashInIrr), 'irr')}</b></div>
       <div class="kpi2-box fin-kpi c"><small>خروجی پول امروز (پرداخت)</small><b class="num c">${formatUnitAmount(roundMoneyByCurrency(rec.cashOutIrr), 'irr')}</b></div>
       <div class="kpi2-box fin-kpi ${netCls}"><small>خالص جریان نقدی امروز</small><b class="num ${netCls}">\u2066${netPrefix}${formatUnitAmount(roundMoneyByCurrency(rec.cashNetIrr), 'irr')}\u2069</b></div>
-      <div class="kpi2-box fin-kpi"><small>تعداد اسناد ثبت‌شده</small><b class="num">${toPersianDigits(rec.docs.length)} سند</b>${rec.pendingCheckCount ? `<small class="w">${toPersianDigits(rec.pendingCheckCount)} چک معلق</small>` : ''}</div>
+      <div class="kpi2-box fin-kpi"><small>تعداد اسناد ثبت‌شده</small><b class="num">${toPersianDigits(rec.docs.length)} سند</b>${rec.pendingCheckCount ? `<small class="w">${toPersianDigits(rec.pendingCheckCount)} چک معلق</small>` : ''}${rec.bouncedCheckCount ? `<small class="c">${toPersianDigits(rec.bouncedCheckCount)} چک برگشتی</small>` : ''}</div>
     </div>
+    ${rec.bouncedCheckCount > 0 ? `<div class="fin-warn" style="margin-top:8px"><span><b>چک برگشتی در این روز:</b> ${toPersianDigits(rec.bouncedCheckCount)} فقره به مبلغ <b class="num c">${formatUnitAmount(roundMoneyByCurrency(rec.bouncedCheckIrr), 'irr')}</b> <small>(در جریان نقدی لحاظ نشده و در حساب طرف حساب اعمال شده است)</small></span></div>` : ''}
   </div>
   <div class="fin-charts-grid">
     <div class="card">

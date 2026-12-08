@@ -28,7 +28,7 @@ function LedgerFrameFallback() {
   return (
     <div
       aria-hidden="true"
-      className="block h-screen w-full bg-[#232a34]"
+      className="block h-[100dvh] min-h-[100dvh] w-full bg-[#232a34]"
     />
   );
 }

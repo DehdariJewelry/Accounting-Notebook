@@ -5,6 +5,7 @@ let SAFE_ONLY_IN_STOCK = true;
 let SAFE_FINDER_TARGET = '';
 let SAFE_FINDER_NO_OVER = false;
 let SAFE_LAST_COMBOS = [];
+let SAFE_UI_PIECES = [];
 
 function normalizeLabName(lab) {
   return String(lab || '').replace(/[<>&"`']/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -71,16 +72,22 @@ function getTxMeltedPieces(t, adjByTxId) {
         st: normalizeEngStamp(p.st),
         lab: normalizeLabName(p.lab),
         eq: calcMeltedEq750(p.w, p.k)
-      }));
+      }))
+      .filter(p => p.st && p.lab);
   }
   if (t.d.g && +t.d.g.w > 0 && +t.d.g.k > 0) {
     const adjList = adjByTxId && adjByTxId.get(t.id);
     const effG = (adjList && adjList.length) ? adjList[adjList.length - 1].d.g : t.d.g;
+    if (t.d.g.pendAssay && !(adjList && adjList.length && effG && !effG.pendAssay)) return [];
+    if (effG && effG.pendAssay) return [];
+    const st = normalizeEngStamp(effG.st);
+    const lab = normalizeLabName(effG.lab);
+    if (!st || !lab) return [];
     return [{
       w: Math.round(+effG.w * 1000) / 1000,
       k: Math.round(+effG.k * 100) / 100,
-      st: normalizeEngStamp(effG.st),
-      lab: normalizeLabName(effG.lab),
+      st,
+      lab,
       eq: calcMeltedEq750(effG.w, effG.k)
     }];
   }
@@ -234,26 +241,52 @@ function computeMeltedInventory() {
     }
   };
 
-  // ابتدا موجودی دستی گاوصندوق (موجودی اولیه/فیزیکی)
-  safeMelted.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach(p => {
+  // ادغام زمانی موجودی دستی گاوصندوق و تراکنش‌های دریافت/پرداخت آبشده در یک جریان واحد
+  const events = [];
+  safeMelted.forEach(p => {
     if (!p || !(p.w > 0) || !(p.k > 0)) return;
-    addInPiece({
-      w: Math.round(+p.w * 1000) / 1000,
-      k: Math.round(+p.k * 100) / 100,
-      st: normalizeEngStamp(p.st),
-      lab: normalizeLabName(p.lab),
-      eq: calcMeltedEq750(p.w, p.k)
-    }, { src: 'safe', safeId: p.id, ts: p.ts || 0, note: p.note || '' });
+    const st = normalizeEngStamp(p.st);
+    const lab = normalizeLabName(p.lab);
+    if (!st || !lab) return;
+    events.push({
+      ts: p.ts || 0,
+      order: 0,
+      id: 0,
+      src: 'safe',
+      piece: {
+        w: Math.round(+p.w * 1000) / 1000,
+        k: Math.round(+p.k * 100) / 100,
+        st,
+        lab,
+        eq: calcMeltedEq750(p.w, p.k)
+      },
+      meta: { src: 'safe', safeId: p.id, ts: p.ts || 0, note: p.note || '' }
+    });
   });
 
-  // سپس تراکنش‌های دریافت و پرداخت آبشده به ترتیب زمانی
-  const meltedTxs = txs
+  txs
     .filter(t => t && !t.void && t.u === 'g' && !(t.d && t.d.adj) && (t.k === 'recv' || t.k === 'pay'))
-    .sort((a, b) => a.t - b.t || a.id - b.id);
+    .forEach(t => {
+      const pieces = getTxMeltedPieces(t, adjByTxId);
+      if (!pieces.length) return;
+      events.push({
+        ts: t.t || 0,
+        order: 1,
+        id: t.id || 0,
+        src: 'tx',
+        t,
+        pieces
+      });
+    });
 
-  meltedTxs.forEach(t => {
-    const pieces = getTxMeltedPieces(t, adjByTxId);
-    if (!pieces.length) return;
+  events.sort((a, b) => (a.ts - b.ts) || (a.order - b.order) || ((a.id || 0) - (b.id || 0)));
+
+  events.forEach(ev => {
+    if (ev.src === 'safe') {
+      addInPiece(ev.piece, ev.meta);
+      return;
+    }
+    const t = ev.t;
     const isRecv = t.k === 'recv' || t.v < 0;
     const meta = {
       src: 'tx',
@@ -263,7 +296,7 @@ function computeMeltedInventory() {
       ts: t.t,
       note: t.n || ''
     };
-    pieces.forEach(p => {
+    ev.pieces.forEach(p => {
       if (isRecv) addInPiece(p, meta);
       else applyOutPiece(p, meta);
     });
@@ -279,8 +312,16 @@ function computeMeltedInventory() {
     const availScale = Math.round(lot.pieces.reduce((s, p) => s + p.w, 0) * 1000) / 1000;
     const availEq = Math.round(lot.pieces.reduce((s, p) => s + p.eq, 0) * 1000) / 1000;
     lot.remCount = lot.pieces.length;
-    lot.remScaleW = Math.round((availScale - lot.unmatchedOutW) * 1000) / 1000;
-    lot.remEq750 = Math.round((availEq - lot.unmatchedOutEq) * 1000) / 1000;
+    if (lot.remCount > 0) {
+      lot.remScaleW = availScale;
+      lot.remEq750 = availEq;
+    } else if (lot.unmatchedOutW > 0) {
+      lot.remScaleW = Math.round(-lot.unmatchedOutW * 1000) / 1000;
+      lot.remEq750 = Math.round(-lot.unmatchedOutEq * 1000) / 1000;
+    } else {
+      lot.remScaleW = 0;
+      lot.remEq750 = 0;
+    }
     lot.history.sort((a, b) => (b.ts || 0) - (a.ts || 0));
     if (lot.remCount > 0) {
       activeLotCount += 1;
@@ -321,6 +362,7 @@ function findBestMeltedCombinations(pieces, target750, opts) {
   if (!(targetMg > 0) || !Array.isArray(pieces) || !pieces.length) return [];
 
   const items = pieces
+    .filter(p => p && !p.pendAssay && normalizeEngStamp(p.st) && normalizeLabName(p.lab))
     .map((p, idx) => ({
       origIdx: idx,
       piece: p,
@@ -459,6 +501,7 @@ function addSafeMeltedPiece() {
 
   const eq = calcMeltedEq750(w, k);
   const safe = ensureSafeState();
+  const now = Date.now();
   safe.melted.push({
     id: 'sm_' + generateUid(),
     st,
@@ -467,11 +510,58 @@ function addSafeMeltedPiece() {
     w: Math.round(w * 1000) / 1000,
     eq,
     note,
-    ts: Date.now()
+    ts: now,
+    mt: now
   });
   appendAuditLog(`افزودن آبشده به گاوصندوق · انگ ${st} (${lab}) · ترازو ${formatNum(w)} گرم · عیار ${formatNum(k)} · معادل ۷۵۰: ${formatNum(eq)} گرم`);
   saveLedger();
   if (typeof toast === 'function') toast('قطعه آبشده به گاوصندوق اضافه شد.');
+  renderApp();
+}
+
+async function editSafeMeltedPiece(id) {
+  const safe = ensureSafeState();
+  const item = safe.melted.find(x => x.id === id);
+  if (!item) return;
+
+  const wRes = await showPrompt('وزن ترازو (گرم) *:', String(item.w));
+  if (wRes === null) return;
+  const w = parseNumber(wRes);
+  if (!(w > 0)) return showAlert('وزن ترازو (گرم) را معتبر وارد کنید.');
+
+  const kRes = await showPrompt('عیار (۱۰۰ تا ۱۰۰۰) *:', String(item.k));
+  if (kRes === null) return;
+  const k = parseNumber(kRes);
+  if (!(k >= 100 && k <= 1000)) return showAlert('عیار را عددی بین ۱۰۰ تا ۱۰۰۰ وارد کنید (مثلاً ۷۵۸ یا ۷۴۰).');
+
+  const stRes = await showPrompt('شماره انگ (فقط عدد) *:', String(item.st || ''));
+  if (stRes === null) return;
+  const st = normalizeEngStamp(stRes);
+  if (!st || !/^\d+$/.test(st)) return showAlert('شماره انگ را فقط با عدد وارد کنید.');
+
+  const labRes = await showPrompt('نام آزمایشگاه *:', String(item.lab || ''));
+  if (labRes === null) return;
+  const lab = normalizeLabName(labRes);
+  if (!lab) return showAlert('نام آزمایشگاه الزامی است.');
+
+  const noteRes = await showPrompt('توضیح (اختیاری):', String(item.note || ''));
+  if (noteRes === null) return;
+  const note = String(noteRes).replace(/[<>&"`']/g, '').trim().slice(0, 80);
+
+  const freshSafe = ensureSafeState();
+  const freshItem = freshSafe.melted.find(x => x.id === id);
+  if (!freshItem) return;
+  freshItem.w = Math.round(w * 1000) / 1000;
+  freshItem.k = Math.round(k * 100) / 100;
+  freshItem.st = st;
+  freshItem.lab = lab;
+  freshItem.eq = calcMeltedEq750(freshItem.w, freshItem.k);
+  freshItem.note = note;
+  freshItem.mt = Date.now();
+
+  appendAuditLog(`ویرایش آبشده در گاوصندوق · انگ ${st} (${lab}) · ترازو ${formatNum(freshItem.w)} گرم · عیار ${formatNum(freshItem.k)} · معادل ۷۵۰: ${formatNum(freshItem.eq)} گرم`);
+  saveLedger();
+  if (typeof toast === 'function') toast('مشخصات قطعه آبشده در گاوصندوق ویرایش شد.');
   renderApp();
 }
 
@@ -489,19 +579,49 @@ async function deleteSafeMeltedPiece(safeId) {
 
 function addSafeGoodItem() {
   const u = byId('sg_u') ? byId('sg_u').value : '';
-  const qty = parseNumber(byId('sg_q') ? byId('sg_q').value : '');
+  const qEl = byId('sg_q');
   const note = String(byId('sg_note') ? byId('sg_note').value : '').replace(/[<>&"`']/g, '').trim().slice(0, 80);
   if (!u || u === 'g') return showAlert('واحد کالا را انتخاب کنید.');
-  if (!(qty > 0)) return showAlert('مقدار یا تعداد معتبر بیشتر از صفر وارد کنید.');
-  if (isCoinUnit(u) && Math.abs(qty - Math.round(qty)) > 1e-9) {
-    return showAlert('تعداد سکه باید عدد صحیح باشد.');
-  }
   const safe = ensureSafeState();
-  const cleanQty = isCoinUnit(u) ? Math.round(qty) : Math.round(qty * 1000) / 1000;
+  let cleanQty = 0;
+
+  if (u === 'irr') {
+    if (qEl && qEl.dataset && qEl.dataset.overMax === '1') {
+      return showAlert('مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
+    }
+    const rFromDataset = qEl && qEl.dataset ? Math.round(+qEl.dataset.r || 0) : 0;
+    if (rFromDataset > 0) {
+      cleanQty = rFromDataset;
+    } else {
+      const rawNum = parseNumber(qEl ? qEl.value : '');
+      cleanQty = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
+    }
+    if (!Number.isSafeInteger(cleanQty) || cleanQty <= 0 || cleanQty > MAX_SAFE_MONEY_RIAL) {
+      return showAlert('مبلغ نقد معتبر بیشتر از صفر و در محدوده مجاز وارد کنید.');
+    }
+  } else {
+    const qty = parseNumber(qEl ? qEl.value : '');
+    if (!(qty > 0)) return showAlert('مقدار یا تعداد معتبر بیشتر از صفر وارد کنید.');
+    if (isCoinUnit(u) && Math.abs(qty - Math.round(qty)) > 1e-9) {
+      return showAlert('تعداد سکه باید عدد صحیح باشد.');
+    }
+    cleanQty = isCoinUnit(u) ? Math.round(qty) : Math.round(qty * 1000) / 1000;
+  }
+
   // اگر همان کالا با همان توضیح وجود دارد، به مقدارش اضافه کن
   const existing = safe.goods.find(x => x.u === u && (x.note || '') === note);
   if (existing) {
-    existing.qty = Math.round((existing.qty + cleanQty) * 1000) / 1000;
+    if (u === 'irr') {
+      const nextSum = Math.round((+existing.qty || 0) + cleanQty);
+      if (!Number.isSafeInteger(nextSum) || nextSum > MAX_SAFE_MONEY_RIAL) {
+        return showAlert('مجموع مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
+      }
+      existing.qty = nextSum;
+    } else if (isCoinUnit(u)) {
+      existing.qty = Math.round((+existing.qty || 0) + cleanQty);
+    } else {
+      existing.qty = Math.round(((+existing.qty || 0) + cleanQty) * 1000) / 1000;
+    }
     existing.mt = Date.now();
   } else {
     safe.goods.push({
@@ -512,7 +632,10 @@ function addSafeGoodItem() {
       mt: Date.now()
     });
   }
-  appendAuditLog(`به‌روزرسانی موجودی گاوصندوق · ${getUnitMeta(u)[1]}: ${formatNum(cleanQty)} ${getUnitMeta(u)[2] || ''}`);
+  const logAmt = u === 'irr'
+    ? formatUnitAmount(cleanQty, 'irr')
+    : `${formatNum(cleanQty)} ${getUnitMeta(u)[2] || ''}`.trim();
+  appendAuditLog(`به‌روزرسانی موجودی گاوصندوق · ${u === 'irr' ? 'پول نقد (ریال/تومان)' : getUnitMeta(u)[1]}: ${logAmt}`);
   saveLedger();
   if (typeof toast === 'function') toast('موجودی کالا در گاوصندوق ذخیره شد.');
   renderApp();
@@ -523,12 +646,24 @@ async function editSafeGoodQty(id) {
   const item = safe.goods.find(x => x.id === id);
   if (!item) return;
   const meta = getUnitMeta(item.u);
-  const res = await showPrompt(`مقدار جدید «${meta[1]}»${item.note ? ' (' + item.note + ')' : ''} (${meta[2] || 'واحد'}):`, String(item.qty));
+  const isIrr = item.u === 'irr';
+  const factor = isIrr ? getCurrencyFactor() : 1;
+  const unitLbl = isIrr ? getCurrencyName() : (meta[2] || 'واحد');
+  const titleLbl = isIrr ? 'پول نقد' : meta[1];
+  const initVal = isIrr ? String(item.qty / factor) : String(item.qty);
+  const res = await showPrompt(`مقدار جدید «${titleLbl}»${item.note ? ' (' + item.note + ')' : ''} (${unitLbl}):`, initVal);
   if (res === null) return;
   const q = parseNumber(res);
   if (!(q >= 0)) return showAlert('مقدار معتبر وارد کنید.');
   if (q === 0) {
     safe.goods = safe.goods.filter(x => x.id !== id);
+  } else if (isIrr) {
+    const qRial = Math.round(q * factor);
+    if (!Number.isSafeInteger(qRial) || qRial <= 0 || qRial > MAX_SAFE_MONEY_RIAL) {
+      return showAlert('مبلغ نقد واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
+    }
+    item.qty = qRial;
+    item.mt = Date.now();
   } else {
     if (isCoinUnit(item.u) && Math.abs(q - Math.round(q)) > 1e-9) return showAlert('تعداد سکه باید عدد صحیح باشد.');
     item.qty = isCoinUnit(item.u) ? Math.round(q) : Math.round(q * 1000) / 1000;
@@ -542,7 +677,9 @@ async function deleteSafeGoodItem(id) {
   const safe = ensureSafeState();
   const item = safe.goods.find(x => x.id === id);
   if (!item) return;
-  if (!await showConfirm(`حذف «${getUnitMeta(item.u)[1]}» (${formatNum(item.qty)}) از گاوصندوق؟`)) return;
+  const amtTxt = item.u === 'irr' ? formatUnitAmount(item.qty, 'irr') : formatNum(item.qty);
+  const titleTxt = item.u === 'irr' ? 'پول نقد (ریال/تومان)' : getUnitMeta(item.u)[1];
+  if (!await showConfirm(`حذف «${titleTxt}» (${amtTxt}) از گاوصندوق؟`)) return;
   safe.goods = safe.goods.filter(x => x.id !== id);
   saveLedger();
   renderApp();
@@ -606,27 +743,40 @@ function payWithSafeCombo(comboIdx) {
   payWithMeltedPieces(combo.pieces);
 }
 
+function payWithSafePieceIdx(idx) {
+  const p = SAFE_UI_PIECES[idx];
+  if (!p) return;
+  payWithMeltedPieces([p]);
+}
+
 function payWithMeltedPieces(piecesList) {
   if (!Array.isArray(piecesList) || !piecesList.length) return;
-  openTransactionForm('pay', 0, 'safe');
-  FORM_STATE.u = 'g';
-  if (piecesList.length > 1) {
-    FORM_STATE.multiGold = true;
-    FORM_STATE.meltedPieces = piecesList.map(p => ({
+  const normalized = piecesList
+    .filter(p => p && +p.w > 0 && +p.k > 0)
+    .map(p => ({
       w: String(p.w),
       st: String(p.st || ''),
       k: String(p.k),
       lab: String(p.lab || '')
     }));
+  if (!normalized.length) return;
+  openTransactionForm('pay', 0, 'safe');
+  FORM_STATE.u = 'g';
+  if (normalized.length > 1) {
+    FORM_STATE.multiGold = true;
+    FORM_STATE.meltedPieces = normalized;
   } else {
-    const p = piecesList[0];
+    const p = normalized[0];
     FORM_STATE.multiGold = false;
-    FORM_STATE._draft = Object.assign({}, FORM_STATE._draft || {}, {
+    FORM_STATE._draft = {
+      k: 'pay',
+      u: 'g',
       fw: String(p.w),
-      fs: String(p.st || ''),
       fk: String(p.k),
-      fl2: String(p.lab || '')
-    });
+      fs: String(p.st || ''),
+      fl2: String(p.lab || ''),
+      safePrefill: true
+    };
   }
   renderApp();
 }
@@ -655,7 +805,7 @@ function openSafeMeltedPickerModal() {
       <button type="button" class="sm" id="no">بستن</button>
     </div>
     <small class="hint" style="display:block;margin-bottom:8px">یک یا چند قطعه را انتخاب کنید تا مستقیم در فرم پرداخت بنشیند.</small>
-    <div class="sf-pick-list">${rowsHtml}</div>
+    <div class="sf-pick-list safe-modal-scroll">${rowsHtml}</div>
     <div class="eq" id="sf_pick_sum" style="margin:8px 0">هیچ قطعه‌ای انتخاب نشده است.</div>
     <div class="row" style="justify-content:flex-end">
       <button type="button" class="sm" id="cl1">انصراف</button>
@@ -729,78 +879,167 @@ function updateSafeNewMeltedPreview() {
     : '';
 }
 
+function buildSafeMeltedLotsHtml(inv) {
+  SAFE_UI_PIECES = [];
+  const qNorm = typeof normalizeSearchText === 'function' ? normalizeSearchText(SAFE_SEARCH_Q) : SAFE_SEARCH_Q.trim().toLowerCase();
+  const filteredLots = inv.lots.filter(lot => {
+    if (SAFE_ONLY_IN_STOCK && lot.remCount <= 0 && !(lot.unmatchedOutW > 0)) return false;
+    if (!qNorm) return true;
+    const hay = normalizeSearchText(lot.st + ' ' + lot.lab + ' ' + lot.karats.join(' '));
+    return hay.includes(qNorm);
+  });
+  if (!filteredLots.length) {
+    return '<div class="card"><small class="hint">موردی مطابق فیلتر فعلی پیدا نشد. با فرم بالا می‌توانید قطعات آبشده موجود در گاوصندوق را ثبت کنید یا از بخش دریافت آبشده سند بزنید.</small></div>';
+  }
+  return filteredLots.map(lot => {
+    const karatTxt = lot.karats.map(k => toPersianDigits(k)).join('، ');
+    const statusCls = lot.remCount > 0 ? 'd' : (lot.unmatchedOutW > 0 ? 'c' : '');
+    const statusBadge = lot.remCount > 0
+      ? `<span class="d">موجود: ${toPersianDigits(lot.remCount)} قطعه</span>${lot.unmatchedOutW > 0 ? ` <span class="w" style="font-size:11.5px">(کسری قبلی: ${formatNum(lot.unmatchedOutW)} گرم)</span>` : ''}`
+      : (lot.unmatchedOutW > 0
+        ? `<span class="c">کسری ثبت‌شده: ${formatNum(lot.unmatchedOutW)} گرم</span>`
+        : '<small>تسویه شده (۰ قطعه)</small>');
+    const piecesListHtml = lot.pieces.length
+      ? `<div class="sf-lot-pieces">${lot.pieces.map((p, idx) => {
+          const pieceIdx = SAFE_UI_PIECES.push({
+            w: p.w,
+            k: p.k,
+            st: p.st,
+            lab: p.lab,
+            eq: p.eq,
+            safeId: p.safeId || ''
+          }) - 1;
+          return `<div class="r" style="padding:5px 0">
+            <span class="num">${toPersianDigits(idx + 1)}. ترازو <b>${formatNum(p.w)} گرم</b> · عیار ${toPersianDigits(p.k)} · معادل ۷۵۰: <b>${p.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b> <small>(${p.src === 'safe' ? 'ثبت دستی گاوصندوق' : 'دریافت از ' + escapeHtml(getPersonName(p.pid))})</small>${p.note ? ' · <small>' + escapeHtml(p.note) + '</small>' : ''}</span>
+            <span class="cards safe-lot-actions" style="margin:0">
+              <button type="button" class="sm" onclick="payWithSafePieceIdx(${pieceIdx})">پرداخت</button>
+              ${p.src === 'safe' && p.safeId ? `<button type="button" class="sm" onclick="editSafeMeltedPiece('${escapeHtml(p.safeId)}')">ویرایش</button><button type="button" class="sm bad" onclick="deleteSafeMeltedPiece('${escapeHtml(p.safeId)}')">حذف</button>` : ''}
+            </span>
+          </div>`;
+        }).join('')}</div>`
+      : '';
+    const histHtml = `<details class="sf-hist-acc">
+      <summary>تاریخچه دریافت و پرداخت این انگ (${toPersianDigits(lot.history.length)} رویداد)</summary>
+      <div style="margin-top:6px">${lot.history.map(h => {
+        const typeLbl = h.type === 'safe' ? 'موجودی دستی گاوصندوق' : (h.type === 'recv' ? 'دریافت از ' + getPersonName(h.pid) : 'پرداخت به ' + getPersonName(h.pid));
+        const cls = h.type === 'pay' ? 'c' : 'd';
+        const dt = h.ts ? toPersianDigits(formatJalaliIso(h.ts)) : '';
+        return `<div class="r" style="padding:4px 0;font-size:12.5px">
+          <span><b class="${cls}">${h.type === 'pay' ? '▲' : '▼'}</b> ${escapeHtml(typeLbl)}${h.doc ? ' <small>(سند ' + escapeHtml(h.doc) + ')</small>' : ''}${dt ? ' · <small>' + dt + '</small>' : ''}</span>
+          <span class="num ${cls}">${h.type === 'pay' ? '−' : '+'}${formatNum(h.w)} گرم <small>(عیار ${toPersianDigits(h.k)} · ۷۵۰: ${formatNum(h.eq)})</small></span>
+        </div>`;
+      }).join('')}</div>
+    </details>`;
+    return `<div class="card sf-lot-card safe-lot-card">
+      <div class="top safe-lot-head" style="margin-bottom:4px">
+        <div>
+          <b style="font-size:15px">انگ ${escapeHtml(lot.st || 'بدون انگ')}</b>
+          <span class="sf-lab-badge">${escapeHtml(lot.lab || 'بدون آزمایشگاه')}</span>
+        </div>
+        <small>${statusBadge}</small>
+      </div>
+      <div class="kpi2 safe-kpi-grid" style="margin:6px 0">
+        <div class="kpi2-box"><small>مانده وزن ترازو (عیار ${karatTxt || '—'})</small><b class="num ${statusCls}">${formatNum(lot.remScaleW)} گرم</b></div>
+        <div class="kpi2-box"><small>مانده معادل ۷۵۰</small><b class="num ${statusCls}">${lot.remEq750.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>
+      </div>
+      <small class="safe-lot-meta" style="display:block;color:var(--mut);margin-bottom:4px">جمع کل ورود: ${toPersianDigits(lot.inCount)} قطعه (${formatNum(lot.inScaleW)} گرم) · جمع خروج: ${toPersianDigits(lot.outCount)} قطعه (${formatNum(lot.outScaleW)} گرم)</small>
+      ${piecesListHtml}
+      ${histHtml}
+    </div>`;
+  }).join('');
+}
+
+function renderSafeMeltedLotsPartial() {
+  const box = byId('sf_lots_box');
+  if (!box) return;
+  const inv = computeMeltedInventory();
+  box.innerHTML = buildSafeMeltedLotsHtml(inv);
+  const clr = byId('sf_search_clr');
+  if (clr) clr.style.display = SAFE_SEARCH_Q ? '' : 'none';
+}
+
+function clearSafeSearch() {
+  SAFE_SEARCH_Q = '';
+  const inp = byId('sf_search');
+  if (inp) {
+    inp.value = '';
+    try { inp.focus(); } catch (e) {}
+  }
+  renderSafeMeltedLotsPartial();
+}
+
+function buildSafeGoodQtyFieldHtml(u) {
+  if (u === 'irr') {
+    return renderMoneyFieldHtml('sg_q', 'مبلغ نقد *', 'placeholder="مثال: ۵۰۰۰۰۰۰۰"');
+  }
+  const meta = getUnitMeta(u);
+  const isCoin = isCoinUnit(u);
+  const lbl = isCoin ? 'تعداد *' : (meta[3] === 3 ? 'وزن (گرم) *' : (meta[3] === 2 ? 'مبلغ / مقدار *' : 'مقدار *'));
+  const ph = isCoin ? 'مثلاً ۱۰' : (meta[3] === 3 ? 'مثلاً ۲۰۰' : 'مقدار');
+  return renderTextFieldHtml('sg_q', lbl, `inputmode="${isCoin ? 'numeric' : 'decimal'}" placeholder="${ph}" oninput="formatNumericInput(this)"`);
+}
+
+function onSafeGoodUnitChange() {
+  const sel = byId('sg_u');
+  const u = sel ? sel.value : '';
+  const wrap = byId('sg_q_wrap');
+  if (wrap) {
+    wrap.innerHTML = buildSafeGoodQtyFieldHtml(u);
+    return;
+  }
+  const qEl = byId('sg_q');
+  if (qEl) {
+    if (u === 'irr') {
+      qEl.className = 'n mny';
+      qEl.setAttribute('inputmode', 'numeric');
+      qEl.oninput = function() { onMoneyInput(this); };
+      qEl.dataset.r = '0';
+      delete qEl.dataset.overMax;
+    } else {
+      qEl.className = 'n';
+      qEl.setAttribute('inputmode', isCoinUnit(u) ? 'numeric' : 'decimal');
+      qEl.oninput = function() { formatNumericInput(this); };
+      delete qEl.dataset.r;
+      delete qEl.dataset.overMax;
+    }
+    qEl.value = '';
+  }
+}
+
+const SAFE_GOOD_CATEGORIES = [
+  { key: 'coins', title: 'سکه‌ها (بانکی، غیربانکی و پارسیان)' },
+  { key: 'sv', title: 'نقره (۹۹۹ و ۹۲۵)' },
+  { key: 'm', title: 'ارز (دلار، یورو، درهم و سفارشی)' },
+  { key: 'cash', title: 'پول نقد (ریال/تومان)' },
+  { key: 'gm', title: 'طلای متفرقه' }
+];
+
+function getSafeGoodCategoryKey(u) {
+  if (u === 'irr') return 'cash';
+  if (u === 'gm') return 'gm';
+  const g = getUnitGroup(u);
+  if (g === 'cb' || g === 'cn' || g === 'cp') return 'coins';
+  if (g === 'sv') return 'sv';
+  return 'm';
+}
+
 function renderSafeView() {
   const inv = computeMeltedInventory();
   const safe = ensureSafeState();
 
-  const tabs = `<div class="subtabs">
+  const tabs = `<div class="subtabs safe-tabs">
     <button type="button" class="${SAFE_TAB === 'melted' ? 'on' : ''}" onclick="SAFE_TAB='melted';renderApp()">آبشده و انگ‌ها (${toPersianDigits(inv.totals.pieceCount)})</button>
     <button type="button" class="${SAFE_TAB === 'goods' ? 'on' : ''}" onclick="SAFE_TAB='goods';renderApp()">سکه و سایر کالاها (${toPersianDigits(safe.goods.length)})</button>
   </div>`;
 
   let body = '';
   if (SAFE_TAB === 'melted') {
-    const qNorm = typeof normalizeSearchText === 'function' ? normalizeSearchText(SAFE_SEARCH_Q) : SAFE_SEARCH_Q.trim().toLowerCase();
-    const filteredLots = inv.lots.filter(lot => {
-      if (SAFE_ONLY_IN_STOCK && lot.remCount <= 0 && !(lot.unmatchedOutW > 0)) return false;
-      if (!qNorm) return true;
-      const hay = normalizeSearchText(lot.st + ' ' + lot.lab + ' ' + lot.karats.join(' '));
-      return hay.includes(qNorm);
-    });
-
-    const lotsHtml = filteredLots.length
-      ? filteredLots.map(lot => {
-          const karatTxt = lot.karats.map(k => toPersianDigits(k)).join('، ');
-          const statusCls = lot.unmatchedOutW > 0 ? 'c' : (lot.remCount > 0 ? 'd' : '');
-          const statusBadge = lot.unmatchedOutW > 0
-            ? `<span class="c">کسری ثبت‌شده: ${formatNum(lot.unmatchedOutW)} گرم</span>`
-            : (lot.remCount > 0
-              ? `<span class="d">${toPersianDigits(lot.remCount)} قطعه موجود</span>`
-              : '<small>تسویه شده (۰ قطعه)</small>');
-          const piecesListHtml = lot.pieces.length
-            ? `<div class="sf-lot-pieces">${lot.pieces.map((p, idx) => `<div class="r" style="padding:5px 0">
-                <span class="num">${toPersianDigits(idx + 1)}. ترازو <b>${formatNum(p.w)} گرم</b> · عیار ${toPersianDigits(p.k)} · معادل ۷۵۰: <b>${p.eq.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b> <small>(${p.src === 'safe' ? 'ثبت دستی گاوصندوق' : 'دریافت از ' + escapeHtml(getPersonName(p.pid))})</small></span>
-                <span class="cards" style="margin:0">
-                  <button type="button" class="sm" onclick="payWithMeltedPieces([{w:${p.w},k:${p.k},st:'${escapeHtml(p.st)}',lab:'${escapeHtml(p.lab)}'}])">پرداخت</button>
-                  ${p.src === 'safe' && p.safeId ? `<button type="button" class="sm bad" onclick="deleteSafeMeltedPiece('${escapeHtml(p.safeId)}')">حذف</button>` : ''}
-                </span>
-              </div>`).join('')}</div>`
-            : '';
-          const histHtml = `<details class="sf-hist-acc">
-            <summary>تاریخچه دریافت و پرداخت این انگ (${toPersianDigits(lot.history.length)} رویداد)</summary>
-            <div style="margin-top:6px">${lot.history.map(h => {
-              const typeLbl = h.type === 'safe' ? 'موجودی دستی گاوصندوق' : (h.type === 'recv' ? 'دریافت از ' + getPersonName(h.pid) : 'پرداخت به ' + getPersonName(h.pid));
-              const cls = h.type === 'pay' ? 'c' : 'd';
-              const dt = h.ts ? toPersianDigits(formatJalaliIso(h.ts)) : '';
-              return `<div class="r" style="padding:4px 0;font-size:12.5px">
-                <span><b class="${cls}">${h.type === 'pay' ? '▲' : '▼'}</b> ${escapeHtml(typeLbl)}${h.doc ? ' <small>(سند ' + escapeHtml(h.doc) + ')</small>' : ''}${dt ? ' · <small>' + dt + '</small>' : ''}</span>
-                <span class="num ${cls}">${h.type === 'pay' ? '−' : '+'}${formatNum(h.w)} گرم <small>(عیار ${toPersianDigits(h.k)} · ۷۵۰: ${formatNum(h.eq)})</small></span>
-              </div>`;
-            }).join('')}</div>
-          </details>`;
-          return `<div class="card sf-lot-card">
-            <div class="top" style="margin-bottom:4px">
-              <div>
-                <b style="font-size:15px">انگ ${escapeHtml(lot.st || 'بدون انگ')}</b>
-                <span class="sf-lab-badge">${escapeHtml(lot.lab || 'بدون آزمایشگاه')}</span>
-              </div>
-              <small>${statusBadge}</small>
-            </div>
-            <div class="kpi2" style="margin:6px 0">
-              <div class="kpi2-box"><small>مانده وزن ترازو (عیار ${karatTxt || '—'})</small><b class="num ${statusCls}">${formatNum(lot.remScaleW)} گرم</b></div>
-              <div class="kpi2-box"><small>مانده معادل ۷۵۰</small><b class="num ${statusCls}">${lot.remEq750.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>
-            </div>
-            <small style="display:block;color:var(--mut);margin-bottom:4px">جمع کل ورود: ${toPersianDigits(lot.inCount)} قطعه (${formatNum(lot.inScaleW)} گرم) · جمع خروج: ${toPersianDigits(lot.outCount)} قطعه (${formatNum(lot.outScaleW)} گرم)</small>
-            ${piecesListHtml}
-            ${histHtml}
-          </div>`;
-        }).join('')
-      : '<div class="card"><small class="hint">موردی مطابق فیلتر فعلی پیدا نشد. با فرم بالا می‌توانید قطعات آبشده موجود در گاوصندوق را ثبت کنید یا از بخش دریافت آبشده سند بزنید.</small></div>';
+    const lotsHtml = buildSafeMeltedLotsHtml(inv);
 
     body = `<div class="mob-scroll">
       <div class="card">
         <div class="lbl">خلاصه آبشده‌های موجود در گاوصندوق</div>
-        <div class="kpi2">
+        <div class="kpi2 safe-kpi-grid">
           <div class="kpi2-box"><small>تعداد قطعات موجود (${toPersianDigits(inv.totals.activeLotCount)} انگ)</small><b class="num">${toPersianDigits(inv.totals.pieceCount)} قطعه</b></div>
           <div class="kpi2-box"><small>مجموع وزن معادل ۷۵۰</small><b class="num" style="color:var(--ac)">${inv.totals.totalEq750.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>
         </div>
@@ -837,17 +1076,17 @@ function renderSafeView() {
         </div>
       </details>
 
-      <div class="card" style="padding:10px 12px">
-        <div class="row" style="margin:0;align-items:center">
-          <input style="flex:1 1 160px;min-width:0" placeholder="جستجو بر اساس شماره انگ یا نام آزمایشگاه..." value="${escapeHtml(SAFE_SEARCH_Q)}" oninput="SAFE_SEARCH_Q=this.value;renderApp()">
-          <button type="button" class="chip${SAFE_ONLY_IN_STOCK ? ' on' : ''}" onclick="SAFE_ONLY_IN_STOCK=!SAFE_ONLY_IN_STOCK;renderApp()">${SAFE_ONLY_IN_STOCK ? 'فقط موجودها' : 'همه (با تسویه‌شده)'}</button>
-        </div>
+      <div class="card safe-search-bar" style="padding:10px 12px">
+        <input id="sf_search" style="flex:1 1 160px;min-width:0" placeholder="جستجو بر اساس شماره انگ یا نام آزمایشگاه..." value="${escapeHtml(SAFE_SEARCH_Q)}" oninput="SAFE_SEARCH_Q=this.value;renderSafeMeltedLotsPartial()">
+        <button type="button" class="sm" id="sf_search_clr" style="${SAFE_SEARCH_Q ? '' : 'display:none'}" onclick="clearSafeSearch()">پاک کردن</button>
+        <button type="button" class="chip${SAFE_ONLY_IN_STOCK ? ' on' : ''}" onclick="SAFE_ONLY_IN_STOCK=!SAFE_ONLY_IN_STOCK;renderApp()">${SAFE_ONLY_IN_STOCK ? 'فقط موجودها' : 'همه (با تسویه‌شده)'}</button>
       </div>
 
-      ${lotsHtml}
+      <div id="sf_lots_box">${lotsHtml}</div>
     </div>`;
   } else {
-    const selectableUnits = (LEDGER_STATE.units || []).filter(u => u[0] !== 'g' && u[0] !== 'irr');
+    const selectableUnits = (LEDGER_STATE.units || []).filter(u => u[0] !== 'g');
+    const firstUnitKey = selectableUnits.length ? selectableUnits[0][0] : 'gm';
     const goodsGoldEq = safe.goods.reduce((sum, it) => {
       if (it.u === 'gm' || it.u === 'cp') return sum + it.qty;
       if (isCoinUnit(it.u)) {
@@ -859,48 +1098,71 @@ function renderSafeView() {
     }, 0);
     const totalVaultGold750 = Math.round((inv.totals.totalEq750 + goodsGoldEq) * 1000) / 1000;
 
-    const goodsRows = safe.goods.length
-      ? safe.goods.map(it => {
-          const meta = getUnitMeta(it.u);
-          const suffix = meta[2] || '';
-          const extra = isCoinUnit(it.u)
-            ? ` <small>(وزن کل ${formatNum(Math.round(it.qty * (LEDGER_STATE.cw[it.u] || 0) * 1000) / 1000)} گرم)</small>`
-            : '';
-          return `<div class="r">
-            <span><b>${escapeHtml(meta[1])}</b>: <b class="num" style="color:var(--ac)">${formatNum(it.qty)} ${escapeHtml(suffix)}</b>${extra}${it.note ? ' · <small>' + escapeHtml(it.note) + '</small>' : ''}</span>
-            <span class="cards" style="margin:0">
-              <button type="button" class="sm" onclick="editSafeGoodQty('${escapeHtml(it.id)}')">ویرایش</button>
-              <button type="button" class="sm bad" onclick="deleteSafeGoodItem('${escapeHtml(it.id)}')">حذف</button>
-            </span>
-          </div>`;
-        }).join('')
-      : '<small class="hint">هنوز کالایی (سکه، طلای متفرقه، نقره و...) در گاوصندوق ثبت نشده است.</small>';
+    const groupedGoods = { coins: [], sv: [], m: [], cash: [], gm: [] };
+    safe.goods.forEach(it => {
+      groupedGoods[getSafeGoodCategoryKey(it.u)].push(it);
+    });
+
+    const goodsCategorizedHtml = SAFE_GOOD_CATEGORIES.map(cat => {
+      const catItems = groupedGoods[cat.key];
+      if (!catItems.length) {
+        return `<div class="safe-goods-cat is-empty">
+          <div class="safe-goods-cat-hdr"><span>${escapeHtml(cat.title)}</span><small>۰ مورد</small></div>
+        </div>`;
+      }
+      const rowsHtml = catItems.map(it => {
+        const meta = getUnitMeta(it.u);
+        const suffix = meta[2] || '';
+        const isIrr = it.u === 'irr';
+        const titleTxt = isIrr ? 'پول نقد (ریال/تومان)' : escapeHtml(meta[1]);
+        const qtyTxt = isIrr
+          ? formatUnitAmount(it.qty, 'irr')
+          : `${formatNum(it.qty)}${suffix ? ' ' + escapeHtml(suffix) : ''}`;
+        const extra = isCoinUnit(it.u)
+          ? ` <small>(وزن کل ${formatNum(Math.round(it.qty * (LEDGER_STATE.cw[it.u] || 0) * 1000) / 1000)} گرم)</small>`
+          : '';
+        return `<div class="r safe-good-row">
+          <span><b>${titleTxt}</b>: <b class="num" style="color:var(--ac)">${qtyTxt}</b>${extra}${it.note ? ' · <small>' + escapeHtml(it.note) + '</small>' : ''}</span>
+          <span class="cards safe-lot-actions" style="margin:0">
+            <button type="button" class="sm" onclick="editSafeGoodQty('${escapeHtml(it.id)}')">ویرایش</button>
+            <button type="button" class="sm bad" onclick="deleteSafeGoodItem('${escapeHtml(it.id)}')">حذف</button>
+          </span>
+        </div>`;
+      }).join('');
+      return `<div class="safe-goods-cat">
+        <div class="safe-goods-cat-hdr"><span>${escapeHtml(cat.title)}</span><small>${toPersianDigits(catItems.length)} مورد</small></div>
+        ${rowsHtml}
+      </div>`;
+    }).join('');
 
     body = `<div class="mob-scroll">
       <div class="card">
         <div class="lbl">جمع تقریبی طلای گاوصندوق (معادل ۷۵۰)</div>
-        <div class="kpi2">
+        <div class="kpi2 safe-kpi-grid">
           <div class="kpi2-box"><small>آبشده موجود</small><b class="num">${inv.totals.totalEq750.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>
           <div class="kpi2-box"><small>جمع کل طلا (آبشده + سکه + متفرقه)</small><b class="num" style="color:var(--ac)">${totalVaultGold750.toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>
         </div>
       </div>
 
       <div class="card">
-        <div class="lbl">افزودن موجودی سکه / متفرقه / نقره به گاوصندوق</div>
+        <div class="lbl">افزودن موجودی سکه / نقره / ارز / نقد / متفرقه به گاوصندوق</div>
         <div class="duo">
           <div class="f">
             <label for="sg_u">نوع کالا *</label>
-            <select id="sg_u">${selectableUnits.map(u => `<option value="${escapeHtml(u[0])}">${escapeHtml(u[1])}${u[2] ? ' (' + escapeHtml(u[2]) + ')' : ''}</option>`).join('')}</select>
+            <select id="sg_u" onchange="onSafeGoodUnitChange()">${selectableUnits.map(u => {
+              const lbl = u[0] === 'irr' ? 'پول نقد (ریال/تومان)' : `${u[1]}${u[2] ? ' (' + u[2] + ')' : ''}`;
+              return `<option value="${escapeHtml(u[0])}">${escapeHtml(lbl)}</option>`;
+            }).join('')}</select>
           </div>
-          ${renderTextFieldHtml('sg_q', 'تعداد یا وزن *', 'inputmode="decimal" placeholder="مثلاً ۱۰ سکه یا ۲۰۰ گرم" oninput="formatNumericInput(this)"')}
+          <div id="sg_q_wrap">${buildSafeGoodQtyFieldHtml(firstUnitKey)}</div>
         </div>
-        ${renderTextFieldHtml('sg_note', 'توضیح (اختیاری)', 'placeholder="مثلاً بانکی ۸۶ / متفرقه دست‌دوم"', '')}
+        ${renderTextFieldHtml('sg_note', 'توضیح (اختیاری)', 'placeholder="مثلاً بانکی ۸۶ / متفرقه دست‌دوم / صندوق نقد"', '')}
         <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeGoodItem()">ذخیره در گاوصندوق</button>
       </div>
 
       <div class="card">
         <div class="lbl">موجودی ثبت‌شده کالاها (${toPersianDigits(safe.goods.length)})</div>
-        ${goodsRows}
+        ${safe.goods.length ? goodsCategorizedHtml : '<small class="hint" style="display:block;margin-bottom:6px">هنوز کالایی (سکه، طلای متفرقه، نقره، ارز یا پول نقد) در گاوصندوق ثبت نشده است.</small>' + goodsCategorizedHtml}
       </div>
     </div>`;
   }

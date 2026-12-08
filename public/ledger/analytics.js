@@ -502,10 +502,11 @@ function computeComprehensivePnl() {
     })
     .sort((a, b) => b.realizedIrr - a.realizedIrr || b.volumeIrr - a.volumeIrr);
 
+  const isGoldWeightUnit = k => ['g', 'cb', 'cn', 'cp'].includes(getUnitGroup(k));
   const netWeight = computeGoldWeightSummary(netQtyMap);
   const duoWeightSummary = computeGoldWeightSummary(duoWeightByUnit);
-  const hasWeightActivity = Object.keys(netQtyMap).some(k => netQtyMap[k] !== 0 && ['g', 'cb', 'cn', 'cp'].includes(getUnitGroup(k))) ||
-    Object.keys(duoWeightByUnit).some(k => duoWeightByUnit[k] !== 0);
+  const hasWeightActivity = Object.keys(netQtyMap).some(k => netQtyMap[k] !== 0 && isGoldWeightUnit(k)) ||
+    Object.keys(duoWeightByUnit).some(k => duoWeightByUnit[k] !== 0 && isGoldWeightUnit(k));
 
   const realizedRounded = Math.round(totRealized);
   const unrealizedRounded = Math.round(totUnrealized);
@@ -661,7 +662,23 @@ function computeDailyReconciliation(dateIso) {
   const physByUnit = {};
   const tradeByUnit = {};
   const dayRows = [];
+  const seenDayIds = new Set();
   let cashInIrr = 0, cashOutIrr = 0, pendingCheckIrr = 0, pendingCheckCount = 0;
+  let bouncedCheckIrr = 0, bouncedCheckCount = 0;
+
+  const creditCashRow = (t, defaultPm) => {
+    const d = t.d || {};
+    const pm = normalizePaymentMethod(d.pm || defaultPm || 'نقد');
+    const slot = cashByPm[pm] || (cashByPm[pm] = { pm, inIrr: 0, outIrr: 0, count: 0 });
+    slot.count += 1;
+    if (t.v < 0) {
+      cashInIrr += Math.abs(t.v);
+      slot.inIrr += Math.abs(t.v);
+    } else {
+      cashOutIrr += Math.abs(t.v);
+      slot.outIrr += Math.abs(t.v);
+    }
+  };
 
   const txs = LEDGER_STATE.tx
     .filter(t => !t.void && t.t >= a && t.t <= b)
@@ -669,26 +686,25 @@ function computeDailyReconciliation(dateIso) {
 
   txs.forEach(t => {
     dayRows.push(t);
+    seenDayIds.add(t.id);
     const d = t.d || {};
-    if (d.pend && !d.cl && !d.bn && t.u === 'irr') {
-      pendingCheckIrr += Math.abs(t.v);
-      pendingCheckCount += 1;
+    if (t.k === 'bounce') {
+      bouncedCheckCount += 1;
+      if (t.u === 'irr') bouncedCheckIrr += Math.abs(t.v);
+      return;
+    }
+    if (d.pend) {
+      if (t.u === 'irr' && (!d.cl || d.cl > b) && !d.bn) {
+        pendingCheckIrr += Math.abs(t.v);
+        pendingCheckCount += 1;
+      }
       return;
     }
     if (!isEffectiveTx(t)) return;
     if (t.k === 'recv' || t.k === 'pay') {
       if (t.u === 'irr') {
-        const pm = normalizePaymentMethod(d.pm || 'نقد');
-        const slot = cashByPm[pm] || (cashByPm[pm] = { pm, inIrr: 0, outIrr: 0, count: 0 });
-        slot.count += 1;
-        if (t.v < 0) {
-          cashInIrr += Math.abs(t.v);
-          slot.inIrr += Math.abs(t.v);
-        } else {
-          cashOutIrr += Math.abs(t.v);
-          slot.outIrr += Math.abs(t.v);
-        }
-      } else {
+        creditCashRow(t, 'نقد');
+      } else if (!d.adj) {
         const slot = physByUnit[t.u] || (physByUnit[t.u] = { u: t.u, inV: 0, outV: 0, count: 0 });
         slot.count += 1;
         if (t.v < 0) slot.inV += Math.abs(t.v);
@@ -707,6 +723,26 @@ function computeDailyReconciliation(dateIso) {
     }
   });
 
+  // چک‌های معلق (pend === 1) که در بازه [a, b] وصول شده‌اند (اعتبار در تاریخ وصول d.cl)
+  LEDGER_STATE.tx
+    .filter(t => !t.void && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && t.d && (t.d.pend === 1 || t.d.pend === true) && t.d.cl && !t.d.bn && t.d.cl >= a && t.d.cl <= b)
+    .sort((x, y) => x.d.cl - y.d.cl || x.id - y.id)
+    .forEach(t => {
+      if (!seenDayIds.has(t.id)) {
+        dayRows.push(t);
+        seenDayIds.add(t.id);
+      }
+      creditCashRow(t, 'چک');
+    });
+
+  const trPayerGroups = new Set();
+  dayRows.forEach(t => {
+    if (t.k === 'tr' && t.g != null && t.v < 0 && t.d && t.d.to) trPayerGroups.add(t.g);
+  });
+  const docRows = dayRows
+    .filter(t => !(t.k === 'tr' && t.v > 0 && t.g != null && trPayerGroups.has(t.g)))
+    .sort((x, y) => x.t - y.t || x.id - y.id);
+
   const unitOrder = LEDGER_STATE.units.map(u => u[0]);
   const sortUnits = obj => Object.values(obj).sort((x, y) => {
     const ix = unitOrder.indexOf(x.u), iy = unitOrder.indexOf(y.u);
@@ -721,11 +757,13 @@ function computeDailyReconciliation(dateIso) {
     cashNetIrr: Math.round(cashInIrr - cashOutIrr),
     pendingCheckIrr: Math.round(pendingCheckIrr),
     pendingCheckCount,
+    bouncedCheckIrr: Math.round(bouncedCheckIrr),
+    bouncedCheckCount,
     cashByPm: Object.values(cashByPm).filter(x => x.count > 0),
     physByUnit: sortUnits(physByUnit),
     tradeByUnit: sortUnits(tradeByUnit),
     txCount: dayRows.length,
-    docs: groupUnifiedDocuments(dayRows.slice().reverse())
+    docs: groupUnifiedDocuments(docRows.slice().reverse())
   };
 }
 

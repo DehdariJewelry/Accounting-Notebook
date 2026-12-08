@@ -86,6 +86,15 @@ function getPeopleTxHistoryIndex() {
     const docNum = formatTxDocNumber(t);
     const d = t.d || {};
     const pmTxt = d.pm ? normalizePaymentMethod(d.pm) : '';
+    const gpTxt = Array.isArray(d.gp)
+      ? d.gp.map(p => p ? [p.st || '', p.lab || ''].filter(Boolean).join(' ') : '').filter(Boolean).join(' ')
+      : '';
+    const sbTxt = (d.sb && Array.isArray(d.sb.items))
+      ? d.sb.items.map(it => it ? [it.br || '', it.w ? String(it.w) : ''].filter(Boolean).join(' ') : '').filter(Boolean).join(' ')
+      : '';
+    const cgTxt = (d.cg && Array.isArray(d.cg.items))
+      ? d.cg.items.map(it => (it && it.n) ? it.n : '').filter(Boolean).join(' ')
+      : '';
     const snippet = [
       lbl,
       unitName,
@@ -97,6 +106,9 @@ function getPeopleTxHistoryIndex() {
       d.pt || '',
       d.g && d.g.lab ? d.g.lab : '',
       d.g && d.g.st ? d.g.st : '',
+      gpTxt,
+      sbTxt,
+      cgTxt,
       d.b || '',
       t.n || '',
       formatJalaliIso(t.t)
@@ -534,6 +546,7 @@ function computeSilverWeightSummary(balMap) {
 }
 
 const renderSilverWeightSummaryHtml = balMap => {
+  if (!balMap || typeof balMap !== 'object') return '';
   if (!Object.keys(balMap).some(k => balMap[k] && getUnitGroup(k) === 'sv')) return '';
   const w = computeSilverWeightSummary(balMap);
   const parts = [['ساچمه / آبشده نقره (۹۹۹)', w.ag], ['شمش نقره (۹۹۹)', w.agb], ['نقره متفرقه (۹۲۵)', w.agm]]
@@ -573,11 +586,11 @@ const renderValuationSummaryHtml = balMap => {
   if (!hasAnyMarketRates() || !Object.keys(balMap).some(k => balMap[k])) return '';
   const x = computeNetValuation(balMap);
   if (!x.pricedCount) {
-    return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num"><small>نامشخص (بدون نرخ)</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
+    return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num"><small>نامشخص (بدون نرخ)</small></b></div>${x.m.length ? `<small>بدون نرخ: ${escapeHtml(x.m.join('، '))}</small>` : ''}`;
   }
   const rv = roundMoneyByCurrency(x.v);
   const sig = isSignificantMoney(x.v);
-  return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num ${sig ? (rv > 0 ? 'd' : 'c') : ''}">${formatUnitAmount(rv, 'irr')} <small>${sig ? (rv > 0 ? 'به نفع ما' : 'به نفع او') : 'سر به سر'}</small></b></div>${x.m.length ? `<small>بدون نرخ: ${x.m.join('، ')}</small>` : ''}`;
+  return `<div class="b" style="border-top:1px dashed var(--bd);margin-top:6px"><span>ارزش خالص با نرخ روز</span><b class="num ${sig ? (rv > 0 ? 'd' : 'c') : ''}">${formatUnitAmount(rv, 'irr')} <small>${sig ? (rv > 0 ? 'به نفع ما' : 'به نفع او') : 'سر به سر'}</small></b></div>${x.m.length ? `<small>بدون نرخ: ${escapeHtml(x.m.join('، '))}</small>` : ''}`;
 };
 
 const renderBalanceRowsHtml = balMap => {
