@@ -1324,7 +1324,8 @@ function createShopBackup() {
 
 function parseBackupFile(text) {
   let d;
-  try { d = JSON.parse(text); } catch (e) { return { err: 'فایل خوانده نشد؛ محتوای آن JSON معتبر نیست یا ناقص است.' }; }
+  const cleanText = String(text == null ? '' : text).replace(/^\uFEFF/, '');
+  try { d = JSON.parse(cleanText); } catch (e) { return { err: 'فایل خوانده نشد؛ محتوای آن JSON معتبر نیست یا ناقص است.' }; }
   if (d && d.format === 'gold-ledger-migration' && Array.isArray(d.shops) && d.shops.length && d.shopsData) {
     if (!d.checksum || sha256Hex(canonicalJson({ shops: d.shops, shopsData: d.shopsData })) !== d.checksum) {
       return { err: 'کد کنترل بسته مهاجرت مطابقت ندارد؛ فایل آسیب دیده یا ناقص است.' };
@@ -1377,7 +1378,10 @@ function formatBackupSummary(r) {
   if (r.isMigration) {
     return `بسته مهاجرت کامل (${formatNum(i.shopCount)} مغازه)\n${r.meta ? 'ساخته‌شده: ' + toPersianDigits(formatMetaJalali(r.meta)) + '\n' : ''}مجموع ${formatNum(i.people)} شخص و ${formatNum(i.tx)} تراکنش در همه مغازه‌ها\nکد کنترل (SHA-256): ${r.sum.slice(0, 16)}… ✔ مطابقت دارد.`;
   }
-  return `${r.meta && r.meta.shopName ? 'مغازه پشتیبان: ' + r.meta.shopName + '\n' : ''}${r.meta ? 'ساخته‌شده: ' + toPersianDigits(formatMetaJalali(r.meta)) + '\n' : ''}${formatNum(i.people)} شخص، ${formatNum(i.tx)} تراکنش${i.last ? '\nتراکنش‌ها از ' + toPersianDigits(formatJalaliIso(i.first)) + ' تا ' + toPersianDigits(formatJalaliIso(i.last)) : ''}${r.legacy ? '\nفایل قدیمی است و کد کنترل ندارد؛ فقط ساختار آن بررسی شد.' : '\nکد کنترل (SHA-256): ' + r.sum.slice(0, 16) + '… ✔ مطابقت دارد.'}${r.dropped ? '\nتوجه: ' + formatNum(r.dropped) + ' ردیف نامعتبر هنگام استفاده کنار گذاشته می‌شود.' : ''}`;
+  const newerVerNote = (r.data && Number.isFinite(+r.data.ver) && +r.data.ver > SCHEMA_VERSION)
+    ? '\nتوجه: این پشتیبان در نسخه جدیدتری ساخته شده و در حالت سازگار بازیابی می‌شود.'
+    : '';
+  return `${r.meta && r.meta.shopName ? 'مغازه پشتیبان: ' + r.meta.shopName + '\n' : ''}${r.meta ? 'ساخته‌شده: ' + toPersianDigits(formatMetaJalali(r.meta)) + '\n' : ''}${formatNum(i.people)} شخص، ${formatNum(i.tx)} تراکنش${i.last ? '\nتراکنش‌ها از ' + toPersianDigits(formatJalaliIso(i.first)) + ' تا ' + toPersianDigits(formatJalaliIso(i.last)) : ''}${r.legacy ? '\nفایل قدیمی است و کد کنترل ندارد؛ فقط ساختار آن بررسی شد.' : '\nکد کنترل (SHA-256): ' + r.sum.slice(0, 16) + '… ✔ مطابقت دارد.'}${r.dropped ? '\nتوجه: ' + formatNum(r.dropped) + ' ردیف نامعتبر هنگام استفاده کنار گذاشته می‌شود.' : ''}${newerVerNote}`;
 }
 
 function parseCsvRows(text) {

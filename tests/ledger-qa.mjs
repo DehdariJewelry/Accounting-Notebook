@@ -4162,6 +4162,211 @@ test('T43: Safe audit fixes — purity-adjusted gm/ag valuation, Parsian c*uw gu
   assert.ok(appInitSrc.includes('.safe-tabs, .safe-subnav, .subtabs'));
 });
 
+test('T44: Cross-version backup compatibility (legacy v1 raw, v1.x signed, multi-shop migration, future v99 + BOM, and v2.0 backward-compatible export)', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      // 1. Ancient v1 raw backup (no wrapper, no ver, irt & c1 legacy units)
+      const ancientRaw = JSON.stringify({
+        people: [{ id: 1, name: 'مشتری قدیمی' }],
+        units: [['irt', 'تومان', 'تومان', 0], ['c1', 'سکه تمام', 'عدد', 0], ['g', 'طلا ۷۵۰', 'گرم', 3]],
+        tx: [
+          { id: 1, t: 1700000000000, p: 1, k: 'recv', u: 'irt', v: -500000, n: 'قدیمی' },
+          { id: 2, t: 1700000001000, p: 1, k: 'pay', u: 'c1', v: 2, n: 'سکه قدیم' }
+        ],
+        n: 10
+      });
+      const rAncient = parseBackupFile(ancientRaw);
+
+      // 2. v1 (v0.258509.40) signed backup with full features (silver, melted, safe, lockTs)
+      const v1Data = {
+        ver: 5,
+        cur: 'irt',
+        dp: 3,
+        n: 20,
+        rev: 12,
+        docSeq: 5,
+        units: BASE_UNITS.map(u => u.slice()),
+        people: [
+          { id: 1, uid: 'p1', name: 'بنکدار الف', role: 'banker', ph: '09120000000', lockTs: 1710000000000, ob: { st: 'zero', at: 1700000000000 }, arch: 0, mt: 100 }
+        ],
+        tx: [
+          { id: 10, uid: 't10', t: 1720000000000, p: 1, k: 'recv', u: 'g', v: -10000, doc: '1405-0001', void: 0, d: { g: { w: 10, k: 750, st: '4545', lab: 'ری‌گیری تهران', eq: 10 } }, n: 'آبشده', mt: 100 },
+          { id: 11, uid: 't11', t: 1720000005000, p: 1, k: 'recv', u: 'ag', v: -250000, doc: '1405-0002', void: 0, d: {}, n: 'نقره ۹۹۹', mt: 101 }
+        ],
+        safe: {
+          goods: [{ id: 'sg1', u: 'cb1', qty: 3, note: 'سکه بانکی', mt: 100 }],
+          melted: [{ id: 'sm1', st: '4545', lab: 'ری‌گیری تهران', k: 750, w: 10, eq: 10, note: '', ts: 1720000000000 }],
+          bullions: [{ id: 'sb1', w: 50, c: 1, k: 995, eq: 66.333, maker: 'PAMP', note: '', ts: 1720000000000 }]
+        },
+        rt: { g: 45000000, ag: 1200000 },
+        dead: {},
+        log: [{ t: 1720000000000, a: 'ثبت اولیه' }],
+        user: 'مدیر'
+      };
+      const v1Envelope = {
+        format: 'gold-ledger-backup',
+        version: 2,
+        app: 'دفتر حساب طلافروشی',
+        shopId: 'main',
+        shopName: 'مغازه اصلی',
+        created: 1720000010000,
+        counts: { people: 1, tx: 2, units: v1Data.units.length, log: 1 },
+        checksum: sha256Hex(canonicalJson(v1Data)),
+        data: v1Data
+      };
+      const rV1 = parseBackupFile(JSON.stringify(v1Envelope));
+
+      // 3. Multi-shop migration bundle from v1
+      const migShops = [
+        { id: 'main', name: 'مغازه اول', created: 1700000000000 },
+        { id: 's2', name: 'مغازه دوم', created: 1700000001000 }
+      ];
+      const migShopsData = { main: v1Data, s2: createEmptyLedger() };
+      const migEnvelope = {
+        format: 'gold-ledger-migration',
+        version: 1,
+        app: 'دفتر حساب طلافروشی',
+        activeId: 'main',
+        created: 1720000020000,
+        shops: migShops,
+        shopsData: migShopsData,
+        checksum: sha256Hex(canonicalJson({ shops: migShops, shopsData: migShopsData }))
+      };
+      const rMig = parseBackupFile(JSON.stringify(migEnvelope));
+
+      // 4. Future-version backup (v99 + UTF-8 BOM + extra future fields)
+      const futureData = deepClone(v1Data);
+      futureData.ver = 99;
+      futureData.futureMeta = { syncMode: 'cloud-v9' };
+      futureData.tx[0].d.futureTag = 'cloud-synced';
+      const futureEnvelope = {
+        format: 'gold-ledger-backup',
+        version: 99,
+        app: 'دفتر حساب طلافروشی',
+        cloudSyncVersion: '9.0.0',
+        shopId: 'main',
+        shopName: 'مغازه آینده',
+        created: 1790000000000,
+        counts: { people: 1, tx: 2, units: futureData.units.length, log: 1, futureExtra: 7 },
+        checksum: sha256Hex(canonicalJson(futureData)),
+        data: futureData
+      };
+      const rFuture = parseBackupFile('\\uFEFF' + JSON.stringify(futureEnvelope));
+      const futureSummary = rFuture.err ? '' : formatBackupSummary(rFuture);
+
+      // 5. v2.0 export backward compatibility check
+      LEDGER_STATE = deepClone(rV1.n);
+      const exp = createShopBackup();
+      const rRoundTrip = parseBackupFile(exp.text);
+      const merged = mergeLedgerStates(createEmptyLedger(), rRoundTrip.data);
+
+      return {
+        ancientErr: rAncient.err || null,
+        ancientLegacy: !!rAncient.legacy,
+        ancientIrrVal: rAncient.n.tx.find(t => t.u === 'irr')?.v,
+        ancientCoinUnit: rAncient.n.tx.find(t => t.id === 2)?.u,
+        ancientVer: rAncient.n.ver,
+        v1Err: rV1.err || null,
+        v1Dropped: rV1.dropped,
+        v1People: rV1.n.people.length,
+        v1LockTs: rV1.n.people[0]?.lockTs,
+        v1TxCount: rV1.n.tx.length,
+        v1SafeCounts: {
+          goods: rV1.n.safe.goods.length,
+          melted: rV1.n.safe.melted.length,
+          bullions: rV1.n.safe.bullions.length
+        },
+        migErr: rMig.err || null,
+        migIsMigration: !!rMig.isMigration,
+        migShopCount: rMig.info?.shopCount,
+        futureErr: rFuture.err || null,
+        futureDropped: rFuture.dropped,
+        futurePreservedMeta: rFuture.n.futureMeta?.syncMode,
+        futurePreservedTxTag: rFuture.n.tx[0]?.d?.futureTag,
+        futureSummaryHasNote: futureSummary.includes('نسخه جدیدتری'),
+        expOk: exp.ok,
+        expFormat: exp.body.format,
+        expWrapperVer: exp.body.version,
+        expDataVer: exp.body.data.ver,
+        rtErr: rRoundTrip.err || null,
+        rtDropped: rRoundTrip.dropped,
+        mergedTxCount: merged.S.tx.length,
+        mergedPeopleCount: merged.S.people.length
+      };
+    })();
+  `);
+
+  assert.equal(res.ancientErr, null);
+  assert.equal(res.ancientLegacy, true);
+  assert.equal(res.ancientIrrVal, -5000000);
+  assert.equal(res.ancientCoinUnit, 'cb1');
+  assert.equal(res.ancientVer, 5);
+
+  assert.equal(res.v1Err, null);
+  assert.equal(res.v1Dropped, 0);
+  assert.equal(res.v1People, 1);
+  assert.equal(res.v1LockTs, 1710000000000);
+  assert.equal(res.v1TxCount, 2);
+  assert.equal(res.v1SafeCounts.goods, 1);
+  assert.equal(res.v1SafeCounts.melted, 1);
+  assert.equal(res.v1SafeCounts.bullions, 1);
+
+  assert.equal(res.migErr, null);
+  assert.equal(res.migIsMigration, true);
+  assert.equal(res.migShopCount, 2);
+
+  assert.equal(res.futureErr, null);
+  assert.equal(res.futureDropped, 0);
+  assert.equal(res.futurePreservedMeta, 'cloud-v9');
+  assert.equal(res.futurePreservedTxTag, 'cloud-synced');
+  assert.equal(res.futureSummaryHasNote, true);
+
+  assert.equal(res.expOk, true);
+  assert.equal(res.expFormat, 'gold-ledger-backup');
+  assert.equal(res.expWrapperVer, 2);
+  assert.equal(res.expDataVer, 5);
+  assert.equal(res.rtErr, null);
+  assert.equal(res.rtDropped, 0);
+  assert.equal(res.mergedTxCount, 2);
+  assert.equal(res.mergedPeopleCount, 1);
+});
+
+test('T45: Borderless refined logo (no orange outer ring/frame), Light Mode logo-orange active buttons, and 4-file version sync', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const iconSvg = fs.readFileSync(path.join(rootDir, 'public/icon.svg'), 'utf8');
+  const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
+  const splashTsx = fs.readFileSync(path.join(rootDir, 'src/components/SplashScreen.tsx'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
+  const notes = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/data/releaseNotes.json'), 'utf8'));
+
+  // No orange ring/frame around the logo anywhere
+  assert.ok(!iconSvg.includes('stroke="url(#rim)"') && !/<rect[^>]*width="120"[^>]*stroke=/.test(iconSvg));
+  const brandSvg = appHtml.slice(appHtml.indexOf('class="brand-ico"'), appHtml.indexOf('</svg>'));
+  assert.ok(brandSvg.includes('<rect width="120" height="120" rx="28" fill="url(#glBg)"/>') && !/<rect[^>]*width="120"[^>]*stroke=/.test(brandSvg));
+  assert.ok(!splashTsx.includes('p-[2.5px]') && !splashTsx.includes('glOrangeLight') && !/<rect[^>]*width="112"[^>]*stroke=/.test(splashTsx));
+  assert.ok(iconSvg.includes('viewBox="0 0 120 120"') && appHtml.includes('viewBox="0 0 120 120"'));
+
+  // Light mode active buttons use logo orange while Dark mode stays unchanged
+  const rootBlockMatch = stylesCss.match(/:root\s*\{[\s\S]*?\}/);
+  assert.ok(rootBlockMatch && rootBlockMatch[0].includes('--ac: #c2410c;') && rootBlockMatch[0].includes('--hon-bg: #f97316;'));
+  assert.ok(stylesCss.includes(':root[data-theme="dark"]'));
+  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--ac:\s*#dfe5ee;/));
+  assert.match(stylesCss, /\.safe-subnav button\.on\s*\{\s*background:\s*var\(--ac\);/);
+
+  // 4-file version consistency check
+  const ver = String(pkg.version || '');
+  assert.ok(ver && !ver.startsWith('v'));
+  assert.ok(viteCfg.includes(`'${ver}'`) || viteCfg.includes(`"${ver}"`));
+  const assetVers = [...appHtml.matchAll(/\?v=([0-9]+\.[0-9]+\.[0-9]+)/g)].map(m => m[1]);
+  assert.equal(assetVers.length, 16);
+  assert.ok(assetVers.every(v => v === ver));
+  assert.equal(notes[0]?.version, `v${ver}`);
+});
+
+
 
 
 

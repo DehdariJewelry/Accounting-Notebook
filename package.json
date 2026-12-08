@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "gold-ledger-v2",
   "private": true,
-  "version": "0.258509.40",
+  "version": "2.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
