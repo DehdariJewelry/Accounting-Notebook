@@ -4,6 +4,7 @@
  */
 
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import LedgerFrame from './components/LedgerFrame';
 import type { ChartSyncPayload } from './components/PnlChartModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -12,7 +13,6 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { useAppUpdate } from './hooks/useAppUpdate';
 
-const LedgerFrame = lazy(() => import('./components/LedgerFrame'));
 const PnlChartModal = lazy(() => import('./components/PnlChartModal'));
 
 interface LedgerMessage {
@@ -23,15 +23,6 @@ interface LedgerMessage {
 }
 
 const LEDGER_SRC = `${import.meta.env.BASE_URL}ledger/app.html?v=${encodeURIComponent(__APP_VERSION__)}`;
-
-function LedgerFrameFallback() {
-  return (
-    <div
-      aria-hidden="true"
-      className="block h-[100dvh] min-h-[100dvh] w-full bg-[#232a34]"
-    />
-  );
-}
 
 export default function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -138,7 +129,7 @@ export default function App() {
   }, [iframeReady, sendHostInfo]);
 
   useEffect(() => {
-    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1050);
+    const minTimer = window.setTimeout(() => setMinDelayDone(true), 1150);
     const maxTimer = window.setTimeout(() => setIframeReady(true), 2200);
     return () => {
       window.clearTimeout(minTimer);
@@ -362,15 +353,13 @@ export default function App() {
   }, [chartOpen]);
 
   return (
-    <>
-      <Suspense fallback={<LedgerFrameFallback />}>
-        <LedgerFrame
-          iframeRef={iframeRef}
-          src={LEDGER_SRC}
-          title="دفتر حساب طلافروشی"
-          onLoad={handleIframeLoad}
-        />
-      </Suspense>
+    <div className="h-[100dvh] min-h-[100dvh] w-full bg-[var(--shell-bg,#f3f5f9)] print:h-auto print:min-h-0">
+      <LedgerFrame
+        iframeRef={iframeRef}
+        src={LEDGER_SRC}
+        title="دفتر حساب طلافروشی"
+        onLoad={handleIframeLoad}
+      />
       <div className="no-print">
         <UpdateBanner
           visible={showBanner && !showSplash && !whatsNewOpen}
@@ -407,6 +396,6 @@ export default function App() {
         <PWAInstallButton />
         <OfflineIndicator />
       </div>
-    </>
+    </div>
   );
 }

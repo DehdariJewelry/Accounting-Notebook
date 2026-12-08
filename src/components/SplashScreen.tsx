@@ -57,7 +57,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
 
             <svg
               viewBox="0 0 120 120"
-              className="gl-svg-3d-depth h-40 w-40 overflow-visible sm:h-48 sm:w-48"
+              className="gl-svg-3d-depth h-40 w-40 overflow-visible sm:h-48 sm:w-48 [filter:drop-shadow(0_3px_4px_rgba(146,64,14,0.16))]"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
@@ -106,12 +106,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
                   <stop offset="0%" stopColor="#b45309" />
                   <stop offset="100%" stopColor="#78350f" />
                 </linearGradient>
-                <filter id="glOrangeShadow" x="-12%" y="-12%" width="128%" height="132%">
-                  <feDropShadow dx="0" dy="3" stdDeviation="2.2" floodColor="#92400e" floodOpacity="0.2" />
-                </filter>
               </defs>
 
-              <g filter="url(#glOrangeShadow)">
+              <g>
                 {/* Left balance pan */}
                 <g className="gl-anim-pan-l">
                   <path

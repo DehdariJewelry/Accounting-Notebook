@@ -228,8 +228,10 @@ function applyThemePreference() {
   const pref = getThemePreference(), rootEl = document.documentElement;
   if (pref === 'dark' || pref === 'light') rootEl.setAttribute('data-theme', pref);
   else rootEl.removeAttribute('data-theme');
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', (getComputedStyle(rootEl).getPropertyValue('--hbg') || '#14211c').trim() || '#14211c');
+  const hbgColor = (getComputedStyle(rootEl).getPropertyValue('--hbg') || '#ffffff').trim() || '#ffffff';
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+    meta.setAttribute('content', hbgColor);
+  });
   if (typeof LEDGER_STATE !== 'undefined' && LEDGER_STATE) syncWithHost();
 }
 

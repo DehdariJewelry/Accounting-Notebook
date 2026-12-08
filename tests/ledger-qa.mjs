@@ -4384,10 +4384,36 @@ test('T45: Borderless refined logo (no orange outer ring/frame), distinct pure-o
   assert.equal(notes[0]?.version, `v${ver}`);
 });
 
+test('T46: Light Mode header bar harmony, Dark Mode preservation, critical splash CSS, and glitch-free entrance', () => {
+  const rootDir = path.resolve(__dirname, '..');
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
+  const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
+  const uiDialogs = fs.readFileSync(path.join(rootDir, 'public/ledger/ui-dialogs.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const indexCss = fs.readFileSync(path.join(rootDir, 'src/index.css'), 'utf8');
+  const splashTsx = fs.readFileSync(path.join(rootDir, 'src/components/SplashScreen.tsx'), 'utf8');
+  const appTsx = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf8');
+  const frameTsx = fs.readFileSync(path.join(rootDir, 'src/components/LedgerFrame.tsx'), 'utf8');
+  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
 
+  // Light Mode header uses light white surface & dark readable text while Dark Mode retains #172030
+  const rootMatch = stylesCss.match(/:root\s*\{[\s\S]*?\}/);
+  assert.ok(rootMatch && rootMatch[0].includes('--hbg: #ffffff;') && rootMatch[0].includes('--hfg: #18212f;'));
+  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--hbg:\s*#172030;/));
+  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--hfg:\s*#e8edf5;/));
+  assert.match(stylesCss, /@media\s*\(max-width:\s*700px\)\s*and\s*\(max-height:\s*540px\)[\s\S]*?#tabs button\.on\s*\{[^}]*color:\s*var\(--ac\)/);
 
+  // Meta theme-color sync across host index.html, ledger app.html, ui-dialogs.js, and manifest
+  assert.ok(appHtml.includes('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">'));
+  assert.ok(indexHtml.includes('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />'));
+  assert.ok(uiDialogs.includes("querySelectorAll('meta[name=\"theme-color\"]')"));
+  assert.ok(viteCfg.includes("theme_color: '#ffffff'") && viteCfg.includes("background_color: '#fff7ed'"));
 
-
-
-
-
+  // Glitch-free splash entrance: critical CSS in head, GPU drop-shadow on SVG, synchronous LedgerFrame, no #232a34 flash
+  assert.ok(indexHtml.includes('<style id="gl-critical-splash">'));
+  assert.ok(indexHtml.includes('gl-logo-3d-enter') && indexHtml.includes('gl-logo-3d-float') && indexHtml.includes('prefers-reduced-motion: reduce'));
+  assert.ok(!indexHtml.includes('#232a34') && !indexCss.includes('#232a34') && !appTsx.includes('#232a34') && !frameTsx.includes('#232a34'));
+  assert.ok(!splashTsx.includes('glOrangeShadow') && splashTsx.includes('[filter:drop-shadow('));
+  assert.ok(appTsx.includes("import LedgerFrame from './components/LedgerFrame'") && !appTsx.includes('LedgerFrameFallback'));
+  assert.ok(indexCss.includes('gl-logo-3d-float 3.4s ease-in-out 680ms infinite'));
+});

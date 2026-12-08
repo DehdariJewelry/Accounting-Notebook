@@ -5,7 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>دفتر حساب طلافروشی</title>
     <meta name="description" content="دفتر حساب معاملات طلافروشی، مدیریت اشخاص، چک‌ها، صورتحساب و گزارش‌های مالی با تقویم شمسی" />
-    <meta name="theme-color" content="#262b33" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#172030" media="(prefers-color-scheme: dark)" />
+    <script>
+      try {
+        var t = localStorage.getItem('goldledger.theme');
+        var isDark = t === 'dark' || (t !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', isDark ? '#172030' : '#ffffff');
+      } catch (e) {}
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -19,12 +30,53 @@
     <link rel="prefetch" as="image" href="%BASE_URL%pwa-192x192.png?v=%APP_VERSION%" />
     <link rel="prefetch" as="image" href="%BASE_URL%splash-screen.png?v=%APP_VERSION%" />
     <link rel="prefetch" as="image" href="%BASE_URL%icon.svg?v=%APP_VERSION%" />
+    <style id="gl-critical-splash">
+      :root { --shell-bg: #fff7ed; }
+      @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --shell-bg: #0f1520; } }
+      :root[data-theme="dark"] { --shell-bg: #0f1520; }
+      html, body { margin: 0; height: 100%; background-color: var(--shell-bg); }
+      @keyframes gl-aura-bloom { 0% { opacity: 0.4; transform: translate(-50%, -56%) scale(0.84); } 70% { opacity: 0.95; transform: translate(-50%, -56%) scale(1.06); } 100% { opacity: 0.72; transform: translate(-50%, -56%) scale(1); } }
+      @keyframes gl-logo-3d-enter { 0% { opacity: 1; transform: rotateX(10deg) rotateY(-12deg) translateY(8px) scale(0.93); } 65% { opacity: 1; transform: rotateX(-2deg) rotateY(3deg) translateY(-1px) scale(1.015); } 100% { opacity: 1; transform: rotateX(0deg) rotateY(0deg) translateY(0px) scale(1); } }
+      @keyframes gl-logo-3d-float { 0%, 100% { transform: translateY(0px) rotateX(0deg) rotateY(0deg); } 33% { transform: translateY(-4px) rotateX(2.5deg) rotateY(-3.5deg); } 66% { transform: translateY(-7px) rotateX(-3deg) rotateY(4deg); } }
+      @keyframes gl-floor-shadow-pulse { 0%, 100% { opacity: 0.34; transform: translateX(-50%) scale(1); } 50% { opacity: 0.2; transform: translateX(-50%) scale(0.86); } }
+      @keyframes gl-piece-frame { 0% { opacity: 0; transform: scale(0.88) rotate(-3deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }
+      @keyframes gl-piece-book { 0% { opacity: 0; transform: translate(-26px, 18px) scale(0.84) rotate(-6deg); } 100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); } }
+      @keyframes gl-piece-bar { 0% { opacity: 0; transform: translateY(10px) scaleY(0.18); } 100% { opacity: 1; transform: translateY(0) scaleY(1); } }
+      @keyframes gl-piece-beam { 0% { opacity: 0; transform: translateY(-28px) scale(0.88) rotate(-8deg); } 100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); } }
+      @keyframes gl-piece-pan-l { 0% { opacity: 0; transform: translate(-24px, -14px) scale(0.84) rotate(9deg); } 100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); } }
+      @keyframes gl-piece-pan-r { 0% { opacity: 0; transform: translate(24px, -14px) scale(0.84) rotate(-9deg); } 100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); } }
+      @keyframes gl-piece-diamond { 0% { opacity: 0; transform: translate(26px, 22px) scale(0.62) rotate(16deg); } 100% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); } }
+      @keyframes gl-sheen-sweep { 0% { opacity: 0; transform: translateX(-150%) skewX(-22deg); } 25% { opacity: 0.85; } 100% { opacity: 0; transform: translateX(250%) skewX(-22deg); } }
+      @keyframes gl-text-rise { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: translateY(0); } }
+      .gl-aura-bloom { animation: gl-aura-bloom 820ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+      .gl-logo-stage { perspective: 1100px; }
+      .gl-logo-3d-wrap { transform-style: preserve-3d; animation: gl-logo-3d-enter 680ms cubic-bezier(0.22, 1, 0.36, 1) both, gl-logo-3d-float 3.4s ease-in-out 680ms infinite; will-change: transform; }
+      .gl-logo-card-3d { transform-style: preserve-3d; backface-visibility: hidden; }
+      .gl-svg-3d-depth { transform: translateZ(14px); }
+      .gl-logo-floor-shadow { animation: gl-floor-shadow-pulse 3.4s ease-in-out 680ms infinite; }
+      .gl-anim-frame { transform-box: fill-box; transform-origin: center; animation: gl-piece-frame 340ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+      .gl-anim-book { transform-box: fill-box; transform-origin: center; animation: gl-piece-book 420ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both; }
+      .gl-anim-bar-1 { transform-box: fill-box; transform-origin: bottom center; animation: gl-piece-bar 300ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both; }
+      .gl-anim-bar-2 { transform-box: fill-box; transform-origin: bottom center; animation: gl-piece-bar 300ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both; }
+      .gl-anim-bar-3 { transform-box: fill-box; transform-origin: bottom center; animation: gl-piece-bar 300ms cubic-bezier(0.16, 1, 0.3, 1) 400ms both; }
+      .gl-anim-beam { transform-box: fill-box; transform-origin: center; animation: gl-piece-beam 440ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both; }
+      .gl-anim-pan-l { transform-box: fill-box; transform-origin: top center; animation: gl-piece-pan-l 440ms cubic-bezier(0.16, 1, 0.3, 1) 150ms both; }
+      .gl-anim-pan-r { transform-box: fill-box; transform-origin: top center; animation: gl-piece-pan-r 440ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both; }
+      .gl-anim-diamond { transform-box: fill-box; transform-origin: center; animation: gl-piece-diamond 460ms cubic-bezier(0.16, 1, 0.3, 1) 210ms both; }
+      .gl-logo-sheen { animation: gl-sheen-sweep 520ms ease-out 460ms both; }
+      .gl-splash-title { animation: gl-text-rise 380ms cubic-bezier(0.16, 1, 0.3, 1) 220ms both; }
+      .gl-splash-sub { animation: gl-text-rise 380ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both; }
+      @media (prefers-reduced-motion: reduce) {
+        .gl-aura-bloom, .gl-logo-3d-wrap, .gl-logo-floor-shadow, .gl-anim-frame, .gl-anim-book, .gl-anim-bar-1, .gl-anim-bar-2, .gl-anim-bar-3, .gl-anim-beam, .gl-anim-pan-l, .gl-anim-pan-r, .gl-anim-diamond, .gl-splash-title, .gl-splash-sub { animation: none !important; }
+        .gl-logo-sheen { display: none; }
+      }
+    </style>
     <meta property="og:title" content="دفتر حساب طلافروشی" />
     <meta property="og:description" content="دفتر حساب معاملات طلافروشی، مدیریت اشخاص، چک‌ها، صورتحساب و گزارش‌های مالی با تقویم شمسی" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body class="bg-[#232a34]">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
