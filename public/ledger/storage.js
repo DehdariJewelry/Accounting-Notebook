@@ -363,13 +363,23 @@ function sanitizeLedgerState(stateObj) {
         qty = Math.round(+it.qty * 1000) / 1000;
         if (!(qty > 0)) return null;
       }
-      return {
+      const cleanItem = {
         id: String(it.id || generateUid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || generateUid(),
         u,
         qty,
         note: cleanField(it.note || '', 80),
         mt: Math.round(+it.mt) || Date.now()
       };
+      if (isFiniteNum(it.k) && +it.k >= 100 && +it.k <= 1000) {
+        cleanItem.k = Math.round(+it.k * 100) / 100;
+      }
+      const cleanMaker = cleanField(it.maker || '', 60);
+      if (cleanMaker) cleanItem.maker = cleanMaker;
+      if (isFiniteNum(it.c) && Math.round(+it.c) > 0 && isFiniteNum(it.uw) && +it.uw > 0) {
+        cleanItem.c = Math.round(+it.c);
+        cleanItem.uw = Math.round(+it.uw * 1000) / 1000;
+      }
+      return cleanItem;
     })
     .filter(Boolean);
   const cleanSafeMelted = asArray(rawSafe.melted)
@@ -391,7 +401,27 @@ function sanitizeLedgerState(stateObj) {
       if (isFiniteNum(p.mt) && +p.mt > 0) item.mt = Math.round(+p.mt);
       return item;
     });
-  stateObj.safe = { goods: cleanSafeGoods, melted: cleanSafeMelted };
+  const cleanSafeBullions = asArray(rawSafe.bullions)
+    .filter(b => b && isFiniteNum(b.w) && +b.w > 0 && isFiniteNum(b.k) && +b.k >= 100 && +b.k <= 1000)
+    .map(b => {
+      const bw = Math.round(+b.w * 1000) / 1000;
+      const bc = (isFiniteNum(b.c) && Math.round(+b.c) >= 1) ? Math.round(+b.c) : 1;
+      const bk = Math.round(+b.k * 100) / 100;
+      const beq = Math.round(bc * bw * bk / 750 * 1000) / 1000;
+      const item = {
+        id: String(b.id || generateUid()).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || generateUid(),
+        w: bw,
+        c: bc,
+        k: bk,
+        eq: beq,
+        maker: cleanField(b.maker || '', 60),
+        note: cleanField(b.note || '', 80),
+        ts: Math.round(+b.ts) || Date.now()
+      };
+      if (isFiniteNum(b.mt) && +b.mt > 0) item.mt = Math.round(+b.mt);
+      return item;
+    });
+  stateObj.safe = { goods: cleanSafeGoods, melted: cleanSafeMelted, bullions: cleanSafeBullions };
 
   stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string' && isFiniteNum(l.t)).slice(-3000);
   stateObj.user = stripHtmlChars(stateObj.user || '').slice(0, 60);
@@ -590,6 +620,23 @@ function mergeLedgerData(base, incoming) {
       } else {
         meltedIdxMap.set(it.id, base.safe.melted.length);
         base.safe.melted.push(deepClone(it));
+      }
+    });
+
+    if (!Array.isArray(base.safe.bullions)) base.safe.bullions = [];
+    const bullIdxMap = new Map();
+    base.safe.bullions.forEach((x, idx) => { if (x && x.id) bullIdxMap.set(x.id, idx); });
+    (incoming.safe.bullions || []).forEach(it => {
+      if (!it || !it.id) return;
+      if (bullIdxMap.has(it.id)) {
+        const idx = bullIdxMap.get(it.id);
+        const cur = base.safe.bullions[idx];
+        const incTs = (+it.mt || +it.ts || 0);
+        const curTs = (+cur.mt || +cur.ts || 0);
+        if (incTs > curTs) base.safe.bullions[idx] = deepClone(it);
+      } else {
+        bullIdxMap.set(it.id, base.safe.bullions.length);
+        base.safe.bullions.push(deepClone(it));
       }
     });
   }

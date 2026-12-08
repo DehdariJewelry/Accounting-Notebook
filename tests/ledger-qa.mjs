@@ -2782,8 +2782,11 @@ test('T36: Multi-piece melted gold, mandatory lab, Eng+Lab inventory/history & S
         if (diff < bestBruteDiff) bestBruteDiff = diff;
       }
 
-      // 6. Render Safe view and test 1-click payWithMeltedPieces
+      // 6. Render Safe view (overview default -> melted finder) and test 1-click payWithMeltedPieces
       navigateTo('safe');
+      const safeOverviewTab = SAFE_TAB;
+      setSafeTab('melted');
+      setSafeMeltedSection('finder');
       const safeHtml = byId('m').innerHTML;
       payWithMeltedPieces(combos[0].pieces);
       const payMultiOn = !!FORM_STATE.multiGold;
@@ -2857,6 +2860,7 @@ test('T37: Smart Safe chronological consumption, pendAssay/unstamped exclusion, 
       const invChrono = computeMeltedInventory();
       const lot555 = invChrono.lots.find(l => l.st === '555');
       SAFE_TAB = 'melted';
+      SAFE_MELTED_SECTION = 'stock';
       const safeHtmlChrono = renderSafeView();
 
       // 2. Both pendAssay: true AND unstamped/no-lab (!st || !lab) in d.g, d.gp, and safe.melted are excluded
@@ -2954,32 +2958,36 @@ test('T37: Smart Safe chronological consumption, pendAssay/unstamped exclusion, 
       ]);
       const multiPayState = { multiGold: !!FORM_STATE.multiGold, count: (FORM_STATE.meltedPieces || []).length };
 
-      // 5. 5-category safe.goods + 'irr' Toman/Rial integer storage without *1000/1000 + SAFE_TAB snapshot
-      SAFE_TAB = 'goods';
+      // 5. 8-tab Smart Safe (coin 3-cat, silver 3-cat, cash irr integer storage without *1000/1000 + SAFE_TAB snapshot)
+      SAFE_TAB = 'coin';
+      navigateTo('safe');
+      const coinHtml = byId('m').innerHTML;
+      const coinCatMatches = (coinHtml.match(/safe-goods-cat"/g) || []).length;
+
+      SAFE_TAB = 'silver';
+      const silverHtml = renderSafeView();
+      const silverCatMatches = (silverHtml.match(/safe-goods-cat"/g) || []).length;
+
+      SAFE_TAB = 'cash';
       navigateTo('safe');
       const navSnap = snapshotNavEntry(false);
       SAFE_TAB = 'melted';
       restoreNavSnapshot(navSnap);
       const restoredSafeTab = SAFE_TAB;
 
-      const goodsHtml = renderSafeView();
-      const catMatches = (goodsHtml.match(/class="safe-goods-cat(?:"|\\s)/g) || []).length;
-      const sgUHasIrr = goodsHtml.includes('value="irr"');
-      byId('sg_u').value = 'irr';
-      onSafeGoodUnitChange();
-      const sgQIsMny = byId('sg_q_wrap').innerHTML.includes('class="n mny" id="sg_q"') && byId('sg_q_wrap').innerHTML.includes('onMoneyInput(this)');
+      const cashHtml = renderSafeView();
+      const cashHasMny = cashHtml.includes('class="n mny" id="scash_q"') && cashHtml.includes('onMoneyInput(this)');
       // 1,500,000,000,000 Toman = 15,000,000,000,000 Rials (> 1e13)
-      setMoneyInputRial(byId('sg_q'), 15000000000000);
-      byId('sg_note').value = 'صندوق';
-      addSafeGoodItem();
+      setMoneyInputRial(byId('scash_q'), 15000000000000);
+      byId('scash_note').value = 'صندوق';
+      addSafeCashItem();
       // Add another 1,000,000,000,000 Rials to same note -> exact integer sum 16,000,000,000,000
-      byId('sg_u').value = 'irr';
-      byId('sg_note').value = 'صندوق';
-      setMoneyInputRial(byId('sg_q'), 1000000000000);
-      addSafeGoodItem();
+      byId('scash_note').value = 'صندوق';
+      setMoneyInputRial(byId('scash_q'), 1000000000000);
+      addSafeCashItem();
       const irrGood = LEDGER_STATE.safe.goods.find(x => x.u === 'irr');
 
-      // Add 1 item in each of the other 4 categories & verify category mapping
+      // Add 1 item in each of the 5 legacy category keys & verify category mapping
       const cats = ['cb1', 'ag', 'usd', 'irr', 'gm'].map(u => getSafeGoodCategoryKey(u));
 
       return {
@@ -3016,9 +3024,9 @@ test('T37: Smart Safe chronological consumption, pendAssay/unstamped exclusion, 
         fsAfterReturn,
         multiPayState,
         restoredSafeTab,
-        catMatches,
-        sgUHasIrr,
-        sgQIsMny,
+        coinCatMatches,
+        silverCatMatches,
+        cashHasMny,
         irrGoodQty: irrGood ? irrGood.qty : 0,
         irrIsExactInt: irrGood ? Number.isSafeInteger(irrGood.qty) : false,
         cats
@@ -3064,10 +3072,10 @@ test('T37: Smart Safe chronological consumption, pendAssay/unstamped exclusion, 
   assert.equal(res.fsAfterReturn, '999');
   assert.equal(res.multiPayState.multiGold, true);
   assert.equal(res.multiPayState.count, 2);
-  assert.equal(res.restoredSafeTab, 'goods');
-  assert.equal(res.catMatches, 5);
-  assert.equal(res.sgUHasIrr, true);
-  assert.equal(res.sgQIsMny, true);
+  assert.equal(res.restoredSafeTab, 'cash');
+  assert.equal(res.coinCatMatches, 3);
+  assert.equal(res.silverCatMatches, 3);
+  assert.equal(res.cashHasMny, true);
   assert.equal(res.irrGoodQty, 16000000000000);
   assert.equal(res.irrIsExactInt, true);
   assert.equal(JSON.stringify(res.cats), JSON.stringify(['coins', 'sv', 'm', 'cash', 'gm']));
@@ -3078,7 +3086,11 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
   const res = h.run(`
     (() => {
       // 1. resetShopSessionState clears all session globals
-      SAFE_TAB = 'goods';
+      SAFE_TAB = 'cash';
+      SAFE_MELTED_SECTION = 'finder';
+      SAFE_MELTED_HIST_FILTER = 'out';
+      SAFE_COIN_SUB = 'cp';
+      SAFE_SILVER_SUB = 'agb';
       SAFE_SEARCH_Q = '123';
       SAFE_ONLY_IN_STOCK = false;
       SAFE_FINDER_TARGET = '25';
@@ -3092,6 +3104,10 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
       resetShopSessionState('home');
       const resetSnapshot = {
         SAFE_TAB,
+        SAFE_MELTED_SECTION,
+        SAFE_MELTED_HIST_FILTER,
+        SAFE_COIN_SUB,
+        SAFE_SILVER_SUB,
         SAFE_SEARCH_Q,
         SAFE_ONLY_IN_STOCK,
         SAFE_FINDER_TARGET,
@@ -3130,6 +3146,10 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
         ],
         melted: [
           { id: 'm1', st: ' 789 ', lab: ' <اصفهان> ', k: 750, w: 10, mt: 7777, ts: 7000 }
+        ],
+        bullions: [
+          { id: 'b1', w: 50, c: 2, k: 999, maker: ' <پمپ سوئیس> ', note: 'S1', ts: 7100, mt: 8100 },
+          { id: 'b_bad', w: 0, c: 1, k: 995, maker: 'bad' }
         ]
       };
       sanitizeLedgerState(s);
@@ -3150,6 +3170,9 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
         ],
         melted: [
           { id: 'sm_1', st: '100', lab: 'تهران', k: 750, w: 10, eq: 10, ts: 100, mt: 100 }
+        ],
+        bullions: [
+          { id: 'sb_1', w: 100, c: 1, k: 995, eq: 132.667, maker: 'اماراتی', ts: 100, mt: 100 }
         ]
       };
       sanitizeLedgerState(base);
@@ -3171,6 +3194,10 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
         ],
         melted: [
           { id: 'sm_1', st: '100', lab: 'تهران', k: 755, w: 10, eq: 10.067, ts: 100, mt: 500 }
+        ],
+        bullions: [
+          { id: 'sb_1', w: 100, c: 3, k: 999, eq: 399.6, maker: 'اماراتی', ts: 100, mt: 500 },
+          { id: 'sb_2', w: 31.103, c: 2, k: 999.9, eq: 82.933, maker: 'والکامبی', ts: 200, mt: 200 }
         ]
       };
       sanitizeLedgerState(inc);
@@ -3188,6 +3215,7 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
         sanitizedSb: s.tx[2].d.sb,
         sanitizedSafeGoods: s.safe.goods,
         sanitizedSafeMelted: s.safe.melted,
+        sanitizedSafeBullions: s.safe.bullions,
         mergedLockTs: mergedPerson ? mergedPerson.lockTs : 0,
         baseGroup50: mergedBuyBase ? mergedBuyBase.g : 0,
         remappedLinkG: mergedBuyNew ? mergedBuyNew.d.linkG : 0,
@@ -3199,12 +3227,18 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
         remappedRefG: mergedRcvNew ? mergedRcvNew.d.refG : 0,
         mergedSafeSg1: base.safe.goods.find(x => x.id === 'sg_1'),
         mergedSafeSg2: base.safe.goods.find(x => x.id === 'sg_2'),
-        mergedSafeSm1: base.safe.melted.find(x => x.id === 'sm_1')
+        mergedSafeSm1: base.safe.melted.find(x => x.id === 'sm_1'),
+        mergedSafeSb1: base.safe.bullions.find(x => x.id === 'sb_1'),
+        mergedSafeBullionsLen: base.safe.bullions.length
       };
     })();
   `);
 
-  assert.equal(res.resetSnapshot.SAFE_TAB, 'melted');
+  assert.equal(res.resetSnapshot.SAFE_TAB, 'overview');
+  assert.equal(res.resetSnapshot.SAFE_MELTED_SECTION, 'stock');
+  assert.equal(res.resetSnapshot.SAFE_MELTED_HIST_FILTER, 'all');
+  assert.equal(res.resetSnapshot.SAFE_COIN_SUB, 'all');
+  assert.equal(res.resetSnapshot.SAFE_SILVER_SUB, 'all');
   assert.equal(res.resetSnapshot.SAFE_SEARCH_Q, '');
   assert.equal(res.resetSnapshot.SAFE_ONLY_IN_STOCK, true);
   assert.equal(res.resetSnapshot.SAFE_FINDER_TARGET, '');
@@ -3232,6 +3266,10 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
   assert.equal(res.sanitizedSafeGoods.find(x => x.id === 'g_irr_ok').qty, 15000000000001);
   assert.equal(res.sanitizedSafeGoods.find(x => x.id === 'g_coin_frac').qty, 3);
   assert.equal(res.sanitizedSafeMelted[0].mt, 7777);
+  assert.equal(res.sanitizedSafeBullions.length, 1);
+  assert.equal(res.sanitizedSafeBullions[0].maker, 'پمپ سوئیس');
+  assert.equal(res.sanitizedSafeBullions[0].eq, 133.2);
+  assert.equal(res.sanitizedSafeBullions[0].mt, 8100);
 
   assert.equal(res.mergedLockTs, 999999);
   assert.equal(res.remappedLinkG, res.baseGroup50);
@@ -3242,6 +3280,8 @@ test('T38: resetShopSessionState, sanitizeLedgerState (d.g/d.ag/d.sb.totW/cleanS
   assert.equal(res.mergedSafeSg1.qty, 9999);
   assert.equal(res.mergedSafeSg2.qty, 5);
   assert.equal(res.mergedSafeSm1.k, 755);
+  assert.equal(res.mergedSafeSb1.c, 3);
+  assert.equal(res.mergedSafeBullionsLen, 2);
 });
 
 test('T39: Silver bars badInt/manual #fq/draft/dirty tracking, opening-balance sv + irr & CSV unit/open integrity', async () => {
@@ -3814,6 +3854,216 @@ test('T41: Settlement locks (checks/date-edit/assay/partners), toast(), gold-onl
   assert.ok(offlineTsx.includes('min-[701px]:bottom-[calc(1rem+env(safe-area-inset-bottom))]'));
   assert.ok(!/\bsm:/.test(offlineTsx));
 });
+
+test('T42: Smart Safe 8-tab modularization (Overview, آبشده mobile sections, سکه sub-cats, شمش maker/purity, طلای متفرقه, نقره 3-type, ارز, پول)', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      showAlert = async msg => { alerts.push(String(msg)); };
+      showConfirm = async () => true;
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.rt.g = 216590000; // 50,000,000 irr / g (4.3318 * 50,000,000)
+      LEDGER_STATE.rt.cb1 = 500000000;
+      LEDGER_STATE.rt.usd = 800000;
+      LEDGER_STATE.rt.ag = 1000000;
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'تامین‌کننده', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'خریدار', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. آبشده: recv + manual add + pay -> paidEvents + allHistory + sub-sections
+      LEDGER_STATE.tx.push(
+        { id: 1, uid: 'm_r', g: 1, doc: '1405-0001', t: 1000, p: 1, k: 'recv', u: 'g', v: -20000, n: '', void: 0, mt: 1, d: { g: { w: 20, k: 750, st: '710', lab: 'تهران', eq: 20 } } },
+        { id: 2, uid: 'm_p', g: 2, doc: '1405-0002', t: 2000, p: 2, k: 'pay', u: 'g', v: 10000, n: '', void: 0, mt: 2, d: { g: { w: 10, k: 750, st: '720', lab: 'شیراز', eq: 10 } } }
+      );
+
+      navigateTo('safe');
+      setSafeTab('melted');
+      setSafeMeltedSection('add');
+      // Mandatory fields blank by default -> alert if purity missing
+      byId('sm_w').value = '15';
+      byId('sm_st').value = '730';
+      byId('sm_lab').value = 'اصفهان';
+      addSafeMeltedPiece();
+      const meltedMissingPurityBlocked = alerts.some(a => a.includes('عیار'));
+      alerts.length = 0;
+
+      byId('sm_k').value = '750';
+      addSafeMeltedPiece();
+      const secAfterAddMelted = SAFE_MELTED_SECTION;
+
+      setSafeMeltedSection('paid');
+      const paidHtml = byId('m').innerHTML;
+      setSafeMeltedSection('history');
+      const histAllHtml = byId('m').innerHTML;
+      setSafeMeltedHistFilter('in');
+      const histInHtml = byId('sf_hist_box').innerHTML;
+      setSafeMeltedHistFilter('out');
+      const histOutHtml = byId('sf_hist_box').innerHTML;
+
+      // 2. سکه (۱. بانکی، ۲. غیربانکی، ۳. پارسیان)
+      setSafeTab('coin');
+      byId('sc_u').value = 'cb1';
+      onSafeCoinUnitChange();
+      byId('sc_q').value = '2';
+      addSafeCoinItem();
+
+      byId('sc_u').value = 'cn1';
+      onSafeCoinUnitChange();
+      byId('sc_q').value = '1';
+      addSafeCoinItem();
+
+      byId('sc_u').value = 'cp';
+      onSafeCoinUnitChange();
+      byId('sc_cp_c').value = '4';
+      byId('sc_cp_uw').value = '0.5';
+      byId('sc_cp_maker').value = 'پارسیان لوکس';
+      syncSafeParsianTotal();
+      const parsianSyncedVal = byId('sc_q').value;
+      addSafeCoinItem();
+
+      // 3. شمش طلا (mandatory blank purity, weight, count, maker)
+      setSafeTab('bullion');
+      setSafeBullionWeightPreset(100);
+      byId('sb_c').value = '2';
+      byId('sb_maker').value = 'پمپ سوئیس (PAMP)';
+      // Should block when purity sb_k is blank
+      addSafeBullionItem();
+      const bullionMissingPurityBlocked = alerts.some(a => a.includes('عیار'));
+      alerts.length = 0;
+
+      byId('sb_k').value = '995';
+      byId('sb_note').value = 'سریال A1';
+      addSafeBullionItem();
+      const bullId = LEDGER_STATE.safe.bullions[0] ? LEDGER_STATE.safe.bullions[0].id : '';
+      let bIdx = 0;
+      const editBPrompts = ['50', '3', '999', 'والکامبی', 'سریال B2'];
+      showPrompt = async () => editBPrompts[bIdx++];
+      await editSafeBullionItem(bullId);
+      const editedBullion = LEDGER_STATE.safe.bullions[0];
+
+      // 4. طلای متفرقه
+      setSafeTab('misc');
+      byId('smisc_w').value = '12';
+      byId('smisc_k').value = '750';
+      byId('smisc_note').value = 'طلای شکسته';
+      addSafeMiscGoldItem();
+
+      // 5. نقره (شمش، ساچمه، متفرقه)
+      setSafeTab('silver');
+      byId('ssv_u').value = 'agb';
+      onSafeSilverUnitChange();
+      setSafeSilverBarPreset(250);
+      byId('ssv_bc').value = '2';
+      byId('ssv_maker').value = 'اماراتی';
+      addSafeSilverItem();
+
+      byId('ssv_u').value = 'ag';
+      onSafeSilverUnitChange();
+      byId('ssv_w').value = '300';
+      addSafeSilverItem();
+
+      byId('ssv_u').value = 'agm';
+      onSafeSilverUnitChange();
+      byId('ssv_w').value = '100';
+      addSafeSilverItem();
+
+      // 6. ارز & 7. پول
+      setSafeTab('fx');
+      byId('sfx_u').value = 'usd';
+      byId('sfx_q').value = '500';
+      addSafeFxItem();
+
+      setSafeTab('cash');
+      setSafeCashNotePreset('گاوصندوق');
+      setMoneyInputRial(byId('scash_q'), 25000000);
+      addSafeCashItem();
+
+      // 8. Overview tab summarizes all 7 categories + valuation
+      setSafeTab('overview');
+      const overviewHtml = byId('m').innerHTML;
+      const sum = computeSafeInventorySummary();
+
+      // Test delete bullion cleanup
+      await deleteSafeBullionItem(bullId);
+      const bullCountAfterDel = LEDGER_STATE.safe.bullions.length;
+
+      return {
+        alerts: alerts.slice(),
+        meltedMissingPurityBlocked,
+        secAfterAddMelted,
+        paidHasPay720: paidHtml.includes('720') && paidHtml.includes('خریدار'),
+        histAllCount: sum.inv.allHistory.length,
+        histAllOk: histAllHtml.includes('710') && histAllHtml.includes('720') && histAllHtml.includes('730'),
+        histInOnlyIn: histInHtml.includes('710') && !histInHtml.includes('720'),
+        histOutOnlyOut: histOutHtml.includes('720') && !histOutHtml.includes('710'),
+        parsianSyncedVal: parseNumber(parsianSyncedVal),
+        bullionMissingPurityBlocked,
+        editedBullion,
+        bullCountAfterDel,
+        sum,
+        overviewHasTabsRenamed: overviewHtml.includes('>آبشده (') && !overviewHtml.includes('آبشده و انگ'),
+        overviewHasAllSections: ['موجودی کل', 'آبشده', 'سکه (بانکی، غیربانکی، پارسیان)', 'شمش طلا', 'طلای متفرقه', 'نقره (شمش، ساچمه، متفرقه)', 'ارز', 'پول نقد'].every(lbl => overviewHtml.includes(lbl))
+      };
+    })();
+  `);
+
+  assert.equal(JSON.stringify(res.alerts), JSON.stringify([]));
+  assert.equal(res.meltedMissingPurityBlocked, true);
+  assert.equal(res.secAfterAddMelted, 'stock');
+  assert.equal(res.paidHasPay720, true);
+  assert.equal(res.histAllCount, 3);
+  assert.equal(res.histAllOk, true);
+  assert.equal(res.histInOnlyIn, true);
+  assert.equal(res.histOutOnlyOut, true);
+  assert.equal(res.parsianSyncedVal, 2);
+  assert.equal(res.bullionMissingPurityBlocked, true);
+  assert.equal(res.editedBullion.maker, 'والکامبی');
+  assert.equal(res.editedBullion.c, 3);
+  assert.equal(res.editedBullion.w, 50);
+  assert.equal(res.editedBullion.k, 999);
+  assert.equal(res.editedBullion.eq, 199.8);
+  assert.equal(res.bullCountAfterDel, 0);
+
+  // Coin sub-stats
+  assert.equal(res.sum.coins.cbCount, 2);
+  assert.equal(res.sum.coins.cnCount, 1);
+  assert.equal(res.sum.coins.cpCount, 4);
+  assert.equal(res.sum.coins.cpWeight, 2);
+  assert.equal(res.sum.coins.cpEq750, 2);
+
+  // Bullion + Misc + Silver + FX + Cash
+  assert.equal(res.sum.bullions.count, 3);
+  assert.equal(res.sum.bullions.totalScaleW, 150);
+  assert.equal(res.sum.bullions.totalEq750, 199.8);
+  assert.equal(res.sum.misc.totalScaleW, 12);
+  assert.equal(res.sum.misc.totalEq750, 12);
+  assert.equal(res.sum.silver.agbW, 500);
+  assert.equal(res.sum.silver.agW, 300);
+  assert.equal(res.sum.silver.agmW, 100);
+  assert.equal(res.sum.silver.totalEq999, 892.593);
+  assert.equal(res.sum.fx.byUnit[0].u, 'usd');
+  assert.equal(res.sum.fx.byUnit[0].total, 500);
+  assert.equal(res.sum.cash.totalRial, 25000000);
+  assert.equal(res.sum.totals.pricedAny, true);
+  assert.ok(res.sum.totals.estimatedValIrr > 0);
+  assert.equal(res.overviewHasTabsRenamed, true);
+  assert.equal(res.overviewHasAllSections, true);
+
+  // Static contracts for 8-tab Safe swipe & mobile CSS classes
+  const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
+  assert.match(appInitSrc, /ACTIVE_VIEW === 'safe'[\s\S]*\['overview', 'melted', 'coin', 'bullion', 'misc', 'silver', 'fx', 'cash'\]/);
+
+  const css = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  for (const cls of ['.safe-tabs', '.safe-subnav', '.safe-ov-grid', '.safe-ov-card', '.safe-piece-item', '.safe-hist-row', '.safe-quick-cta', '.safe-preset-row']) {
+    assert.ok(css.includes(cls), `Missing CSS rule ${cls}`);
+  }
+});
+
 
 
 

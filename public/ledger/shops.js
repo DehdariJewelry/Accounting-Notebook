@@ -176,7 +176,11 @@ function resetShopSessionState(targetView) {
   REPORT_PERIODS.rep = { k: 'day', a: null };
   REPORT_PERIODS.pst = { k: 'all', a: null };
   TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
-  if (typeof SAFE_TAB !== 'undefined') SAFE_TAB = 'melted';
+  if (typeof SAFE_TAB !== 'undefined') SAFE_TAB = 'overview';
+  if (typeof SAFE_MELTED_SECTION !== 'undefined') SAFE_MELTED_SECTION = 'stock';
+  if (typeof SAFE_MELTED_HIST_FILTER !== 'undefined') SAFE_MELTED_HIST_FILTER = 'all';
+  if (typeof SAFE_COIN_SUB !== 'undefined') SAFE_COIN_SUB = 'all';
+  if (typeof SAFE_SILVER_SUB !== 'undefined') SAFE_SILVER_SUB = 'all';
   if (typeof SAFE_SEARCH_Q !== 'undefined') SAFE_SEARCH_Q = '';
   if (typeof SAFE_ONLY_IN_STOCK !== 'undefined') SAFE_ONLY_IN_STOCK = true;
   if (typeof SAFE_FINDER_TARGET !== 'undefined') SAFE_FINDER_TARGET = '';

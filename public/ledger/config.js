@@ -27,6 +27,8 @@ const DEFAULT_COIN_WEIGHTS = { cb1: 8.13, cb2: 4.06, cb3: 2.03, cn1: 8.13, cn2: 
 const FIXED_COIN_PURITIES = { cb: 900, cn: 900, cp: 750 };
 const SILVER_BAR_PRESETS = [100, 250, 500, 1000];
 const SILVER_BAR_BRANDS = ['اماراتی', 'نادر ترک', 'پمپ سوئیس', 'والکامبی', 'آرگور هرائوس', 'ایرانی', 'کادویی'];
+const GOLD_BAR_PRESETS = [1, 2.5, 5, 10, 31.103, 50, 100, 250, 500, 1000];
+const GOLD_BAR_MAKERS = ['پمپ سوئیس (PAMP)', 'والکامبی (Valcambi)', 'آرگور هرائوس', 'نادر ترک', 'اماراتی', 'بانک مرکزی', 'زرگر داخلی'];
 const DEFAULT_MIZAN_DIVISOR = 4.3318;
 
 // نقش اشخاص
@@ -103,7 +105,7 @@ const createEmptyLedger = () => ({
   units: BASE_UNITS.map(u => u.slice()),
   cw: Object.assign({}, DEFAULT_COIN_WEIGHTS),
   rt: {},
-  safe: { goods: [], melted: [] },
+  safe: { goods: [], melted: [], bullions: [] },
   dead: {},
   log: [],
   user: '',

@@ -67,7 +67,7 @@ function renderApp() {
     initOpeningBalanceView();
   }
   if (ACTIVE_VIEW === 'people') filterPeopleViewList();
-  if (ACTIVE_VIEW === 'safe' && SAFE_TAB === 'melted' && typeof runSafeCombinationFinder === 'function') {
+  if (ACTIVE_VIEW === 'safe' && SAFE_TAB === 'melted' && (typeof SAFE_MELTED_SECTION === 'undefined' || SAFE_MELTED_SECTION === 'finder') && typeof runSafeCombinationFinder === 'function') {
     runSafeCombinationFinder();
   }
   if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'search') {
@@ -186,7 +186,7 @@ function initTouchGestures() {
 
   const getTabTrack = () => {
     if (ACTIVE_VIEW === 'people') return { list: ['list', 'search'], get: () => PEOPLE_VIEW_MODE, set: v => { PEOPLE_VIEW_MODE = v; } };
-    if (ACTIVE_VIEW === 'safe') return { list: ['melted', 'goods'], get: () => SAFE_TAB, set: v => { SAFE_TAB = v; } };
+    if (ACTIVE_VIEW === 'safe') return { list: ['overview', 'melted', 'coin', 'bullion', 'misc', 'silver', 'fx', 'cash'], get: () => SAFE_TAB, set: v => { SAFE_TAB = v; } };
     if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
