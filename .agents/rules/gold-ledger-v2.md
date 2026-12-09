@@ -6,7 +6,8 @@ Always follow these rules when working on `Gold Ledger v2.0`:
 - Respond concisely in **Persian (Farsi)** unless asked otherwise, with clickable `file:///` markdown links for all referenced files.
 
 ## 2. Mandatory 4-File Version Bump Rule
-After any code change intended for release/commit, bump the version consistently in ALL 4 places:
+- **Version Scheme:** Always use the **`v2.585.XX`** numbering scheme (zero-padded two-digit patch, starting from `2.585.01` → `2.585.02` → `2.585.03`, etc.).
+- After any code change intended for release/commit, bump the version consistently in ALL 4 places:
 1. `package.json` (`"version"`)
 2. `vite.config.ts` (fallback string `pkg.version || '...'`)
 3. `public/ledger/app.html` (all `?v=...` asset query strings — 16 occurrences)

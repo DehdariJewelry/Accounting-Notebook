@@ -489,13 +489,17 @@ function buildPeriodReport(a, b, title) {
   return M;
 }
 
-function buildPersonStatementReport(pid, a, b) {
+function buildPersonStatementReport(pid, a, b, opts) {
+  opts = opts || {};
+  const nonZeroOnly = !!opts.nonZeroOnly;
   const L = buildChronologicalLedger(a, b, pid), p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse(), R_DOC_DISP = groupChronologicalLedgerDocs(R).reverse();
   const open = cloneNonZeroMap(L.open[pid] !== undefined ? L.open[pid] : (L.cur[pid] || {}));
   const close = cloneNonZeroMap(L.cur[pid] || {});
   const span = buildExportSpanDates(a, b, R);
   const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
-  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
+  const subLines = ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))];
+  if (nonZeroOnly) subLines.push('فیلتر خروجی: فقط کالاهای دارای مانده پایان (موارد تسویه‌شده حذف شده‌اند)');
+  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: subLines, blocks: [] };
   const B = M.blocks;
 
   B.push({ t: 'h', x: 'مانده ابتدای بازه' });
@@ -526,7 +530,7 @@ function buildPersonStatementReport(pid, a, b) {
       z[r.t.v > 0 ? 0 : 1] += r.t.v;
     }
   });
-  const sk = LEDGER_STATE.units.map(u => u[0]).filter(k => sm[k]);
+  const sk = LEDGER_STATE.units.map(u => u[0]).filter(k => sm[k] && (!nonZeroOnly || close[k]));
   if (sk.length) {
     B.push(
       { t: 'h', x: `جمع گردش بازه (${span.startShort} تا ${span.endShort})` },
@@ -619,7 +623,7 @@ function buildPersonStatementReport(pid, a, b) {
       ]);
     });
 
-    const trialKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => open[k] || sm[k] || close[k]);
+    const trialKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => nonZeroOnly ? !!close[k] : (open[k] || sm[k] || close[k]));
     trialKeys.forEach(k => {
       idx++;
       const z = sm[k] || [0, 0], cV = close[k] || 0;
@@ -642,7 +646,9 @@ function buildPersonStatementReport(pid, a, b) {
   return M;
 }
 
-function buildPersonInstantBalanceReport(pid) {
+function buildPersonInstantBalanceReport(pid, opts) {
+  opts = opts || {};
+  const nonZeroOnly = !!opts.nonZeroOnly;
   const now = Date.now();
   const p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' };
   const b = getPersonBalance(pid);
@@ -652,13 +658,18 @@ function buildPersonInstantBalanceReport(pid) {
   const timeHm = formatTimeHm(now);
   const dateLine = `${dateFull} (${toPersianDigits(dateIso)}) · ساعت ${toPersianDigits(timeHm)}`;
 
+  const subLines = [
+    'نام شخص: ' + pTitle,
+    'مغازه: ' + getActiveShop().name,
+    'تاریخ و زمان لحظه‌ای: ' + dateLine
+  ];
+  if (nonZeroOnly) {
+    subLines.push('فیلتر خروجی: فقط کالاها و ارزهای دارای مانده (بدهکار/بستانکار) — بدون موارد تسویه‌شده');
+  }
+
   const M = {
     title: 'مانده حساب لحظه‌ای — ' + p.name,
-    sub: [
-      'نام شخص: ' + pTitle,
-      'مغازه: ' + getActiveShop().name,
-      'تاریخ و زمان لحظه‌ای: ' + dateLine
-    ],
+    sub: subLines,
     blocks: []
   };
   const B = M.blocks;
@@ -684,8 +695,10 @@ function buildPersonInstantBalanceReport(pid) {
   };
 
   const zeroUnitLabel = u => '۰ ' + (u[0] === 'irr' ? getCurrencyName() : (u[2] || u[1] || ''));
+  const allUnits = Array.isArray(LEDGER_STATE.units) ? LEDGER_STATE.units : [];
+  const unitsToShow = nonZeroOnly ? allUnits.filter(u => (b[u[0]] || 0) !== 0) : allUnits;
 
-  const tableRows = LEDGER_STATE.units.map((u, idx) => {
+  const tableRows = unitsToShow.map((u, idx) => {
     const code = u[0], val = b[code] || 0;
     const tone = val > 0 ? 'd' : val < 0 ? 'c' : 'm';
     const amtTxt = val ? formatUnitAmount(val, code) : zeroUnitLabel(u);
@@ -702,21 +715,28 @@ function buildPersonInstantBalanceReport(pid) {
     ];
   });
 
-  B.push(
-    { t: 'h', x: 'جدول مانده حساب لحظه‌ای تمام کالاها و ارزها' },
-    {
-      t: 'tbl',
-      cols: [
-        { h: 'ردیف', w: 0.65 },
-        { h: 'کالا / ارز', w: 2.3 },
-        { h: 'مانده لحظه‌ای', w: 2.5 },
-        { h: 'وضعیت حساب', w: 2.35 }
-      ],
-      rows: tableRows
-    }
-  );
+  if (tableRows.length) {
+    B.push(
+      { t: 'h', x: nonZeroOnly ? 'جدول مانده حساب لحظه‌ای (فقط کالاها و ارزهای دارای مانده)' : 'جدول مانده حساب لحظه‌ای تمام کالاها و ارزها' },
+      {
+        t: 'tbl',
+        cols: [
+          { h: 'ردیف', w: 0.65 },
+          { h: 'کالا / ارز', w: 2.3 },
+          { h: 'مانده لحظه‌ای', w: 2.5 },
+          { h: 'وضعیت حساب', w: 2.35 }
+        ],
+        rows: tableRows
+      }
+    );
+  } else {
+    B.push(
+      { t: 'h', x: 'وضعیت مانده حساب لحظه‌ای (فقط کالاهای دارای مانده)' },
+      { t: 'p', x: 'تمامی کالاها و ارزهای این شخص تسویه‌شده است و هیچ مانده بدهکار یا بستانکاری وجود ندارد.', c: 'd' }
+    );
+  }
 
-  const nonZeroCount = LEDGER_STATE.units.filter(u => b[u[0]]).length;
+  const nonZeroCount = allUnits.filter(u => b[u[0]]).length;
   const closeWt = formatWeightSummaryLine(b);
   const closeSvWt = formatSilverWeightSummaryLine(b);
   const closeNv = formatNetValuationLine(b);
@@ -735,7 +755,11 @@ function buildPersonInstantBalanceReport(pid) {
     const cr = [
       ['ردیف', 'مغازه', 'نام شخص', 'تاریخ شمسی', 'ساعت', 'کالا / واحد', 'واحد اندازه‌گیری', 'مقدار خالص', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'وضعیت حساب']
     ];
-    LEDGER_STATE.units.forEach((u, idx) => {
+    if (!unitsToShow.length) {
+      cr.push([1, shop, p.name, dateIso, timeHm, 'همه واحدها (دارای مانده)', '-', 0, 0, 0, 'تسویه‌شده — بدون بدهی و طلب']);
+      return cr;
+    }
+    unitsToShow.forEach((u, idx) => {
       const code = u[0], val = b[code] || 0;
       const csvVal = val ? csvFormatValue(val, code) : 0;
       cr.push([
@@ -1207,16 +1231,46 @@ async function exportReportDocument(m, fmt, base) {
 }
 
 let ACTIVE_REPORT_DOC = null;
+let EXPORT_NONZERO_ONLY = false;
+
+function toggleExportNonZeroOnly(val) {
+  EXPORT_NONZERO_ONLY = !!val;
+  if (typeof renderApp === 'function') renderApp();
+}
 
 function confirmExportDownload(info) {
+  const showFilter = !!(info && info.supportsNonZeroFilter);
+  const initChecked = showFilter ? !!(info.initialNonZeroOnly !== undefined ? info.initialNonZeroOnly : EXPORT_NONZERO_ONLY) : false;
+  const filterHtml = showFilter
+    ? `<label class="ex-nz-opt" for="ex_nonzero_only">
+        <input type="checkbox" id="ex_nonzero_only"${initChecked ? ' checked' : ''}>
+        <span class="ex-nz-copy">
+          <b>فقط کالاهای دارای مانده (بدهکار / بستانکار)</b>
+          <small>موارد تسویه‌شده و بدون بدهی/طلب (مانده صفر) در خروجی نمایش داده نشود</small>
+        </span>
+      </label>`
+    : '';
   const html = `<div style="line-height:1.85">
     <div class="lbl" style="font-size:15.5px;color:var(--fg);margin-bottom:8px">تأیید دانلود فایل خروجی</div>
     <div class="b"><span>نوع فایل:</span><b>${escapeHtml(info.title)} — ${escapeHtml(info.fmtLabel)}</b></div>
     <div class="b"><span>مربوط به:</span><b>${escapeHtml(info.person)}</b></div>
     <div class="b"><span>بازه زمانی:</span><b class="num">${escapeHtml(info.range)}</b></div>
+    ${filterHtml}
     <small style="display:block;margin-top:8px;word-break:break-word">نام فایل: <span class="num">${escapeHtml(info.fileName)}</span></small>
   </div>`;
-  return showConfirmHtml(html, 'دانلود ' + escapeHtml(info.fmtUpper));
+  return showConfirmHtml(
+    html,
+    'دانلود ' + escapeHtml(info.fmtUpper),
+    showFilter
+      ? modal => {
+          const cb = modal && modal.querySelector ? modal.querySelector('#ex_nonzero_only') : null;
+          if (cb) {
+            EXPORT_NONZERO_ONLY = !!cb.checked;
+            if (typeof info.onNonZeroChange === 'function') info.onNonZeroChange(EXPORT_NONZERO_ONLY);
+          }
+        }
+      : undefined
+  );
 }
 
 async function exportActiveReport(fmt) {
@@ -1228,24 +1282,39 @@ async function exportActiveReport(fmt) {
     csv: 'جدول اکسل (CSV)',
     txt: 'فایل متنی (TXT)'
   }[fmt] || fmtUpper;
-  const docObj = ACTIVE_REPORT_DOC.m();
+  const supportsNonZeroFilter = !!ACTIVE_REPORT_DOC.supportsNonZeroFilter;
+  const prevNonZero = EXPORT_NONZERO_ONLY;
+  const initDoc = ACTIVE_REPORT_DOC.m({ nonZeroOnly: EXPORT_NONZERO_ONLY });
   const baseName = ACTIVE_REPORT_DOC.name();
   const fileName = sanitizeFileName(baseName) + '.' + fmt;
   const meta = typeof ACTIVE_REPORT_DOC.meta === 'function' ? ACTIVE_REPORT_DOC.meta() : null;
   const ok = await confirmExportDownload({
-    title: (meta && meta.title) || docObj.title || 'گزارش',
+    title: (meta && meta.title) || initDoc.title || 'گزارش',
     fmtLabel,
     fmtUpper,
     person: (meta && meta.person) || `همه اشخاص (${getActiveShop().name})`,
     range: (meta && meta.range) || `تا ${formatJalaliText(Date.now())}`,
-    fileName
+    fileName,
+    supportsNonZeroFilter,
+    initialNonZeroOnly: EXPORT_NONZERO_ONLY
   });
   if (!ok) return;
-  return exportReportDocument(docObj, fmt, baseName);
+  if (supportsNonZeroFilter && EXPORT_NONZERO_ONLY !== prevNonZero && typeof renderApp === 'function') {
+    try { renderApp(); } catch (e) {}
+  }
+  const finalDoc = supportsNonZeroFilter ? ACTIVE_REPORT_DOC.m({ nonZeroOnly: EXPORT_NONZERO_ONLY }) : initDoc;
+  return exportReportDocument(finalDoc, fmt, baseName);
 }
 
-function renderExportToolbarHtml() {
-  return `<div class="card exbar"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exportActiveReport('png')">PNG</button><button class="pri sm" onclick="exportActiveReport('pdf')">PDF</button><button class="pri sm" onclick="exportActiveReport('csv')">CSV</button><button class="pri sm" onclick="exportActiveReport('txt')">TXT</button><button class="sm" onclick="printCurrentPage()">چاپ</button></div></div>`;
+function renderExportToolbarHtml(opts) {
+  const showNonZeroOpt = !!(opts && opts.allowNonZeroFilter);
+  const nzHtml = showNonZeroOpt
+    ? `<label class="ex-nz-bar${EXPORT_NONZERO_ONLY ? ' on' : ''}" for="ex_bar_nonzero">
+        <input type="checkbox" id="ex_bar_nonzero"${EXPORT_NONZERO_ONLY ? ' checked' : ''} onchange="toggleExportNonZeroOnly(this.checked)">
+        <span class="ex-nz-bar-txt">فقط کالاهای دارای مانده (بدهکار / بستانکار) <small>— عدم نمایش موارد تسویه‌شده در خروجی و چاپ</small></span>
+      </label>`
+    : '';
+  return `<div class="card exbar"><div class="ex-head"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exportActiveReport('png')">PNG</button><button class="pri sm" onclick="exportActiveReport('pdf')">PDF</button><button class="pri sm" onclick="exportActiveReport('csv')">CSV</button><button class="pri sm" onclick="exportActiveReport('txt')">TXT</button><button class="sm" onclick="printCurrentPage()">چاپ</button></div></div>${nzHtml}</div>`;
 }
 
 // SHA-256 و پشتیبان راستی‌آزمایی‌شده

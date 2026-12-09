@@ -837,6 +837,24 @@ function selectStatementPerson(pid) {
   renderApp();
 }
 
+function renderInstantBalanceToggleHtml(isOn, onclickExpr, ctx) {
+  const on = !!isOn;
+  const sub = ctx === 'pst'
+    ? (on ? 'روشن — نمایش خلاصه مانده لحظه‌ای کالاها و ارزها (بدون ریز تراکنش‌ها)' : 'غیرفعال — در حال نمایش صورتحساب کامل بازه')
+    : (on ? 'روشن — در حال نمایش مانده لحظه‌ای شخص انتخابی' : 'غیرفعال — در حال نمایش لیست بدهکاران و بستانکاران');
+  const statusTxt = on ? '✓ فعال' : 'غیرفعال';
+  return `<button type="button" class="stmt-bal-tog${on ? ' on' : ''}" aria-pressed="${on ? 'true' : 'false'}" onclick="${onclickExpr}">
+    <span class="stmt-bal-main">
+      <span class="stmt-bal-title">نمایش مانده لحظه‌ای</span>
+      <small class="stmt-bal-sub">${sub}</small>
+    </span>
+    <span class="stmt-bal-ctrl">
+      <span class="stmt-bal-badge">${statusTxt}</span>
+      <span class="stmt-bal-sw" aria-hidden="true"><span class="stmt-bal-thumb"></span></span>
+    </span>
+  </button>`;
+}
+
 function filterStatementPeopleList() {
   const el = byId('stmt_pl');
   if (!el) return;
@@ -851,7 +869,7 @@ function renderStatementView() {
   if (STMT_TAB_BALANCE_ONLY) {
     const p = STMT_SELECTED_PID ? LEDGER_STATE.people.find(x => x.id === STMT_SELECTED_PID) : null;
     if (!p) STMT_SELECTED_PID = 0;
-    const togBtn = `<button type="button" class="stmt-bal-tog on" onclick="toggleStatementTabBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">فعال — فقط مانده لحظه‌ای</span></button>`;
+    const togBtn = renderInstantBalanceToggleHtml(true, 'toggleStatementTabBalanceOnly()', 'stmt');
     if (!p) {
       ACTIVE_REPORT_DOC = null;
       const listHtml = buildCategorizedPeopleHtml({
@@ -869,9 +887,11 @@ function renderStatementView() {
         </div>
       </div>`;
     }
-    const m = buildPersonInstantBalanceReport(p.id);
+    const nz = typeof EXPORT_NONZERO_ONLY !== 'undefined' && !!EXPORT_NONZERO_ONLY;
+    const m = buildPersonInstantBalanceReport(p.id, { nonZeroOnly: nz });
     ACTIVE_REPORT_DOC = {
-      m: () => buildPersonInstantBalanceReport(p.id),
+      supportsNonZeroFilter: true,
+      m: opts => buildPersonInstantBalanceReport(p.id, opts),
       name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
       meta: () => ({
         title: 'مانده حساب لحظه‌ای',
@@ -882,7 +902,7 @@ function renderStatementView() {
     return `<div class="mob-pane">
       <div class="top"><h2>مانده حساب — ${escapeHtml(p.name)}</h2><button type="button" class="sm" onclick="STMT_SELECTED_PID=0;renderApp()">تغییر شخص</button></div>
       ${togBtn}
-      ${renderExportToolbarHtml()}
+      ${renderExportToolbarHtml({ allowNonZeroFilter: true })}
       <div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div>
     </div>`;
   }
@@ -898,7 +918,7 @@ function renderStatementView() {
   };
   return `<div class="mob-pane">
     <div class="top"><h2>صورتحساب</h2>${renderLegendHtml()}</div>
-    <button type="button" class="stmt-bal-tog" onclick="toggleStatementTabBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">خاموش</span></button>
+    ${renderInstantBalanceToggleHtml(false, 'toggleStatementTabBalanceOnly()', 'stmt')}
     ${renderExportToolbarHtml()}
     <div class="subtabs">
       <button type="button" class="${STATEMENT_TAB === 'debtors' ? 'on' : ''}" onclick="STATEMENT_TAB='debtors';renderApp()">بدهکاران (طلب ما)</button>
@@ -924,12 +944,14 @@ const formatDateRangeSuffix = (a, b) => (formatJalaliIso(a) + '_' + formatTimeHm
 function renderPersonStatementView() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
   if (!p) return '<div class="card"><small>شخص مورد نظر پیدا نشد.</small></div>';
-  const togBtn = `<button type="button" class="stmt-bal-tog${STATEMENT_BALANCE_ONLY ? ' on' : ''}" onclick="toggleStatementBalanceOnly()"><span>مانده حساب</span><span class="stmt-bal-badge">${STATEMENT_BALANCE_ONLY ? 'فعال — فقط مانده لحظه‌ای' : 'خاموش'}</span></button>`;
+  const togBtn = renderInstantBalanceToggleHtml(STATEMENT_BALANCE_ONLY, 'toggleStatementBalanceOnly()', 'pst');
+  const nz = typeof EXPORT_NONZERO_ONLY !== 'undefined' && !!EXPORT_NONZERO_ONLY;
 
   if (STATEMENT_BALANCE_ONLY) {
-    const m = buildPersonInstantBalanceReport(ACTIVE_PERSON_ID);
+    const m = buildPersonInstantBalanceReport(ACTIVE_PERSON_ID, { nonZeroOnly: nz });
     ACTIVE_REPORT_DOC = {
-      m: () => buildPersonInstantBalanceReport(ACTIVE_PERSON_ID),
+      supportsNonZeroFilter: true,
+      m: opts => buildPersonInstantBalanceReport(ACTIVE_PERSON_ID, opts),
       name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
       meta: () => ({
         title: 'مانده حساب لحظه‌ای',
@@ -937,12 +959,13 @@ function renderPersonStatementView() {
         range: 'لحظه‌ای — ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))
       })
     };
-    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>مانده حساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderExportToolbarHtml()}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>مانده حساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderExportToolbarHtml({ allowNonZeroFilter: true })}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
   }
 
-  const o = REPORT_PERIODS.pst, r = getPeriodRange(o), m = buildPersonStatementReport(ACTIVE_PERSON_ID, r[0], r[1]);
+  const o = REPORT_PERIODS.pst, r = getPeriodRange(o), m = buildPersonStatementReport(ACTIVE_PERSON_ID, r[0], r[1], { nonZeroOnly: nz });
   ACTIVE_REPORT_DOC = {
-    m: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return buildPersonStatementReport(ACTIVE_PERSON_ID, q[0], q[1]); },
+    supportsNonZeroFilter: true,
+    m: opts => { const q = getPeriodRange(REPORT_PERIODS.pst); return buildPersonStatementReport(ACTIVE_PERSON_ID, q[0], q[1], opts); },
     name: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + getTodayJalali().replace(/\//g, '-') : formatDateRangeSuffix(q[0], q[1])); },
     meta: () => {
       const q = getPeriodRange(REPORT_PERIODS.pst);
@@ -961,7 +984,7 @@ function renderPersonStatementView() {
       };
     }
   };
-  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>صورتحساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderPeriodSelectorBar('pst', true)}${renderExportToolbarHtml()}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>صورتحساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderPeriodSelectorBar('pst', true)}${renderExportToolbarHtml({ allowNonZeroFilter: true })}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
 }
 
 function renderPeriodSelectorBar(w, all) {
@@ -1297,8 +1320,127 @@ function renderMarketRatesFields() {
   return `<div class="top" style="margin-bottom:6px"><small>${escapeHtml(rtFreshTxt)}</small><button type="button" class="pri sm" onclick="syncRatesFromLatestTrades()">بروزرسانی از آخرین معاملات</button></div><div class="duo">${LEDGER_STATE.units.filter(u => u[0] !== 'irr').map(u => renderMoneyFieldHtml('rt_' + u[0], escapeHtml(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), `onchange="saveMarketRateInput('${u[0]}',this)"`)).join('')}</div><p class="hint" style="margin-top:6px">مظنه = قیمت یک مثقال؛ سایر موارد قیمت هر گرم یا واحد. ارزش‌گذاری گزارش‌ها خودکار به‌روز می‌شود.</p>`;
 }
 
+let PNL_FILTER = { preset: 'all', from: '', to: '', unit: 'all', status: 'all' };
+
+function resolvePnlFilterRange() {
+  const todayIso = getTodayJalali();
+  const todayTs = parseJalaliDate(todayIso) || Date.now();
+  const todayEnd = endOfDayTs(todayTs);
+  const preset = PNL_FILTER.preset || 'all';
+  if (preset === 'today') {
+    return { fromTs: startOfDayTs(todayTs), toTs: todayEnd, label: `امروز (${toPersianDigits(todayIso)})` };
+  }
+  if (preset === '7d') {
+    const f = startOfDayTs(todayTs - 6 * 864e5);
+    return { fromTs: f, toTs: todayEnd, label: '۷ روز اخیر' };
+  }
+  if (preset === '30d') {
+    const f = startOfDayTs(todayTs - 29 * 864e5);
+    return { fromTs: f, toTs: todayEnd, label: '۳۰ روز اخیر' };
+  }
+  if (preset === 'month') {
+    const jp = getJalaliParts(todayTs);
+    const f = parseJalaliDate(`${jp[0]}/${String(jp[1]).padStart(2, '0')}/01`) || startOfDayTs(todayTs);
+    return { fromTs: startOfDayTs(f), toTs: todayEnd, label: `ماه جاری (${JALALI_MONTHS[(jp[1] || 1) - 1] || ''} ${toPersianDigits(jp[0])})` };
+  }
+  if (preset === 'year') {
+    const jp = getJalaliParts(todayTs);
+    const f = parseJalaliDate(`${jp[0]}/01/01`) || startOfDayTs(todayTs);
+    return { fromTs: startOfDayTs(f), toTs: todayEnd, label: `سال جاری (${toPersianDigits(jp[0])})` };
+  }
+  if (preset === 'custom') {
+    const fTs = PNL_FILTER.from ? parseJalaliDate(PNL_FILTER.from) : 0;
+    const tTs = PNL_FILTER.to ? parseJalaliDate(PNL_FILTER.to) : 0;
+    const fromTs = fTs > 0 ? startOfDayTs(fTs) : 0;
+    const toTs = tTs > 0 ? endOfDayTs(tTs) : Infinity;
+    const lbl = (PNL_FILTER.from || PNL_FILTER.to)
+      ? `از ${toPersianDigits(PNL_FILTER.from || 'ابتدا')} تا ${toPersianDigits(PNL_FILTER.to || 'امروز')}`
+      : 'بازه دلخواه (همه زمان‌ها)';
+    return { fromTs, toTs, label: lbl };
+  }
+  return { fromTs: 0, toTs: Infinity, label: 'همه زمان‌ها' };
+}
+
+function setPnlPreset(preset) {
+  PNL_FILTER.preset = preset || 'all';
+  if (preset !== 'custom') {
+    PNL_FILTER.from = '';
+    PNL_FILTER.to = '';
+  }
+  renderApp();
+}
+
+function applyPnlCustomDates() {
+  const fEl = byId('pnl_from');
+  const tEl = byId('pnl_to');
+  const fRaw = fEl ? fEl.value.trim() : '';
+  const tRaw = tEl ? tEl.value.trim() : '';
+  if (fRaw && !parseJalaliDate(fRaw)) return showAlert('تاریخ شروع معتبر نیست (مثال: ۱۴۰۵/۰۹/۰۱).');
+  if (tRaw && !parseJalaliDate(tRaw)) return showAlert('تاریخ پایان معتبر نیست (مثال: ۱۴۰۵/۰۹/۳۰).');
+  if (fRaw && tRaw && parseJalaliDate(fRaw) > parseJalaliDate(tRaw)) return showAlert('تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد.');
+  PNL_FILTER.preset = 'custom';
+  PNL_FILTER.from = fRaw;
+  PNL_FILTER.to = tRaw;
+  renderApp();
+}
+
+function setPnlUnitFilter(u) {
+  PNL_FILTER.unit = u || 'all';
+  renderApp();
+}
+
+function setPnlStatusFilter(st) {
+  PNL_FILTER.status = st || 'all';
+  renderApp();
+}
+
+function formatGold750Signed(gVal, showZeroLabel) {
+  if (gVal == null || !Number.isFinite(gVal)) return '—';
+  if (Math.abs(gVal) < 0.0005) return showZeroLabel ? '۰ گرم ۷۵۰' : '۰ گرم';
+  const sign = gVal > 0 ? '+' : '−';
+  return `\u2066${sign}${formatNum(Math.abs(gVal))}\u2069 گرم ۷۵۰`;
+}
+
+async function exportPnlPeriodCsv() {
+  const rng = resolvePnlFilterRange();
+  const comp = computeComprehensivePnl({ fromTs: rng.fromTs, toTs: rng.toTs, unitFilter: PNL_FILTER.unit });
+  const ops = (comp.operations || []).filter(op => {
+    if (PNL_FILTER.status === 'closed') return op.closedQ > 0;
+    if (PNL_FILTER.status === 'win') return op.closedQ > 0 && isSignificantMoney(op.deltaPnlIrr) && op.deltaPnlIrr > 0;
+    if (PNL_FILTER.status === 'loss') return op.closedQ > 0 && isSignificantMoney(op.deltaPnlIrr) && op.deltaPnlIrr < 0;
+    return true;
+  });
+  if (!ops.length) return showAlert('معامله‌ای در بازه انتخابی برای خروجی اکسل وجود ندارد.');
+  const curName = getCurrencyName();
+  const div = getCurrencyFactor();
+  const rows = [
+    ['ردیف', 'تاریخ شمسی', 'شماره سند', 'طرف حساب', 'نوع عملیات', 'کالا', 'مقدار', `نرخ معامله (${curName})`, `مبلغ کل (${curName})`, `میانگین قبل (${curName})`, `میانگین بعد (${curName})`, 'مانده باز بعد', 'سود/زیان وزنی طلا (گرم ۷۵۰)', `سود/زیان (${curName})`, 'توضیح محاسبه']
+  ];
+  ops.forEach((op, idx) => {
+    rows.push([
+      idx + 1,
+      op.dateIso,
+      op.doc,
+      op.personName,
+      op.kindLabel,
+      op.unitName,
+      csvCleanValue(op.qtyFmt),
+      Math.round(op.rateIrr / div),
+      Math.round(op.totIrr / div),
+      Math.round((op.avgBeforeIrr || 0) / div),
+      Math.round(op.avgAfterIrr / div),
+      csvCleanValue(op.netQAfterFmt),
+      op.deltaGoldEq750 != null ? op.deltaGoldEq750 : '',
+      Math.round(roundMoneyByCurrency(op.deltaPnlIrr) / div),
+      op.reasonLabel
+    ]);
+  });
+  exportCsvFile(rows, 'pnl-gold-report');
+}
+
 function openPnlCardexModal(unitCode) {
-  const steps = computeItemPnlCardex(unitCode);
+  const rng = resolvePnlFilterRange();
+  const steps = computeItemPnlCardex(unitCode, { fromTs: rng.fromTs, toTs: rng.toTs });
   const titleUnit = unitCode && unitCode !== 'all'
     ? (unitCode === 'g' ? 'طلا (آبشده)' : getUnitMeta(unitCode)[1])
     : 'همه کالاها';
@@ -1308,25 +1450,35 @@ function openPnlCardexModal(unitCode) {
     return `\u2066${sig ? (rv > 0 ? '+' : '−') : ''}${formatUnitAmount(rv, 'irr')}\u2069`;
   };
   const rowsHtml = steps.slice().reverse().map(st => {
-    const pCls = isSignificantMoney(st.deltaPnlIrr) ? (st.deltaPnlIrr > 0 ? 'd' : 'c') : '';
+    const hasDelta = isSignificantMoney(st.deltaPnlIrr);
+    const pCls = hasDelta ? (st.deltaPnlIrr > 0 ? 'd' : 'c') : '';
+    const gTxt = hasDelta && st.deltaGoldEq750 != null ? formatGold750Signed(st.deltaGoldEq750, false) : '—';
+    const rateSub = st.mazanehIrr > 0
+      ? `مظنه ${formatUnitAmount(st.mazanehIrr, 'irr')}`
+      : `فی ${formatUnitAmount(st.rateIrr, 'irr')}`;
     return `<tr>
       <td data-label="تاریخ" class="num">${toPersianDigits(st.dateIso)}<br><small>سند ${escapeHtml(st.doc)}</small></td>
       <td data-label="شخص">${escapeHtml(st.personName)}<br><small>${escapeHtml(st.kindLabel)}${unitCode === 'all' ? ' · ' + escapeHtml(st.unitName) : ''}</small></td>
-      <td data-label="مقدار / نرخ" class="num">${escapeHtml(st.qtyFmt)}<br><small>فی ${formatUnitAmount(st.rateIrr, 'irr')}</small></td>
+      <td data-label="مقدار / نرخ" class="num">${escapeHtml(st.qtyFmt)}<br><small>${rateSub}</small></td>
       <td data-label="میانگین بعد" class="num">${formatUnitAmount(st.avgAfterIrr, 'irr')}<br><small>مانده ${escapeHtml(st.netQAfterFmt)}</small></td>
-      <td data-label="سود این ردیف" class="num ${pCls}"><b>${isSignificantMoney(st.deltaPnlIrr) ? fmtSigned(st.deltaPnlIrr) : '—'}</b></td>
+      <td data-label="سود وزنی (۷۵۰)" class="num ${pCls}"><b>${gTxt}</b><br><small>${hasDelta ? fmtSigned(st.deltaPnlIrr) : escapeHtml(st.reasonLabel)}</small></td>
     </tr>`;
   }).join('');
-  const html = `<div class="top" style="margin-bottom:6px"><h3 style="margin:0">کاردکس ریز محاسبه سود · ${escapeHtml(titleUnit)}</h3><small>${toPersianDigits(steps.length)} معامله</small></div>
-    <p class="hint" style="margin:0 0 8px">ردیف‌به‌ردیف نحوه ساخته شدن میانگین قیمت خرید/فروش و سود محقق هر معامله (جدیدترین بالا).</p>
-    <div class="tbl-wrap" style="max-height:58dvh;overflow:auto"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب</th><th>مقدار / نرخ</th><th>میانگین بعد</th><th>سود این ردیف</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5"><small>معامله‌ای برای نمایش وجود ندارد.</small></td></tr>'}</tbody></table></div>`;
+  const html = `<div class="top" style="margin-bottom:6px"><h3 style="margin:0">کاردکس ریز محاسبه سود · ${escapeHtml(titleUnit)}</h3><small>${toPersianDigits(steps.length)} معامله · ${escapeHtml(rng.label)}</small></div>
+    <p class="hint" style="margin:0 0 8px">ردیف‌به‌ردیف نحوه ساخته شدن میانگین قیمت و سود/زیان وزنی طلا (۷۵۰) و مبلغی هر معامله (جدیدترین بالا).</p>
+    <div class="tbl-wrap" style="max-height:58dvh;overflow:auto"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب</th><th>مقدار / نرخ</th><th>میانگین بعد</th><th>سود وزنی / مبلغی</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5"><small>معامله‌ای در این بازه برای نمایش وجود ندارد.</small></td></tr>'}</tbody></table></div>`;
   openDialog('', { html, al: 1, okLbl: 'بستن' });
 }
 
 function renderPositionReportBody() {
+  const rng = resolvePnlFilterRange();
   const posMap = computeShopPosition();
-  const comp = computeComprehensivePnl();
+  const compAllUnits = computeComprehensivePnl({ fromTs: rng.fromTs, toTs: rng.toTs, unitFilter: 'all' });
+  const comp = PNL_FILTER.unit && PNL_FILTER.unit !== 'all'
+    ? computeComprehensivePnl({ fromTs: rng.fromTs, toTs: rng.toTs, unitFilter: PNL_FILTER.unit })
+    : compAllUnits;
   const totals = comp.totals;
+  const hasGoldRef = totals.refGoldMazanehIrr > 0;
   let tv = 0, tn = 0;
   const sideLabel = v => !isSignificantMoney(v) ? 'سر به سر' : (v > 0 ? 'به نفع ما' : 'به نفع او');
   const sideCls = v => !isSignificantMoney(v) ? '' : (v > 0 ? 'd' : 'c');
@@ -1338,34 +1490,39 @@ function renderPositionReportBody() {
     const prefix = sig ? (rv > 0 ? '+' : '−') : '';
     return `\u2066${prefix}${formatUnitAmount(rv, 'irr')}\u2069`;
   };
-
-  let h = '<div class="card"><div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">تراز کل طلب و بدهی اشخاص (پوزیشن مغازه)</div><small>شامل اول دوره، خرید/فروش و دریافت/پرداخت</small></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
-    (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
-      const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = n === 0 ? 0 : computeUnitValueIrr(k, n);
-      if (x != null) tv += x;
-      else tn++;
-      return `<tr><td data-label="واحد">${escapeHtml(u[1])}</td><td data-label="طلب ما" class="num d">${formatUnitAmount(a, k)}</td><td data-label="بدهی ما" class="num c">${formatUnitAmount(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${formatUnitAmount(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : formatUnitAmount(roundMoneyByCurrency(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
-    }).join('') || '<tr><td colspan="5"><small>تراکنشی ثبت نشده.</small></td></tr>');
-
-  h += `</tbody></table></div>${hasAnyMarketRates() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${formatUnitAmount(roundMoneyByCurrency(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${formatNum(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
+  const fmtSignedPct = v => `\u2066${v > 0 ? '+' : v < 0 ? '−' : ''}${toPersianDigits(Math.abs(v))}٪\u2069`;
 
   const unpricedNames = totals.unpricedOpenItems.map(x => x.name);
   const hasAllOpenPriced = totals.hasAllOpenPriced;
-  const unrlText = !totals.hasAnyOpenPosition
-    ? formatUnitAmount(0, 'irr')
-    : (!hasAllOpenPriced && !totals.unrealizedIrr)
-      ? 'نرخ روز ثبت نشده'
-      : fmtSignedIrr(totals.unrealizedIrr);
   const unrlCls = !totals.hasAnyOpenPosition || (!hasAllOpenPriced && !totals.unrealizedIrr)
     ? ''
     : pnlCls(totals.unrealizedIrr);
-  const unrlSub = !totals.hasAnyOpenPosition
+
+  const realHeroPrimary = hasGoldRef
+    ? formatGold750Signed(totals.realizedGoldEq750, true)
+    : fmtSignedIrr(totals.realizedIrr);
+  const realHeroSub = hasGoldRef
+    ? `${fmtSignedIrr(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${fmtSignedPct(totals.marginPct)}` : ''}`
+    : (totals.marginPct != null ? `حاشیه سود: ${fmtSignedPct(totals.marginPct)}` : pnlLabel(totals.realizedIrr));
+
+  const unrlHeroPrimary = !totals.hasAnyOpenPosition
+    ? (hasGoldRef ? '۰ گرم ۷۵۰' : formatUnitAmount(0, 'irr'))
+    : (!hasAllOpenPriced && !totals.unrealizedIrr)
+      ? 'نرخ روز ثبت نشده'
+      : (hasGoldRef && totals.unrealizedGoldEq750 != null ? formatGold750Signed(totals.unrealizedGoldEq750, true) : fmtSignedIrr(totals.unrealizedIrr));
+  const unrlHeroSub = !totals.hasAnyOpenPosition
     ? 'بدون پوزیشن باز'
     : !hasAllOpenPriced
       ? `${toPersianDigits(unpricedNames.length)} کالا بدون نرخ روز`
-      : `ارزش‌گذاری با نرخ روز (${pnlLabel(totals.unrealizedIrr)})`;
+      : (hasGoldRef ? `${fmtSignedIrr(totals.unrealizedIrr)} (${pnlLabel(totals.unrealizedIrr)})` : `ارزش‌گذاری با نرخ روز (${pnlLabel(totals.unrealizedIrr)})`);
 
-  const fmtSignedPct = v => `\u2066${v > 0 ? '+' : v < 0 ? '−' : ''}${toPersianDigits(Math.abs(v))}٪\u2069`;
+  const netHeroPrimary = hasGoldRef
+    ? formatGold750Signed(totals.netTotalGoldEq750, true)
+    : fmtSignedIrr(totals.netTotalIrr);
+  const netHeroSub = hasGoldRef
+    ? `${fmtSignedIrr(totals.netTotalIrr)}${totals.hasAnyOpenPosition && !hasAllOpenPriced ? ' · نیازمند تکمیل نرخ روز' : ''}`
+    : (totals.hasAnyOpenPosition && !hasAllOpenPriced ? 'نیازمند تکمیل نرخ روز' : `${pnlLabel(totals.netTotalIrr)} جامع`);
+
   const nw = totals.netWeight;
   const nwEq = nw ? nw.e : 0;
   const duoPartsHtml = Object.keys(totals.duoWeightByUnit || {})
@@ -1378,81 +1535,189 @@ function renderPositionReportBody() {
 
   const kpi4Html = totals.hasWeightActivity
     ? `<div class="kpi2-box fin-kpi">
-        <small>خالص کالایی معاملات (معادل ۷۵۰)</small>
-        <b class="num ${Math.abs(nwEq) < 1e-9 ? '' : (nwEq > 0 ? 'd' : 'c')}">${Math.abs(nwEq) < 1e-9 ? '۰ گرم (تسویه)' : `\u2066${nwEq > 0 ? '+' : '−'}${formatNum(Math.abs(nwEq))}\u2069 گرم`}</b>
-        <small>${nwEq > 0 ? 'مازاد خرید کالا' : nwEq < 0 ? 'مازاد فروش (کسری)' : 'تراز وزنی متعادل'}</small>
+        <small>خالص وزنی باز (خرید − فروش ۷۵۰)</small>
+        <b class="num ${Math.abs(nwEq) < 1e-9 ? '' : (nwEq > 0 ? 'd' : 'c')}">${Math.abs(nwEq) < 1e-9 ? '۰ گرم (تسویه)' : `\u2066${nwEq > 0 ? '+' : '−'}${formatNum(Math.abs(nwEq))}\u2069 گرم ۷۵۰`}</b>
+        <small>${nwEq > 0 ? 'مازاد خرید طلا (پوزیشن باز)' : nwEq < 0 ? 'مازاد فروش / تعهد خرید' : 'تراز وزنی متعادل'}</small>
       </div>`
     : `<div class="kpi2-box fin-kpi">
-        <small>حجم خرید و فروش</small>
+        <small>حجم خرید و فروش بازه</small>
         <b class="num">${formatUnitAmount(roundMoneyByCurrency(totals.sellIrr + totals.buyIrr), 'irr')}</b>
         <small>${toPersianDigits(totals.tradeCount)} معامله قیمت‌گذاری‌شده</small>
       </div>`;
 
-  const fmtGoldEqSub = gEq => (gEq != null && Number.isFinite(gEq))
-    ? ` · معادل \u2066${gEq > 0 ? '+' : gEq < 0 ? '−' : ''}${formatNum(Math.abs(gEq))}\u2069 گرم ۷۵۰`
-    : '';
   const rtTs = totals.ratesUpdatedAt || 0;
   const rtStale = hasAnyMarketRates() && (!rtTs || (Date.now() - rtTs) > 864e5);
   const rtFreshWarn = rtStale
     ? `<div class="fin-warn"><span>نرخ روز ${rtTs ? 'مربوط به ' + toPersianDigits(formatJalaliTimestamp(rtTs)) + ' است و ممکن است قدیمی باشد' : 'تاریخ به‌روزرسانی ندارد'}.</span><button type="button" class="sm pri" onclick="syncRatesFromLatestTrades()">بروزرسانی از آخرین معاملات</button></div>`
     : '';
 
-  const kpiGrid = `<div class="fin-kpi-grid" style="margin-top:8px">
-    <div class="kpi2-box fin-kpi ${pnlCls(totals.realizedIrr)}">
-      <small>سود / زیان محقق</small>
-      <b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)}</b>
-      <small>${totals.marginPct != null ? `حاشیه سود: ${fmtSignedPct(totals.marginPct)}` : pnlLabel(totals.realizedIrr)}${fmtGoldEqSub(totals.realizedGoldEq750)}</small>
+  const unpricedWarn = unpricedNames.length
+    ? `<div class="fin-warn"><span>برای محاسبه سود/زیان شناور پوزیشن باز <b>${escapeHtml(unpricedNames.join('، '))}</b> نرخ روز ثبت نشده است.</span><span class="cards" style="margin:0"><button type="button" class="sm pri" onclick="syncRatesFromLatestTrades()">پر کردن از آخرین معاملات</button><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت دستی نرخ</button></span></div>`
+    : rtFreshWarn;
+
+  // خلاصه ساده و انسانی برای طلافروش
+  const closedTradesCnt = totals.winTrades + totals.lossTrades;
+  let plainSummaryHtml = '';
+  if (totals.tradeCount > 0) {
+    const verdictTxt = !isSignificantMoney(totals.realizedIrr)
+      ? 'سر به سر'
+      : (totals.realizedIrr > 0 ? 'سود خالص' : 'زیان خالص');
+    const goldPart = hasGoldRef
+      ? `معادل <b class="num ${pnlCls(totals.realizedIrr)}">${formatGold750Signed(totals.realizedGoldEq750, true)}</b> (${fmtSignedIrr(totals.realizedIrr)})`
+      : `<b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)}</b>`;
+    const tradeTimeNote = (hasGoldRef && totals.realizedGoldAtTradeEq750 != null && Math.abs((totals.realizedGoldAtTradeEq750 || 0) - (totals.realizedGoldEq750 || 0)) >= 0.005)
+      ? ` · جمع وزنی لحظه هر معامله: <b class="num">${formatGold750Signed(totals.realizedGoldAtTradeEq750, true)}</b>`
+      : '';
+    const refRateNote = hasGoldRef
+      ? `مظنه مرجع ۷۵۰: <b class="num">${formatUnitAmount(totals.refGoldMazanehIrr, 'irr')}</b> (هر گرم ${formatUnitAmount(roundMoneyByCurrency(totals.refGoldPerGramIrr), 'irr')})`
+      : 'مظنه مرجع طلا ثبت نشده (برای نمایش سود به گرم طلای ۷۵۰، نرخ روز طلا را ثبت یا از معاملات بروزرسانی کنید).';
+    plainSummaryHtml = `<div class="pnl-story">
+      <div>در بازه <b>${escapeHtml(rng.label)}</b> از مجموع <b>${toPersianDigits(totals.tradeCount)}</b> عملیات (${toPersianDigits(totals.winTrades)} سودده، ${toPersianDigits(totals.lossTrades)} زیان‌ده${totals.openOnlyTrades ? `، ${toPersianDigits(totals.openOnlyTrades)} باز/افزایش موجودی` : ''})، نتیجه معاملات بسته‌شده شما <b>${verdictTxt}</b> ${goldPart} بوده است${closedTradesCnt === 0 ? ' (هنوز معامله بسته‌شده‌ای در این بازه ندارید)' : ''}.${tradeTimeNote}</div>
+      <div class="pnl-story-sub"><span>${refRateNote}</span><button type="button" class="sm" onclick="syncRatesFromLatestTrades()">بروزرسانی نرخ روز</button></div>
+    </div>`;
+  }
+
+  // نوار انتخاب بازه زمانی و فیلتر کالا
+  const presetDefs = [
+    ['all', 'همه زمان‌ها'],
+    ['today', 'امروز'],
+    ['7d', '۷ روز'],
+    ['30d', '۳۰ روز'],
+    ['month', 'ماه جاری'],
+    ['year', 'سال جاری'],
+    ['custom', 'بازه دلخواه']
+  ];
+  const tradedUnits = compAllUnits.byItem.map(x => [x.u, x.name]);
+  const filterBarHtml = `<div class="pnl-filter-bar">
+    <div class="pnl-presets">${presetDefs.map(([k, lbl]) => `<button type="button" class="chip${PNL_FILTER.preset === k ? ' on' : ''}" onclick="setPnlPreset('${k}')">${lbl}</button>`).join('')}</div>
+    ${PNL_FILTER.preset === 'custom' ? `<div class="pnl-custom-dates">
+      <input id="pnl_from" type="text" inputmode="numeric" placeholder="از تاریخ (مثلاً ۱۴۰۵/۰۹/۰۱)" value="${escapeHtml(PNL_FILTER.from)}" dir="ltr">
+      <input id="pnl_to" type="text" inputmode="numeric" placeholder="تا تاریخ (مثلاً ۱۴۰۵/۰۹/۳۰)" value="${escapeHtml(PNL_FILTER.to)}" dir="ltr">
+      <button type="button" class="pri sm" onclick="applyPnlCustomDates()">اعمال بازه</button>
+    </div>` : ''}
+    ${tradedUnits.length > 1 ? `<div class="pnl-unit-chips">
+      <button type="button" class="chip${PNL_FILTER.unit === 'all' ? ' on' : ''}" onclick="setPnlUnitFilter('all')">همه کالاها</button>
+      ${tradedUnits.map(([u, name]) => `<button type="button" class="chip${PNL_FILTER.unit === u ? ' on' : ''}" onclick="setPnlUnitFilter('${escapeHtml(u)}')">${escapeHtml(name)}</button>`).join('')}
+    </div>` : ''}
+  </div>`;
+
+  const kpiGrid = `<div class="fin-kpi-grid pnl-gold-kpis" style="margin-top:8px">
+    <div class="kpi2-box fin-kpi pnl-hero ${pnlCls(totals.realizedIrr)}">
+      <small>سود / زیان محقق ${hasGoldRef ? '(طلای ۷۵۰)' : ''}</small>
+      <b class="num ${pnlCls(totals.realizedIrr)}">${realHeroPrimary}</b>
+      <small>${realHeroSub}</small>
     </div>
-    <div class="kpi2-box fin-kpi ${unrlCls}">
+    <div class="kpi2-box fin-kpi pnl-hero ${unrlCls}">
       <small>سود / زیان شناور (نرخ روز)</small>
-      <b class="num ${unrlCls}">${unrlText}</b>
-      <small>${unrlSub}</small>
+      <b class="num ${unrlCls}">${unrlHeroPrimary}</b>
+      <small>${unrlHeroSub}</small>
     </div>
-    <div class="kpi2-box fin-kpi ${pnlCls(totals.netTotalIrr)}">
-      <small>سود خالص کل (محقق + شناور)</small>
-      <b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)}</b>
-      <small>${totals.hasAnyOpenPosition && !hasAllOpenPriced ? 'نیازمند تکمیل نرخ روز' : `${pnlLabel(totals.netTotalIrr)} جامع`}${fmtGoldEqSub(totals.netTotalGoldEq750)}</small>
+    <div class="kpi2-box fin-kpi pnl-hero ${pnlCls(totals.netTotalIrr)}">
+      <small>سود جامع کل (محقق + شناور)</small>
+      <b class="num ${pnlCls(totals.netTotalIrr)}">${netHeroPrimary}</b>
+      <small>${netHeroSub}</small>
     </div>
     ${kpi4Html}
   </div>`;
 
   const duoStrip = totals.duoVarCount > 0
     ? `<div class="fin-substrip">
-        <span><b>معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoPartsHtml.length ? `تفاوت کالایی ${duoPartsHtml.join(' · ')}` : ''}${isSignificantMoney(totals.duoWeightApproxIrr) ? ` <small>(ارزش تقریبی ${fmtSignedIrr(totals.duoWeightApproxIrr)})</small>` : ''}</span>
+        <span><b>سود وزنی مستقیم معاملات دوطرفه متغیر (${toPersianDigits(totals.duoVarCount)} معامله):</b> ${duoPartsHtml.length ? `تفاوت کالایی ${duoPartsHtml.join(' · ')}` : ''}${totals.duoWeightEq750 ? ` <b class="num ${totals.duoWeightEq750 > 0 ? 'd' : 'c'}">(${formatGold750Signed(totals.duoWeightEq750, false)})</b>` : ''}${isSignificantMoney(totals.duoWeightApproxIrr) ? ` <small>≈ ${fmtSignedIrr(totals.duoWeightApproxIrr)}</small>` : ''}</span>
         ${isSignificantMoney(totals.duoMoneyProfitIrr) ? `<span class="num">تفاوت پولی: <b class="${pnlCls(totals.duoMoneyProfitIrr)}">${fmtSignedIrr(totals.duoMoneyProfitIrr)}</b></span>` : ''}
       </div>`
     : '';
 
-  const unpricedWarn = unpricedNames.length
-    ? `<div class="fin-warn"><span>برای محاسبه سود/زیان شناور پوزیشن باز <b>${escapeHtml(unpricedNames.join('، '))}</b> نرخ روز ثبت نشده است.</span><span class="cards" style="margin:0"><button type="button" class="sm pri" onclick="syncRatesFromLatestTrades()">پر کردن از آخرین معاملات</button><button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت دستی نرخ</button></span></div>`
-    : rtFreshWarn;
-
-  h += `<div class="card">
-    <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">سود و زیان معاملات خرید و فروش (کاردکس میانگین موزون)</div><span class="cards" style="margin:0"><button type="button" class="sm" onclick="openPnlCardexModal('all')">کاردکس کل</button><button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button></span></div>
-    ${kpiGrid}${duoStrip}${unpricedWarn}
-    <div class="tbl-wrap" style="margin-top:8px"><table class="rt"><thead><tr><th>کالا</th><th>خالص خرید−فروش</th><th>میانگین قیمت</th><th>سود محقق</th><th>سود شناور (نرخ روز)</th><th>جمع کل</th></tr></thead><tbody>` +
+  let h = `<div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div><div class="lbl" style="margin:0">گزارش جامع سود و زیان طلامحور (وزن طلای ۷۵۰ + ریال)</div><small>بازه فعال: ${escapeHtml(rng.label)} · محاسبه دقیق میانگین موزون با انتقال بهای تمام‌شده از قبل بازه</small></div>
+      <span class="cards" style="margin:0">
+        <button type="button" class="sm" onclick="exportPnlPeriodCsv()">خروجی اکسل</button>
+        <button type="button" class="sm" onclick="openPnlCardexModal('${escapeHtml(PNL_FILTER.unit || 'all')}')">کاردکس کل</button>
+        <button type="button" class="pri sm" onclick="openPnlChart()">نمودار مالی سود و زیان</button>
+      </span>
+    </div>
+    ${filterBarHtml}
+    ${kpiGrid}
+    ${plainSummaryHtml}
+    ${duoStrip}
+    ${unpricedWarn}
+    <div class="tbl-wrap" style="margin-top:8px"><table class="rt"><thead><tr><th>کالا</th><th>گردش بازه (خرید / فروش)</th><th>مانده باز / میانگین فی</th><th>سود محقق (۷۵۰ / مبلغ)</th><th>سود شناور (۷۵۰ / مبلغ)</th><th>جمع کل</th></tr></thead><tbody>` +
     (comp.byItem.map(it => {
       const mTxt = it.marginPct != null ? ` (${fmtSignedPct(it.marginPct)})` : '';
+      const realGoldLine = hasGoldRef && it.realizedGoldEq750 != null
+        ? `<b class="num ${pnlCls(it.realizedIrr)}">${formatGold750Signed(it.realizedGoldEq750, true)}</b><br><small class="num">${fmtSignedIrr(it.realizedIrr)}${mTxt}</small>`
+        : `<b class="num ${pnlCls(it.realizedIrr)}">${fmtSignedIrr(it.realizedIrr)}</b><br><small>${pnlLabel(it.realizedIrr)}${mTxt}</small>`;
       const unrlCell = it.netQ === 0
         ? '<small>۰ (بسته)</small>'
         : (it.unrealizedIrr == null
-          ? '<small>ثبت نشده</small>'
-          : `<span class="${pnlCls(it.unrealizedIrr)}">${fmtSignedIrr(it.unrealizedIrr)}</span>`);
-      const netSideLbl = it.netQ > 0 ? 'موجودی خرید باز' : it.netQ < 0 ? 'پیش‌فروش / تعهد خرید باز' : 'تسویه';
+          ? '<small>نرخ ثبت نشده</small>'
+          : (hasGoldRef && it.unrealizedGoldEq750 != null
+            ? `<b class="num ${pnlCls(it.unrealizedIrr)}">${formatGold750Signed(it.unrealizedGoldEq750, true)}</b><br><small class="num">${fmtSignedIrr(it.unrealizedIrr)}</small>`
+            : `<span class="num ${pnlCls(it.unrealizedIrr)}">${fmtSignedIrr(it.unrealizedIrr)}</span>`));
+      const totCell = hasGoldRef && it.totalGoldEq750 != null
+        ? `<b class="num ${pnlCls(it.totalIrr)}">${formatGold750Signed(it.totalGoldEq750, true)}</b><br><small class="num">${fmtSignedIrr(it.totalIrr)}</small>`
+        : `<b class="num ${pnlCls(it.totalIrr)}">${fmtSignedIrr(it.totalIrr)}</b>`;
+      const netSideLbl = it.netQ > 0 ? 'موجودی خرید باز' : it.netQ < 0 ? 'پیش‌فروش باز' : 'تسویه';
       return `<tr>
-        <td data-label="کالا">${escapeHtml(it.name)} <button type="button" class="sm" style="min-height:26px;padding:2px 7px;font-size:11.5px;margin-inline-start:4px" onclick="openPnlCardexModal('${escapeHtml(it.u)}')">کاردکس</button></td>
-        <td data-label="خالص خرید−فروش" class="num">${escapeHtml(it.netQFmt)} <small>${netSideLbl}</small></td>
-        <td data-label="میانگین قیمت" class="num">${formatUnitAmount(it.avgPriceIrr, 'irr')} <small>/ ${it.dec === 3 ? 'گرم' : 'واحد'}${it.netQ < 0 ? ' (پیش‌فروش)' : ''}</small></td>
-        <td data-label="سود محقق" class="num ${pnlCls(it.realizedIrr)}">${fmtSignedIrr(it.realizedIrr)} <small>${pnlLabel(it.realizedIrr)}${mTxt}</small></td>
-        <td data-label="سود شناور (نرخ روز)" class="num">${unrlCell}</td>
-        <td data-label="جمع کل" class="num ${pnlCls(it.totalIrr)}"><b>${fmtSignedIrr(it.totalIrr)}</b></td>
+        <td data-label="کالا"><b>${escapeHtml(it.name)}</b> <button type="button" class="sm" style="min-height:26px;padding:2px 7px;font-size:11.5px;margin-inline-start:4px" onclick="openPnlCardexModal('${escapeHtml(it.u)}')">کاردکس</button><br><small>${toPersianDigits(it.trades)} عملیات</small></td>
+        <td data-label="گردش بازه" class="num"><small>خرید:</small> ${escapeHtml(it.buyQFmt)}<br><small>فروش:</small> ${escapeHtml(it.sellQFmt)}</td>
+        <td data-label="مانده باز / میانگین" class="num">${escapeHtml(it.netQFmt)} <small>${netSideLbl}</small><br><small>فی ${formatUnitAmount(it.avgPriceIrr, 'irr')} / ${it.dec === 3 ? 'گرم' : 'واحد'}</small></td>
+        <td data-label="سود محقق">${realGoldLine}</td>
+        <td data-label="سود شناور">${unrlCell}</td>
+        <td data-label="جمع کل">${totCell}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="6"><small>معامله خرید یا فروشی ثبت نشده.</small></td></tr>');
+    }).join('') || '<tr><td colspan="6"><small>معامله خرید، فروش یا تبدیلی در این بازه ثبت نشده است.</small></td></tr>');
 
   h += `</tbody></table></div>
-    <div class="b" style="margin-top:8px"><span>جمع سود و زیان محقق</span><b class="num ${pnlCls(totals.realizedIrr)}">${fmtSignedIrr(totals.realizedIrr)} <small>${pnlLabel(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${fmtSignedPct(totals.marginPct)}` : ''}</small></b></div>
-    ${totals.hasAnyOpenPosition && (hasAllOpenPriced || totals.unrealizedIrr !== 0) ? `<div class="b"><span>جمع سود و زیان کل (محقق + شناور)</span><b class="num ${pnlCls(totals.netTotalIrr)}">${fmtSignedIrr(totals.netTotalIrr)} <small>${pnlLabel(totals.netTotalIrr)}</small></b></div>` : ''}
-    <small>سود محقق بر اساس میانگین موزون معاملات بسته‌شده و سود شناور با مقایسه مانده باز و نرخ روز محاسبه می‌شود.</small>
+    <div class="b" style="margin-top:8px"><span>جمع سود و زیان محقق</span><b class="num ${pnlCls(totals.realizedIrr)}">${hasGoldRef ? `${formatGold750Signed(totals.realizedGoldEq750, true)} <small>(${fmtSignedIrr(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${fmtSignedPct(totals.marginPct)}` : ''})</small>` : `${fmtSignedIrr(totals.realizedIrr)} <small>${pnlLabel(totals.realizedIrr)}${totals.marginPct != null ? ` · حاشیه ${fmtSignedPct(totals.marginPct)}` : ''}</small>`}</b></div>
+    ${totals.hasAnyOpenPosition && (hasAllOpenPriced || totals.unrealizedIrr !== 0) ? `<div class="b"><span>جمع سود و زیان کل (محقق + شناور)</span><b class="num ${pnlCls(totals.netTotalIrr)}">${hasGoldRef ? `${formatGold750Signed(totals.netTotalGoldEq750, true)} <small>(${fmtSignedIrr(totals.netTotalIrr)})</small>` : `${fmtSignedIrr(totals.netTotalIrr)} <small>${pnlLabel(totals.netTotalIrr)}</small>`}</b></div>` : ''}
+  </div>`;
+
+  // جدول کامل ریز سود و زیان تک‌تک معاملات و عملیات بازه
+  const allOps = comp.operations || [];
+  const filteredOps = allOps.filter(op => {
+    if (PNL_FILTER.status === 'closed') return op.closedQ > 0;
+    if (PNL_FILTER.status === 'win') return op.closedQ > 0 && isSignificantMoney(op.deltaPnlIrr) && op.deltaPnlIrr > 0;
+    if (PNL_FILTER.status === 'loss') return op.closedQ > 0 && isSignificantMoney(op.deltaPnlIrr) && op.deltaPnlIrr < 0;
+    return true;
+  });
+  const opStatusDefs = [
+    ['all', `همه عملیات (${toPersianDigits(allOps.length)})`],
+    ['closed', `بسته‌شده (${toPersianDigits(allOps.filter(x => x.closedQ > 0).length)})`],
+    ['win', `سودده (${toPersianDigits(totals.winTrades)})`],
+    ['loss', `زیان‌ده (${toPersianDigits(totals.lossTrades)})`]
+  ];
+  const opsRowsHtml = filteredOps.slice().reverse().slice(0, 100).map(op => {
+    const hasDelta = isSignificantMoney(op.deltaPnlIrr);
+    const pCls = hasDelta ? (op.deltaPnlIrr > 0 ? 'd' : 'c') : '';
+    const rateLine = op.mazanehIrr > 0
+      ? `مظنه ${formatUnitAmount(op.mazanehIrr, 'irr')}`
+      : `فی ${formatUnitAmount(op.rateIrr, 'irr')}`;
+    const avgFlow = op.avgBeforeIrr > 0
+      ? `${formatUnitAmount(op.avgBeforeIrr, 'irr')} ← ${formatUnitAmount(op.avgAfterIrr, 'irr')}`
+      : formatUnitAmount(op.avgAfterIrr, 'irr');
+    const goldPnlCell = hasDelta
+      ? (op.deltaGoldEq750 != null
+        ? `<b class="num ${pCls}">${formatGold750Signed(op.deltaGoldEq750, false)}</b><br><small class="num ${pCls}">${fmtSignedIrr(op.deltaPnlIrr)}</small>`
+        : `<b class="num ${pCls}">${fmtSignedIrr(op.deltaPnlIrr)}</b>`)
+      : (op.isDuoVar && op.duoWeightEq750
+        ? `<b class="num ${op.duoWeightEq750 > 0 ? 'd' : 'c'}">${formatGold750Signed(op.duoWeightEq750, false)}</b><br><small>سود وزنی دوطرفه</small>`
+        : `<small class="pnl-open-tag">${escapeHtml(op.reasonLabel)}</small>`);
+    return `<tr>
+      <td data-label="تاریخ / سند" class="num">${toPersianDigits(op.dateIso)}<br><small>سند ${escapeHtml(op.doc)}</small></td>
+      <td data-label="طرف حساب / عملیات"><button type="button" class="link-btn" onclick="navigateTo('person',${op.pid})">${escapeHtml(op.personName)}</button><br><small class="${op.isBuy ? 'd' : 'c'}">${escapeHtml(op.kindLabel)}</small> · <small>${escapeHtml(op.unitName)}</small></td>
+      <td data-label="مقدار و نرخ" class="num"><b>${escapeHtml(op.qtyFmt)}</b><br><small>${rateLine} · کل ${formatUnitAmount(roundMoneyByCurrency(op.totIrr), 'irr')}</small></td>
+      <td data-label="میانگین / مانده باز" class="num"><small>${avgFlow}</small><br><small>مانده: ${escapeHtml(op.netQAfterFmt)}</small></td>
+      <td data-label="سود و زیان (۷۵۰ / مبلغ)">${goldPnlCell}${hasDelta ? `<br><small>${escapeHtml(op.reasonLabel)}</small>` : ''}</td>
+    </tr>`;
+  }).join('');
+
+  h += `<div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div><div class="lbl" style="margin:0">ریز سود و زیان هر معامله و عملیات</div><small>شفافیت کامل نحوه محاسبه سود وزنی (۷۵۰) و مبلغی هر ردیف (جدیدترین بالا${filteredOps.length > 100 ? ` · نمایش ۱۰۰ مورد اخیر از ${toPersianDigits(filteredOps.length)}` : ''})</small></div>
+    </div>
+    <div class="pnl-presets" style="margin-bottom:8px">${opStatusDefs.map(([k, lbl]) => `<button type="button" class="chip${PNL_FILTER.status === k ? ' on' : ''}" onclick="setPnlStatusFilter('${k}')">${lbl}</button>`).join('')}</div>
+    <div class="tbl-wrap"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب / عملیات</th><th>مقدار و نرخ</th><th>میانگین / مانده باز</th><th>سود و زیان (وزن ۷۵۰ / مبلغ)</th></tr></thead><tbody>${opsRowsHtml || '<tr><td colspan="5"><small>عملیاتی مطابق فیلتر انتخابی یافت نشد.</small></td></tr>'}</tbody></table></div>
   </div>`;
 
   if (comp.byPerson.length) {
@@ -1460,7 +1725,7 @@ function renderPositionReportBody() {
     const maxPnlMag = Math.max(1, ...topPeople.map(x => Math.abs(x.realizedIrr)));
     const maxVolMag = Math.max(1, ...topPeople.map(x => x.volumeIrr));
     h += `<div class="card">
-      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">پُرسودترین و پُرحجم‌ترین طرف‌های حساب</div><small>${toPersianDigits(comp.byPerson.length)} طرف معامله</small></div>
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">پُرسودترین و پُرحجم‌ترین طرف‌های حساب (${escapeHtml(rng.label)})</div><small>${toPersianDigits(comp.byPerson.length)} طرف معامله</small></div>
       <div class="fin-bars">
         ${topPeople.map(p => {
           const hasPnl = isSignificantMoney(p.realizedIrr);
@@ -1468,10 +1733,13 @@ function renderPositionReportBody() {
           const baseMax = hasPnl ? maxPnlMag : maxVolMag;
           const pct = Math.min(100, Math.max(4, Math.round((mag / baseMax) * 100)));
           const cls = hasPnl ? pnlCls(p.realizedIrr) : 'ac';
+          const personMainVal = hasGoldRef && p.realizedGoldEq750 != null && hasPnl
+            ? `${formatGold750Signed(p.realizedGoldEq750, false)} <small>(${fmtSignedIrr(p.realizedIrr)})</small>`
+            : `${fmtSignedIrr(p.realizedIrr)}${p.marginPct != null ? ` <small>(${fmtSignedPct(p.marginPct)})</small>` : ''}`;
           return `<button type="button" class="fin-bar-btn" onclick="navigateTo('person',${p.id})">
             <div class="fin-bar-head">
               <span class="fin-bar-name">${escapeHtml(p.name)} <span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(p.roleLabel)}</span></span>
-              <span class="num fin-bar-num ${cls}"><b>${fmtSignedIrr(p.realizedIrr)}</b>${p.marginPct != null ? ` <small>(${fmtSignedPct(p.marginPct)})</small>` : ''}<span class="fin-bar-chev" aria-hidden="true">‹</span></span>
+              <span class="num fin-bar-num ${cls}"><b>${personMainVal}</b><span class="fin-bar-chev" aria-hidden="true">‹</span></span>
             </div>
             <div class="fin-pm-stats">
               <span>${toPersianDigits(p.trades)} معامله</span>
@@ -1485,6 +1753,17 @@ function renderPositionReportBody() {
       </div>
     </div>`;
   }
+
+  // تراز کل طلب و بدهی اشخاص (پوزیشن مغازه)
+  h += '<div class="card"><div class="top" style="margin-bottom:4px"><div class="lbl" style="margin:0">تراز کل طلب و بدهی اشخاص (پوزیشن مغازه)</div><small>شامل اول دوره، خرید/فروش و دریافت/پرداخت</small></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>واحد</th><th>طلب ما</th><th>بدهی ما</th><th>خالص</th><th>ارزش خالص</th></tr></thead><tbody>' +
+    (LEDGER_STATE.units.filter(u => posMap[u[0]]).map(u => {
+      const k = u[0], a = posMap[k][0], b = posMap[k][1], n = a + b, x = n === 0 ? 0 : computeUnitValueIrr(k, n);
+      if (x != null) tv += x;
+      else tn++;
+      return `<tr><td data-label="واحد">${escapeHtml(u[1])}</td><td data-label="طلب ما" class="num d">${formatUnitAmount(a, k)}</td><td data-label="بدهی ما" class="num c">${formatUnitAmount(b, k)}</td><td data-label="خالص" class="num ${n > 0 ? 'd' : n < 0 ? 'c' : ''}">${formatUnitAmount(n, k)} <small>${n > 0 ? 'طلب خالص' : n < 0 ? 'بدهی خالص' : ''}</small></td><td data-label="ارزش خالص" class="num">${x == null ? '<small>بدون نرخ</small>' : formatUnitAmount(roundMoneyByCurrency(x), 'irr') + ' <small>' + sideLabel(x) + '</small>'}</td></tr>`;
+    }).join('') || '<tr><td colspan="5"><small>تراکنشی ثبت نشده.</small></td></tr>');
+
+  h += `</tbody></table></div>${hasAnyMarketRates() ? `<div class="b" style="margin-top:6px"><span>جمع ارزش خالص</span><b class="num ${sideCls(tv)}">${formatUnitAmount(roundMoneyByCurrency(tv), 'irr')} <small>${sideLabel(tv)}</small>${tn ? ` <small>(${formatNum(tn)} واحد بدون نرخ)</small>` : ''}</b></div>` : ''}</div>`;
 
   return h;
 }
@@ -1740,7 +2019,7 @@ function renderDailyReconciliationBody() {
   const netPrefix = isSignificantMoney(rec.cashNetIrr) ? (rec.cashNetIrr > 0 ? '+' : '−') : '';
   return `<div class="card">
     <div class="top" style="margin-bottom:6px">
-      <div class="lbl" style="margin:0">تراز و مغایرت‌گیری روزانه (صندوق، بانک و گاوصندوق)</div>
+      <div class="lbl" style="margin:0">تراز و مغایرت‌گیری روزانه (صندوق هوشمند، بانک و نقدینگی)</div>
       <small class="num">${formatJalaliFull(rec.dayTs)}</small>
     </div>
     <div class="cards" style="margin-bottom:6px">

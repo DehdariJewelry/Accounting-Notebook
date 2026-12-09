@@ -4007,7 +4007,7 @@ test('T42: Smart Safe 8-tab modularization (Overview, آبشده mobile sections
         bullCountAfterDel,
         sum,
         overviewHasTabsRenamed: overviewHtml.includes('>آبشده (') && !overviewHtml.includes('آبشده و انگ'),
-        overviewHasAllSections: ['موجودی کل', 'آبشده', 'سکه (بانکی، غیربانکی، پارسیان)', 'شمش طلا', 'طلای متفرقه', 'نقره (شمش، ساچمه، متفرقه)', 'ارز', 'پول نقد'].every(lbl => overviewHtml.includes(lbl))
+        overviewHasAllSections: ['صندوق هوشمند', 'موجودی کل', 'آبشده', 'سکه (بانکی، غیربانکی، پارسیان)', 'شمش طلا', 'طلا', 'نقره (شمش، ساچمه، متفرقه)', 'ارز', 'پول نقد'].every(lbl => overviewHtml.includes(lbl))
       };
     })();
   `);
@@ -4332,7 +4332,232 @@ test('T44: Cross-version backup compatibility (legacy v1 raw, v1.x signed, multi
   assert.equal(res.mergedPeopleCount, 1);
 });
 
-test('T45: Borderless refined logo (no orange outer ring/frame), distinct pure-orange Light Mode buttons, refreshed PWA icons, and 4-file version sync', () => {
+test('T45: Gold-First PnL engine — Cardex qtyFmt/rateIrr fix, per-trade gold-750 weight, carry-forward date-range filter, silver isolation & UI rendering', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'بنکدار طلا', role: 'banker', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'مشتری نقره', role: 'customer', ob: { st: 'zero' } }
+      ];
+      const d1 = parseJalaliDate('1405/09/01') + 36000000;
+      const d2 = parseJalaliDate('1405/09/10') + 36000000;
+      const d3 = parseJalaliDate('1405/09/15') + 36000000;
+      const mDiv = getMizanDivisor();
+      const m40 = Math.round(40000000 * mDiv);
+      const m50 = Math.round(50000000 * mDiv);
+      const m45 = Math.round(45000000 * mDiv);
+      LEDGER_STATE.rt = { g: m50, ag: 1200000 };
+      LEDGER_STATE.rtTs = d3;
+
+      LEDGER_STATE.tx = [
+        // Day 1: Buy 10g @ 40M/g (400M IRR)
+        { id: 1, g: 1, t: d1, p: 1, k: 'buy', u: 'irr', v: -400000000, d: { it: 'g', q: 10000, m: m40 }, n: 'خرید ۱۰ گرم' },
+        { id: 2, g: 1, t: d1, p: 1, k: 'buy', u: 'g', v: 10000, d: { lg: 1 }, n: 'خرید ۱۰ گرم' },
+        // Day 2: Sell 4g @ 50M/g (200M IRR) -> +40M IRR, at 50M/g = +0.800g 750
+        { id: 3, g: 3, t: d2, p: 1, k: 'sell', u: 'irr', v: 200000000, d: { it: 'g', q: 4000, m: m50 }, n: 'فروش ۴ گرم' },
+        { id: 4, g: 3, t: d2, p: 1, k: 'sell', u: 'g', v: -4000, d: { lg: 1 }, n: 'فروش ۴ گرم' },
+        // Day 3: Sell 6g @ 45M/g (270M IRR) -> +30M IRR, at 45M/g = +0.667g 750
+        { id: 5, g: 5, t: d3, p: 1, k: 'sell', u: 'irr', v: 270000000, d: { it: 'g', q: 6000, m: m45 }, n: 'فروش ۶ گرم' },
+        { id: 6, g: 5, t: d3, p: 1, k: 'sell', u: 'g', v: -6000, d: { lg: 1 }, n: 'فروش ۶ گرم' },
+        // Day 2: Silver buy 100g @ 1M/g (open silver position must NOT pollute gold-750 weight)
+        { id: 7, g: 7, t: d2 + 1000, p: 2, k: 'buy', u: 'irr', v: -100000000, d: { it: 'ag', q: 100000, r: 1000000 }, n: 'خرید نقره' },
+        { id: 8, g: 7, t: d2 + 1000, p: 2, k: 'buy', u: 'ag', v: 100000, d: { lg: 1 }, n: 'خرید نقره' }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. All-time comprehensive PnL & Cardex
+      const allComp = computeComprehensivePnl();
+      const gCardex = computeItemPnlCardex('g');
+
+      // 2. Date-range carry-forward: [1405/09/10 .. 1405/09/12] only includes Day 2 sell (4g @ 50M/g)
+      //    Must carry forward 10g @ 40M/g cost basis from Day 1!
+      const rngComp = computeComprehensivePnl({
+        fromTs: startOfDayTs(d2),
+        toTs: endOfDayTs(parseJalaliDate('1405/09/12')),
+        unitFilter: 'g'
+      });
+
+      // 3. Time series includes gold-750 weight
+      const dailySeries = computePnlTimeSeries('day', 'g');
+
+      // 4. UI rendering check
+      PNL_FILTER = { preset: 'all', from: '', to: '', unit: 'all', status: 'all' };
+      const html = renderPositionReportBody();
+
+      return {
+        allRealizedIrr: allComp.totals.realizedIrr,
+        allRealizedGoldTrade: allComp.totals.realizedGoldAtTradeEq750,
+        allRealizedGoldRef: allComp.totals.realizedGoldEq750,
+        allWinTrades: allComp.totals.winTrades,
+        allGoldNetWeightE: allComp.totals.netWeight.e,
+        cardexLen: gCardex.length,
+        cardex0QtyFmt: gCardex[0]?.qtyFmt,
+        cardex0RateValid: Number.isFinite(gCardex[0]?.rateIrr) && gCardex[0]?.rateIrr === 40000000,
+        cardex1DeltaIrr: gCardex[1]?.deltaPnlIrr,
+        cardex1DeltaGold: gCardex[1]?.deltaGoldEq750,
+        cardex2DeltaIrr: gCardex[2]?.deltaPnlIrr,
+        cardex2DeltaGold: gCardex[2]?.deltaGoldEq750,
+        rngOpsLen: rngComp.operations.length,
+        rngRealizedIrr: rngComp.totals.realizedIrr,
+        rngRealizedGoldTrade: rngComp.totals.realizedGoldAtTradeEq750,
+        rngOpenQty: rngComp.byItem[0]?.netQ,
+        rngAvgPriceIrr: rngComp.byItem[0]?.avgPriceIrr,
+        rngUnrealizedIrr: rngComp.totals.unrealizedIrr,
+        dailyHasGoldEq: dailySeries.some(b => b.pnlGoldEq750 > 0),
+        htmlHasGoldLabel: html.includes('گرم ۷۵۰'),
+        htmlHasFilterBar: html.includes('pnl-filter-bar'),
+        htmlHasStory: html.includes('pnl-story'),
+        htmlHasOpsLedger: html.includes('ریز سود و زیان هر معامله و عملیات')
+      };
+    })();
+  `);
+
+  assert.equal(res.allRealizedIrr, 70000000);
+  assert.equal(res.allRealizedGoldTrade, 1.467);
+  assert.equal(res.allRealizedGoldRef, 1.4);
+  assert.equal(res.allWinTrades, 2);
+  // Gold net weight is 0 (10g bought, 4g+6g sold); 100g silver MUST NOT leak into gold-750 weight!
+  assert.equal(res.allGoldNetWeightE, 0);
+
+  assert.equal(res.cardexLen, 3);
+  assert.ok(res.cardex0QtyFmt && res.cardex0QtyFmt.includes('۱۰'));
+  assert.equal(res.cardex0RateValid, true);
+  assert.equal(res.cardex1DeltaIrr, 40000000);
+  assert.equal(res.cardex1DeltaGold, 0.8);
+  assert.equal(res.cardex2DeltaIrr, 30000000);
+  assert.equal(res.cardex2DeltaGold, 0.667);
+
+  // Date-range carry-forward assertions
+  assert.equal(res.rngOpsLen, 1);
+  assert.equal(res.rngRealizedIrr, 40000000);
+  assert.equal(res.rngRealizedGoldTrade, 0.8);
+  assert.equal(res.rngOpenQty, 6000);
+  assert.equal(res.rngAvgPriceIrr, 40000000);
+  // 6g open @ 40M cost vs 50M market rate = +60,000,000 IRR unrealized
+  assert.equal(res.rngUnrealizedIrr, 60000000);
+
+  assert.equal(res.dailyHasGoldEq, true);
+  assert.equal(res.htmlHasGoldLabel, true);
+  assert.equal(res.htmlHasFilterBar, true);
+  assert.equal(res.htmlHasStory, true);
+  assert.equal(res.htmlHasOpsLedger, true);
+});
+
+test('T46: Multi-row quick repeat/blank buttons, صندوق هوشمند rename (طلا tab), and Gold/Money Profit Ledgers', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [{ id: 1, uid: 'p1', name: 'همکار تست', ob: { st: 'zero' } }];
+      const d1 = parseJalaliDate('1405/09/05') + 36000000;
+      const d2 = parseJalaliDate('1405/09/10') + 36000000;
+      const mDiv = getMizanDivisor();
+      const m50 = Math.round(50000000 * mDiv);
+      LEDGER_STATE.rt = { g: m50 };
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: d1, p: 1, k: 'buy', u: 'irr', v: -400000000, d: { it: 'g', q: 10000, m: Math.round(40000000 * mDiv) }, n: 'خرید' },
+        { id: 2, g: 1, t: d1, p: 1, k: 'buy', u: 'g', v: 10000, d: { lg: 1 }, n: 'خرید' },
+        { id: 3, g: 3, t: d2, p: 1, k: 'sell', u: 'irr', v: 500000000, d: { it: 'g', q: 10000, m: m50 }, n: 'فروش' },
+        { id: 4, g: 3, t: d2, p: 1, k: 'sell', u: 'g', v: -10000, d: { lg: 1 }, n: 'فروش' }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1. Multi-row money buttons
+      openTransactionForm('recv', 1);
+      selectFormUnit('irr');
+      await setIrrEntryMode(true);
+      setMoneyInputRial(byId('mi_q_0'), 25000000);
+      onMultiMoneyInput(byId('mi_q_0'));
+      byId('mi_b_0').value = 'علی رضایی';
+      syncMultiItemsFromDom();
+      duplicateMultiMoneyName(0);
+      const dupNameRow = { amtR: FORM_STATE.multiItems[1].amtR, b: FORM_STATE.multiItems[1].b };
+      addMultiMoneyItem(1);
+      const blankMoneyRow = { amtR: FORM_STATE.multiItems[2].amtR, b: FORM_STATE.multiItems[2].b };
+      addMultiMoneyItem(5);
+      const blank5Last = { len: FORM_STATE.multiItems.length, amtR: FORM_STATE.multiItems[7].amtR, b: FORM_STATE.multiItems[7].b };
+
+      // 2. Multi-row melted gold buttons
+      openTransactionForm('recv', 1);
+      selectFormUnit('g');
+      await setMeltedEntryMode(true);
+      byId('mg_w_0').value = '20';
+      byId('mg_st_0').value = '9001';
+      byId('mg_k_0').value = '750';
+      byId('mg_lab_0').value = 'ری‌گیری تهران';
+      syncMeltedPiecesFromDom();
+      duplicateMeltedPieceMeta(0);
+      const dupMeta = Object.assign({}, FORM_STATE.meltedPieces[1]);
+      duplicateMeltedPieceLab(0);
+      const dupLab = Object.assign({}, FORM_STATE.meltedPieces[1]);
+      addMeltedPieceRow();
+      const blankMelt = Object.assign({}, FORM_STATE.meltedPieces[FORM_STATE.meltedPieces.length - 1]);
+
+      // 3. صندوق هوشمند rename + Gold & Money Profit Ledgers
+      const ledgers = computeSafeProfitLedgers();
+      setSafeTab('misc');
+      setSafeMiscSub('profit');
+      const goldProfitHtml = renderSafeView();
+      setSafeTab('cash');
+      setSafeCashSub('profit');
+      const moneyProfitHtml = renderSafeView();
+
+      return {
+        dupNameRow,
+        blankMoneyRow,
+        blank5Last,
+        dupMeta,
+        dupLab,
+        blankMelt,
+        goldNetEq750: ledgers.gold.netEq750,
+        goldCount: ledgers.gold.count,
+        moneyNetIrr: ledgers.money.netIrr,
+        moneyCount: ledgers.money.count,
+        hasSmartSafeTitle: goldProfitHtml.includes('<h2>صندوق هوشمند</h2>') && !goldProfitHtml.includes('گاوصندوق'),
+        hasGoldTabRenamed: goldProfitHtml.includes('>طلا (') && !goldProfitHtml.includes('طلای متفرقه'),
+        hasGoldProfitSection: goldProfitHtml.includes('تاریخچه سودهای وزنی طلا') && goldProfitHtml.includes('همکار تست'),
+        hasMoneyProfitSection: moneyProfitHtml.includes('تاریخچه سودهای پولی') && moneyProfitHtml.includes('همکار تست')
+      };
+    })();
+  `);
+
+  assert.equal(res.dupNameRow.amtR, 0);
+  assert.equal(res.dupNameRow.b, 'علی رضایی');
+  assert.equal(res.blankMoneyRow.amtR, 0);
+  assert.equal(res.blankMoneyRow.b, '');
+  assert.equal(res.blank5Last.len, 8);
+  assert.equal(res.blank5Last.amtR, 0);
+  assert.equal(res.blank5Last.b, '');
+
+  assert.equal(res.dupMeta.w, '');
+  assert.equal(res.dupMeta.k, '');
+  assert.equal(res.dupMeta.st, '9001');
+  assert.equal(res.dupMeta.lab, 'ری‌گیری تهران');
+  assert.equal(res.dupLab.w, '');
+  assert.equal(res.dupLab.st, '');
+  assert.equal(res.dupLab.k, '');
+  assert.equal(res.dupLab.lab, 'ری‌گیری تهران');
+  assert.equal(res.blankMelt.w, '');
+  assert.equal(res.blankMelt.st, '');
+  assert.equal(res.blankMelt.k, '');
+  assert.equal(res.blankMelt.lab, '');
+
+  // Bought 10g @ 40M, sold 10g @ 50M -> +100M IRR profit = +2.000g 750 at 50M/g
+  assert.equal(res.goldNetEq750, 2);
+  assert.equal(res.goldCount, 1);
+  assert.equal(res.moneyNetIrr, 100000000);
+  assert.equal(res.moneyCount, 1);
+  assert.equal(res.hasSmartSafeTitle, true);
+  assert.equal(res.hasGoldTabRenamed, true);
+  assert.equal(res.hasGoldProfitSection, true);
+  assert.equal(res.hasMoneyProfitSection, true);
+});
+
+test('T47: Borderless refined logo (no orange outer ring/frame), distinct pure-orange Light Mode buttons, refreshed PWA icons, and 4-file version sync', () => {
   const rootDir = path.resolve(__dirname, '..');
   const iconSvg = fs.readFileSync(path.join(rootDir, 'public/icon.svg'), 'utf8');
   const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
@@ -4384,7 +4609,7 @@ test('T45: Borderless refined logo (no orange outer ring/frame), distinct pure-o
   assert.equal(notes[0]?.version, `v${ver}`);
 });
 
-test('T46: Light Mode header bar harmony, Dark Mode preservation, critical splash CSS, and glitch-free entrance', () => {
+test('T48: Light Mode header bar harmony, Dark Mode preservation, critical splash CSS, and glitch-free entrance', () => {
   const rootDir = path.resolve(__dirname, '..');
   const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
   const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
@@ -4417,3 +4642,122 @@ test('T46: Light Mode header bar harmony, Dark Mode preservation, critical splas
   assert.ok(appTsx.includes("import LedgerFrame from './components/LedgerFrame'") && !appTsx.includes('LedgerFrameFallback'));
   assert.ok(indexCss.includes('gl-logo-3d-float 3.4s ease-in-out 680ms infinite'));
 });
+
+test('T49: Instant balance toggle has distinct active/inactive states and exports support non-zero-only filtering without settled zero items', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irt';
+      LEDGER_STATE.people = [
+        { id: 1, name: 'صادق امیری', ob: { st: 'ok' } },
+        { id: 2, name: 'مریم کاظمی', ob: { st: 'ok' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.tx = [
+        { id: 1, g: 1, t: 5000, k: 'buy', p: 1, u: 'g', v: 12000, d: {} },
+        { id: 2, g: 1, t: 5001, k: 'buy', p: 1, u: 'irr', v: -850000000, d: {} },
+        { id: 3, g: 2, t: 5002, k: 'sell', p: 1, u: 'cb2', v: -3, d: {} },
+        { id: 4, g: 3, t: 5003, k: 'recv', p: 1, u: 'cb2', v: 3, d: {} },
+        { id: 5, g: 4, t: 5004, k: 'pay', p: 2, u: 'g', v: 5000, d: {} },
+        { id: 6, g: 5, t: 5005, k: 'recv', p: 2, u: 'g', v: -5000, d: {} }
+      ];
+
+      // 1. Toggle ON vs OFF HTML in renderStatementView & renderPersonStatementView
+      STMT_TAB_BALANCE_ONLY = false;
+      const stmtOffHtml = renderStatementView();
+      STMT_TAB_BALANCE_ONLY = true;
+      STMT_SELECTED_PID = 1;
+      const stmtOnHtml = renderStatementView();
+
+      ACTIVE_PERSON_ID = 1;
+      STATEMENT_BALANCE_ONLY = false;
+      const pstOffHtml = renderPersonStatementView();
+      STATEMENT_BALANCE_ONLY = true;
+      const pstOnHtml = renderPersonStatementView();
+
+      // 2. buildPersonInstantBalanceReport: all items vs nonZeroOnly items
+      const fullInst = buildPersonInstantBalanceReport(1);
+      const nzInst = buildPersonInstantBalanceReport(1, { nonZeroOnly: true });
+      const nzCsv = nzInst.csv();
+      const nzTxt = renderReportTxt(nzInst);
+
+      // 3. Fully settled person with nonZeroOnly:true
+      const settledNz = buildPersonInstantBalanceReport(2, { nonZeroOnly: true });
+      const settledCsv = settledNz.csv();
+
+      // 4. buildPersonStatementReport with nonZeroOnly excludes settled-to-zero unit (cb2) from summary & trial CSV
+      const fullStmt = buildPersonStatementReport(1, 0, Infinity);
+      const nzStmt = buildPersonStatementReport(1, 0, Infinity, { nonZeroOnly: true });
+      const fullTrialUnits = fullStmt.csv().filter(r => r[7] === 'جمع گردش و مانده پایان').map(r => r[8]);
+      const nzTrialUnits = nzStmt.csv().filter(r => r[7] === 'جمع گردش و مانده پایان').map(r => r[8]);
+
+      // 5. Export confirm dialog checkbox & exportActiveReport rebuilds with nonZeroOnly=true
+      let exportedDoc = null;
+      const origExportDoc = exportReportDocument;
+      exportReportDocument = (doc, _fmt, _base) => { exportedDoc = doc; return Promise.resolve(); };
+      const origShowConfirmHtml = showConfirmHtml;
+      let dialogHtmlSeen = '';
+      showConfirmHtml = (html, _lbl, onBeforeOk) => {
+        dialogHtmlSeen = html;
+        if (typeof onBeforeOk === 'function') {
+          onBeforeOk({ querySelector: sel => (sel === '#ex_nonzero_only' ? { checked: true } : null) }, true);
+        }
+        return Promise.resolve(true);
+      };
+      EXPORT_NONZERO_ONLY = false;
+      ACTIVE_PERSON_ID = 1;
+      STATEMENT_BALANCE_ONLY = true;
+      renderPersonStatementView();
+      await exportActiveReport('txt');
+      const exportResultNonZeroAfter = EXPORT_NONZERO_ONLY;
+      showConfirmHtml = origShowConfirmHtml;
+      exportReportDocument = origExportDoc;
+
+      return {
+        stmtOffHasInactive: stmtOffHtml.includes('aria-pressed="false"') && stmtOffHtml.includes('نمایش مانده لحظه‌ای') && stmtOffHtml.includes('غیرفعال'),
+        stmtOnHasActive: stmtOnHtml.includes('stmt-bal-tog on') && stmtOnHtml.includes('aria-pressed="true"') && stmtOnHtml.includes('✓ فعال'),
+        stmtOnHasToolbarFilter: stmtOnHtml.includes('ex_bar_nonzero'),
+        pstOffHasInactive: pstOffHtml.includes('aria-pressed="false"') && pstOffHtml.includes('غیرفعال') && pstOffHtml.includes('ex_bar_nonzero'),
+        pstOnHasActive: pstOnHtml.includes('stmt-bal-tog on') && pstOnHtml.includes('aria-pressed="true"') && pstOnHtml.includes('✓ فعال'),
+        fullInstRowCount: fullInst.blocks.find(b => b.t === 'tbl').rows.length,
+        nzInstRowCount: nzInst.blocks.find(b => b.t === 'tbl').rows.length,
+        nzCsvRowCount: nzCsv.length - 1,
+        nzTxtHasZeroSettled: nzTxt.includes('تسویه (۰)'),
+        nzTxtHasSettledCoin: nzTxt.includes('نیم بانکی'),
+        nzTxtHasDebtGold: nzTxt.includes('طلا (آبشده ۷۵۰)'),
+        settledHasNoTable: !settledNz.blocks.some(b => b.t === 'tbl'),
+        settledHasMsg: settledNz.blocks.some(b => b.t === 'p' && b.x.includes('تسویه‌شده')),
+        settledCsvCount: settledCsv.length - 1,
+        fullTrialHasCoin: fullTrialUnits.includes('نیم بانکی'),
+        nzTrialHasCoin: nzTrialUnits.includes('نیم بانکی'),
+        nzTrialHasGold: nzTrialUnits.includes('آبشده'),
+        dialogHasCheckbox: dialogHtmlSeen.includes('ex_nonzero_only') && dialogHtmlSeen.includes('فقط کالاهای دارای مانده'),
+        exportResultNonZeroAfter,
+        exportedDocRows: exportedDoc ? exportedDoc.blocks.find(b => b.t === 'tbl').rows.length : -1
+      };
+    })();
+  `);
+
+  assert.equal(res.stmtOffHasInactive, true);
+  assert.equal(res.stmtOnHasActive, true);
+  assert.equal(res.stmtOnHasToolbarFilter, true);
+  assert.equal(res.pstOffHasInactive, true);
+  assert.equal(res.pstOnHasActive, true);
+  assert.equal(res.fullInstRowCount, 17);
+  assert.equal(res.nzInstRowCount, 2);
+  assert.equal(res.nzCsvRowCount, 2);
+  assert.equal(res.nzTxtHasZeroSettled, false);
+  assert.equal(res.nzTxtHasSettledCoin, false);
+  assert.equal(res.nzTxtHasDebtGold, true);
+  assert.equal(res.settledHasNoTable, true);
+  assert.equal(res.settledHasMsg, true);
+  assert.equal(res.settledCsvCount, 1);
+  assert.equal(res.fullTrialHasCoin, true);
+  assert.equal(res.nzTrialHasCoin, false);
+  assert.equal(res.nzTrialHasGold, true);
+  assert.equal(res.dialogHasCheckbox, true);
+  assert.equal(res.exportResultNonZeroAfter, true);
+  assert.equal(res.exportedDocRows, 2);
+});
+

@@ -1,9 +1,11 @@
-// ================= گاوصندوق هوشمند، تفکیک کالاها، رهگیری آبشده و شمش، و پیشنهاد ترکیب =================
+// ================= صندوق هوشمند، تفکیک کالاها، رهگیری آبشده و شمش، و پیشنهاد ترکیب =================
 let SAFE_TAB = 'overview';
 let SAFE_MELTED_SECTION = 'stock';
 let SAFE_MELTED_HIST_FILTER = 'all';
 let SAFE_COIN_SUB = 'all';
 let SAFE_SILVER_SUB = 'all';
+let SAFE_MISC_SUB = 'stock';
+let SAFE_CASH_SUB = 'stock';
 let SAFE_SEARCH_Q = '';
 let SAFE_ONLY_IN_STOCK = true;
 let SAFE_FINDER_TARGET = '';
@@ -42,6 +44,116 @@ function setSafeCoinSub(sub) {
 function setSafeSilverSub(sub) {
   SAFE_SILVER_SUB = ['all', 'agb', 'ag', 'agm'].includes(sub) ? sub : 'all';
   renderApp();
+}
+
+function setSafeMiscSub(sub) {
+  SAFE_MISC_SUB = ['stock', 'profit'].includes(sub) ? sub : 'stock';
+  renderApp();
+}
+
+function setSafeCashSub(sub) {
+  SAFE_CASH_SUB = ['stock', 'profit'].includes(sub) ? sub : 'stock';
+  renderApp();
+}
+
+function computeSafeProfitLedgers() {
+  const goldEntries = [];
+  const moneyEntries = [];
+  let goldGain = 0, goldLoss = 0;
+  let moneyGain = 0, moneyLoss = 0;
+
+  if (typeof computeComprehensivePnl === 'function') {
+    const comp = computeComprehensivePnl();
+    const ops = Array.isArray(comp.operations) ? comp.operations : [];
+    ops.forEach(op => {
+      const hasMoneyDelta = op.closedQ > 0 && isSignificantMoney(op.deltaPnlIrr);
+      const hasGoldDelta = hasMoneyDelta && op.deltaGoldEq750 != null && Math.abs(op.deltaGoldEq750) >= 0.0005;
+      const hasDuoGold = !!(op.isDuoVar && op.duoWeightEq750 && Math.abs(op.duoWeightEq750) >= 0.0005);
+
+      if (hasDuoGold) {
+        const gVal = Math.round(op.duoWeightEq750 * 1000) / 1000;
+        if (gVal > 0) goldGain += gVal;
+        else goldLoss += Math.abs(gVal);
+        goldEntries.push({
+          id: op.id,
+          doc: op.doc,
+          t: op.t,
+          dateIso: op.dateIso,
+          pid: op.pid,
+          personName: op.personName,
+          unitName: op.unitName,
+          kindLabel: op.kindLabel,
+          qtyFmt: op.qtyFmt,
+          rateIrr: op.rateIrr,
+          mazanehIrr: op.mazanehIrr,
+          goldEq750: gVal,
+          irrEq: op.deltaPnlIrr || 0,
+          source: 'duo_direct',
+          reasonLabel: 'سود وزنی مستقیم (دوطرفه متغیر)'
+        });
+      }
+      if (hasGoldDelta) {
+        const gVal = Math.round(op.deltaGoldEq750 * 1000) / 1000;
+        if (gVal > 0) goldGain += gVal;
+        else goldLoss += Math.abs(gVal);
+        goldEntries.push({
+          id: op.id,
+          doc: op.doc,
+          t: op.t,
+          dateIso: op.dateIso,
+          pid: op.pid,
+          personName: op.personName,
+          unitName: op.unitName,
+          kindLabel: op.kindLabel,
+          qtyFmt: op.qtyFmt,
+          rateIrr: op.rateIrr,
+          mazanehIrr: op.mazanehIrr,
+          goldEq750: gVal,
+          irrEq: op.deltaPnlIrr,
+          source: 'realized',
+          reasonLabel: op.reasonLabel
+        });
+      }
+      if (hasMoneyDelta) {
+        const mVal = Math.round(op.deltaPnlIrr);
+        if (mVal > 0) moneyGain += mVal;
+        else moneyLoss += Math.abs(mVal);
+        moneyEntries.push({
+          id: op.id,
+          doc: op.doc,
+          t: op.t,
+          dateIso: op.dateIso,
+          pid: op.pid,
+          personName: op.personName,
+          unitName: op.unitName,
+          kindLabel: op.kindLabel,
+          qtyFmt: op.qtyFmt,
+          rateIrr: op.rateIrr,
+          mazanehIrr: op.mazanehIrr,
+          deltaIrr: mVal,
+          goldEq750: op.deltaGoldEq750,
+          reasonLabel: op.reasonLabel
+        });
+      }
+    });
+  }
+
+  return {
+    gold: {
+      entries: goldEntries,
+      count: goldEntries.length,
+      gainEq750: Math.round(goldGain * 1000) / 1000,
+      lossEq750: Math.round(goldLoss * 1000) / 1000,
+      netEq750: Math.round((goldGain - goldLoss) * 1000) / 1000
+    },
+    money: {
+      entries: moneyEntries,
+      count: moneyEntries.length,
+      gainIrr: Math.round(moneyGain),
+      lossIrr: Math.round(moneyLoss),
+      netIrr: Math.round(moneyGain - moneyLoss)
+    }
+  };
 }
 
 function normalizeLabName(lab) {
@@ -561,7 +673,7 @@ function findBestMeltedCombinations(pieces, target750, opts) {
   return top.map(({ absDiffMg, ...rest }) => rest);
 }
 
-// ================= مدیریت وضعیت گاوصندوق و عملیات کالاها =================
+// ================= مدیریت وضعیت صندوق هوشمند و عملیات کالاها =================
 function ensureSafeState() {
   if (!LEDGER_STATE.safe || typeof LEDGER_STATE.safe !== 'object') {
     LEDGER_STATE.safe = { goods: [], melted: [], bullions: [] };
@@ -732,7 +844,7 @@ function computeSafeInventorySummary() {
   const totalGoldScaleW = Math.round((inv.totals.totalScaleW + coinTotalWeight + bullScaleW + miscScaleW) * 1000) / 1000;
   const totalGoldEq750 = Math.round((inv.totals.totalEq750 + coinTotalEq750 + bullEq750 + miscEq750) * 1000) / 1000;
 
-  // ارزش‌گذاری تقریبی کل گاوصندوق بر اساس نرخ روز ثبت‌شده
+  // ارزش‌گذاری تقریبی کل صندوق هوشمند بر اساس نرخ روز ثبت‌شده
   let estimatedValIrr = totalCashRial;
   let unpricedCount = 0;
   let pricedAny = totalCashRial > 0;
@@ -823,7 +935,7 @@ function computeSafeInventorySummary() {
   };
 }
 
-// ================= ثبت، ویرایش و حذف آبشده در گاوصندوق =================
+// ================= ثبت، ویرایش و حذف آبشده در صندوق هوشمند =================
 function addSafeMeltedPiece() {
   const w = parseNumber(byId('sm_w') ? byId('sm_w').value : '');
   const k = parseNumber(byId('sm_k') ? byId('sm_k').value : '');
@@ -850,9 +962,9 @@ function addSafeMeltedPiece() {
     ts: now,
     mt: now
   });
-  appendAuditLog(`افزودن آبشده به گاوصندوق · انگ ${st} (${lab}) · ترازو ${formatNum(w)} گرم · عیار ${formatNum(k)} · معادل ۷۵۰: ${formatNum(eq)} گرم`);
+  appendAuditLog(`افزودن آبشده به صندوق هوشمند · انگ ${st} (${lab}) · ترازو ${formatNum(w)} گرم · عیار ${formatNum(k)} · معادل ۷۵۰: ${formatNum(eq)} گرم`);
   saveLedger();
-  if (typeof toast === 'function') toast('قطعه آبشده به گاوصندوق اضافه شد.');
+  if (typeof toast === 'function') toast('قطعه آبشده به صندوق هوشمند اضافه شد.');
   SAFE_MELTED_SECTION = 'stock';
   renderApp();
 }
@@ -897,9 +1009,9 @@ async function editSafeMeltedPiece(id) {
   freshItem.note = note;
   freshItem.mt = Date.now();
 
-  appendAuditLog(`ویرایش آبشده در گاوصندوق · انگ ${st} (${lab}) · ترازو ${formatNum(freshItem.w)} گرم · عیار ${formatNum(freshItem.k)} · معادل ۷۵۰: ${formatNum(freshItem.eq)} گرم`);
+  appendAuditLog(`ویرایش آبشده در صندوق هوشمند · انگ ${st} (${lab}) · ترازو ${formatNum(freshItem.w)} گرم · عیار ${formatNum(freshItem.k)} · معادل ۷۵۰: ${formatNum(freshItem.eq)} گرم`);
   saveLedger();
-  if (typeof toast === 'function') toast('مشخصات قطعه آبشده در گاوصندوق ویرایش شد.');
+  if (typeof toast === 'function') toast('مشخصات قطعه آبشده در صندوق هوشمند ویرایش شد.');
   renderApp();
 }
 
@@ -908,14 +1020,14 @@ async function deleteSafeMeltedPiece(safeId) {
   const idx = safe.melted.findIndex(x => x.id === safeId);
   if (idx < 0) return;
   const p = safe.melted[idx];
-  if (!await showConfirm(`حذف قطعه آبشده دستی از گاوصندوق؟\nانگ ${p.st} (${p.lab}) · وزن ترازو ${formatNum(p.w)} گرم · عیار ${formatNum(p.k)}`)) return;
+  if (!await showConfirm(`حذف قطعه آبشده دستی از صندوق هوشمند؟\nانگ ${p.st} (${p.lab}) · وزن ترازو ${formatNum(p.w)} گرم · عیار ${formatNum(p.k)}`)) return;
   safe.melted.splice(idx, 1);
-  appendAuditLog(`حذف آبشده از گاوصندوق · انگ ${p.st} (${p.lab}) · ${formatNum(p.w)} گرم`);
+  appendAuditLog(`حذف آبشده از صندوق هوشمند · انگ ${p.st} (${p.lab}) · ${formatNum(p.w)} گرم`);
   saveLedger();
   renderApp();
 }
 
-// ================= ثبت، ویرایش و حذف شمش طلا در گاوصندوق =================
+// ================= ثبت، ویرایش و حذف شمش طلا در صندوق هوشمند =================
 function setSafeBullionWeightPreset(w) {
   const el = byId('sb_w');
   if (!el) return;
@@ -984,9 +1096,9 @@ function addSafeBullionItem() {
       mt: now
     });
   }
-  appendAuditLog(`افزودن شمش به گاوصندوق · ${maker} · ${toPersianDigits(c)} × ${formatNum(bw)} گرم · عیار ${formatNum(bk)} · معادل ۷۵۰: ${formatNum(eq)} گرم`);
+  appendAuditLog(`افزودن شمش به صندوق هوشمند · ${maker} · ${toPersianDigits(c)} × ${formatNum(bw)} گرم · عیار ${formatNum(bk)} · معادل ۷۵۰: ${formatNum(eq)} گرم`);
   saveLedger();
-  if (typeof toast === 'function') toast('شمش در گاوصندوق ثبت شد.');
+  if (typeof toast === 'function') toast('شمش در صندوق هوشمند ثبت شد.');
   renderApp();
 }
 
@@ -1030,7 +1142,7 @@ async function editSafeBullionItem(id) {
   freshItem.eq = calcMeltedEq750(freshItem.c * freshItem.w, freshItem.k);
   freshItem.mt = Date.now();
 
-  appendAuditLog(`ویرایش شمش در گاوصندوق · ${maker} · ${toPersianDigits(freshItem.c)} × ${formatNum(freshItem.w)} گرم · عیار ${formatNum(freshItem.k)}`);
+  appendAuditLog(`ویرایش شمش در صندوق هوشمند · ${maker} · ${toPersianDigits(freshItem.c)} × ${formatNum(freshItem.w)} گرم · عیار ${formatNum(freshItem.k)}`);
   saveLedger();
   if (typeof toast === 'function') toast('مشخصات شمش ویرایش شد.');
   renderApp();
@@ -1041,14 +1153,14 @@ async function deleteSafeBullionItem(id) {
   const idx = safe.bullions.findIndex(x => x.id === id);
   if (idx < 0) return;
   const b = safe.bullions[idx];
-  if (!await showConfirm(`حذف شمش «${b.maker || 'بدون سازنده'}» (${toPersianDigits(b.c || 1)} × ${formatNum(b.w)} گرم · عیار ${formatNum(b.k)}) از گاوصندوق؟`)) return;
+  if (!await showConfirm(`حذف شمش «${b.maker || 'بدون سازنده'}» (${toPersianDigits(b.c || 1)} × ${formatNum(b.w)} گرم · عیار ${formatNum(b.k)}) از صندوق هوشمند؟`)) return;
   safe.bullions.splice(idx, 1);
-  appendAuditLog(`حذف شمش از گاوصندوق · ${b.maker} · ${toPersianDigits(b.c || 1)} × ${formatNum(b.w)} گرم`);
+  appendAuditLog(`حذف شمش از صندوق هوشمند · ${b.maker} · ${toPersianDigits(b.c || 1)} × ${formatNum(b.w)} گرم`);
   saveLedger();
   renderApp();
 }
 
-// ================= ثبت، ویرایش و حذف کالاهای عمومی گاوصندوق =================
+// ================= ثبت، ویرایش و حذف کالاهای عمومی صندوق هوشمند =================
 function upsertSafeGoodEntry(opts) {
   const u = opts.u;
   const note = String(opts.note || '').replace(/[<>&"`']/g, '').trim().slice(0, 80);
@@ -1103,9 +1215,9 @@ function upsertSafeGoodEntry(opts) {
   const logAmt = u === 'irr'
     ? formatUnitAmount(cleanQty, 'irr')
     : `${formatNum(cleanQty)} ${getUnitMeta(u)[2] || ''}`.trim();
-  appendAuditLog(`به‌روزرسانی موجودی گاوصندوق · ${u === 'irr' ? 'پول نقد (ریال/تومان)' : getUnitMeta(u)[1]}: ${logAmt}`);
+  appendAuditLog(`به‌روزرسانی موجودی صندوق هوشمند · ${u === 'irr' ? 'پول نقد (ریال/تومان)' : getUnitMeta(u)[1]}: ${logAmt}`);
   saveLedger();
-  if (typeof toast === 'function') toast('موجودی کالا در گاوصندوق ذخیره شد.');
+  if (typeof toast === 'function') toast('موجودی کالا در صندوق هوشمند ذخیره شد.');
   renderApp();
   return true;
 }
@@ -1392,7 +1504,7 @@ async function deleteSafeGoodItem(id) {
   if (!item) return;
   const amtTxt = item.u === 'irr' ? formatUnitAmount(item.qty, 'irr') : formatNum(item.qty);
   const titleTxt = item.u === 'irr' ? 'پول نقد (ریال/تومان)' : getUnitMeta(item.u)[1];
-  if (!await showConfirm(`حذف «${titleTxt}» (${amtTxt}) از گاوصندوق؟`)) return;
+  if (!await showConfirm(`حذف «${titleTxt}» (${amtTxt}) از صندوق هوشمند؟`)) return;
   safe.goods = safe.goods.filter(x => x.id !== id);
   saveLedger();
   renderApp();
@@ -1408,13 +1520,13 @@ function runSafeCombinationFinder() {
   if (!box) return;
   if (!(target > 0)) {
     SAFE_LAST_COMBOS = [];
-    box.innerHTML = '<small class="hint">وزن معادل ۷۵۰ درخواستی (مثلاً ۲۵/۳۰۰ یا ۳۵/۶۲۰ گرم) را وارد کنید تا نزدیک‌ترین ترکیب از قطعات آبشده گاوصندوق محاسبه شود.</small>';
+    box.innerHTML = '<small class="hint">وزن معادل ۷۵۰ درخواستی (مثلاً ۲۵/۳۰۰ یا ۳۵/۶۲۰ گرم) را وارد کنید تا نزدیک‌ترین ترکیب از قطعات آبشده صندوق هوشمند محاسبه شود.</small>';
     return;
   }
   const inv = computeMeltedInventory();
   if (!inv.availablePieces.length) {
     SAFE_LAST_COMBOS = [];
-    box.innerHTML = '<small class="c">هیچ قطعه آبشده‌ای در گاوصندوق موجود نیست. ابتدا قطعات خود را ثبت یا دریافت کنید.</small>';
+    box.innerHTML = '<small class="c">هیچ قطعه آبشده‌ای در صندوق هوشمند موجود نیست. ابتدا قطعات خود را ثبت یا دریافت کنید.</small>';
     return;
   }
   const combos = findBestMeltedCombinations(inv.availablePieces, target, { maxResults: 5, noOver: SAFE_FINDER_NO_OVER });
@@ -1498,7 +1610,7 @@ function payWithMeltedPieces(piecesList) {
 function openSafeMeltedPickerModal() {
   const inv = computeMeltedInventory();
   if (!inv.availablePieces.length) {
-    return showAlert('در حال حاضر هیچ قطعه آبشده موجودی در گاوصندوق ثبت نشده است.');
+    return showAlert('در حال حاضر هیچ قطعه آبشده موجودی در صندوق هوشمند ثبت نشده است.');
   }
   const items = inv.availablePieces;
   const rowsHtml = items.map((p, idx) => `<label class="sf-pick-row">
@@ -1515,7 +1627,7 @@ function openSafeMeltedPickerModal() {
   m._pieces = items;
   m.innerHTML = `<div class="md" style="max-width:520px">
     <div class="top" style="margin-bottom:6px">
-      <h3 style="margin:0">انتخاب قطعه آبشده از گاوصندوق</h3>
+      <h3 style="margin:0">انتخاب قطعه آبشده از صندوق هوشمند</h3>
       <button type="button" class="sm" id="no">بستن</button>
     </div>
     <small class="hint" style="display:block;margin-bottom:8px">یک یا چند قطعه را انتخاب کنید تا مستقیم در فرم پرداخت بنشیند.</small>
@@ -1630,7 +1742,7 @@ function buildSafeMeltedLotsHtml(inv) {
             eq: p.eq,
             safeId: p.safeId || ''
           }) - 1;
-          const srcTxt = p.src === 'safe' ? 'ثبت دستی گاوصندوق' : ('دریافت از ' + getPersonName(p.pid));
+          const srcTxt = p.src === 'safe' ? 'ثبت دستی صندوق هوشمند' : ('دریافت از ' + getPersonName(p.pid));
           const dtTxt = p.ts ? toPersianDigits(formatJalaliIso(p.ts)) : '';
           return `<div class="safe-piece-item">
             <div class="safe-piece-top">
@@ -1648,7 +1760,7 @@ function buildSafeMeltedLotsHtml(inv) {
     const histHtml = `<details class="sf-hist-acc">
       <summary>تاریخچه این انگ (${toPersianDigits(lot.history.length)} رویداد)</summary>
       <div style="margin-top:6px">${lot.history.map(h => {
-        const typeLbl = h.type === 'safe' ? 'موجودی دستی گاوصندوق' : (h.type === 'recv' ? 'دریافت از ' + getPersonName(h.pid) : 'پرداخت به ' + getPersonName(h.pid));
+        const typeLbl = h.type === 'safe' ? 'موجودی دستی صندوق هوشمند' : (h.type === 'recv' ? 'دریافت از ' + getPersonName(h.pid) : 'پرداخت به ' + getPersonName(h.pid));
         const cls = h.type === 'pay' ? 'c' : 'd';
         const dt = h.ts ? toPersianDigits(formatJalaliIso(h.ts)) : '';
         return `<div class="safe-hist-row">
@@ -1734,7 +1846,7 @@ function buildSafeMeltedHistoryHtml(inv) {
     if (SAFE_MELTED_HIST_FILTER === 'in' && h.type === 'pay') return false;
     if (SAFE_MELTED_HIST_FILTER === 'out' && h.type !== 'pay') return false;
     if (!qNorm) return true;
-    const pName = h.pid ? getPersonName(h.pid) : 'موجودی دستی گاوصندوق';
+    const pName = h.pid ? getPersonName(h.pid) : 'موجودی دستی صندوق هوشمند';
     const hay = normalizeSearchText([h.st, h.lab, String(h.k), String(h.w), h.doc, pName, h.note].filter(Boolean).join(' '));
     return hay.includes(qNorm);
   });
@@ -1751,7 +1863,7 @@ function buildSafeMeltedHistoryHtml(inv) {
       const isOut = h.type === 'pay';
       const cls = isOut ? 'c' : 'd';
       const typeLbl = h.type === 'safe'
-        ? 'افزودن دستی به گاوصندوق'
+        ? 'افزودن دستی به صندوق هوشمند'
         : (h.type === 'recv' ? 'دریافت از ' + getPersonName(h.pid) : 'پرداخت به ' + getPersonName(h.pid));
       const dt = h.ts ? toPersianDigits(formatJalaliDateTime(h.ts)) : '';
       return `<div class="safe-hist-row">
@@ -1847,7 +1959,7 @@ function onSafeGoodUnitChange() {
   }
 }
 
-// ================= رندر تب‌های ۸گانه گاوصندوق هوشمند =================
+// ================= رندر تب‌های ۸گانه صندوق هوشمند =================
 function renderSafeOverviewTab(sum) {
   const dp = getDisplayDecimals();
   const fmtG = n => n.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp }) + ' گرم';
@@ -1858,12 +1970,12 @@ function renderSafeOverviewTab(sum) {
         ${sum.totals.unpricedCount ? `<button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">ثبت نرخ برای ${toPersianDigits(sum.totals.unpricedCount)} قلم دیگر</button>` : ''}
       </div>`
     : `<div class="safe-ov-val">
-        <small class="hint" style="margin:0">برای مشاهده ارزش ریالی لحظه‌ای موجودی گاوصندوق، نرخ روز را در تنظیمات ثبت کنید.</small>
+        <small class="hint" style="margin:0">برای مشاهده ارزش ریالی لحظه‌ای موجودی صندوق هوشمند، نرخ روز را در تنظیمات ثبت کنید.</small>
         <button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">تنظیم نرخ روز</button>
       </div>`;
 
   const topCard = `<div class="card">
-    <div class="lbl">نمای تفکیکی کل موجودی گاوصندوق</div>
+    <div class="lbl">نمای تفکیکی کل موجودی صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
       <div class="kpi2-box"><small>جمع کل طلا (معادل ۷۵۰)</small><b class="num" style="color:var(--ac)">${fmtG(sum.totals.totalGoldEq750)}</b><small class="num">وزن ترازو: ${formatNum(sum.totals.totalGoldScaleW)} گرم</small></div>
       <div class="kpi2-box"><small>جمع کل نقره (معادل ۹۹۹)</small><b class="num">${fmtG(sum.totals.totalSilverEq999)}</b><small class="num">وزن ترازو: ${formatNum(sum.totals.totalSilverScaleW)} گرم</small></div>
@@ -1905,11 +2017,24 @@ function renderSafeOverviewTab(sum) {
        ${sum.bullions.items.slice(0, 4).map(b => `<div class="safe-ov-mini"><span>${escapeHtml(b.maker || 'شمش')} · عیار ${toPersianDigits(b.k)}</span><span class="num">${toPersianDigits(b.c || 1)} × ${formatNum(b.w)} گرم</span></div>`).join('')}`
     : '';
 
-  // ۴. طلای متفرقه
-  const miscRows = sum.misc.count
+  const profLedgers = computeSafeProfitLedgers();
+  const fmtGoldSign = g => {
+    if (!Number.isFinite(g) || Math.abs(g) < 0.0005) return '۰ گرم ۷۵۰';
+    return `\u2066${g > 0 ? '+' : '−'}${formatNum(Math.abs(g))}\u2069 گرم ۷۵۰`;
+  };
+  const fmtIrrSign = v => {
+    const rv = roundMoneyByCurrency(v);
+    const sig = isSignificantMoney(v);
+    return `\u2066${sig ? (rv > 0 ? '+' : '−') : ''}${formatUnitAmount(rv, 'irr')}\u2069`;
+  };
+
+  // ۴. طلا
+  const miscRows = (sum.misc.count
     ? `<div class="b"><span>وزن ترازو (${toPersianDigits(sum.misc.count)} ردیف)</span><b class="num">${formatNum(sum.misc.totalScaleW)} گرم</b></div>
        <div class="b"><span>معادل ۷۵۰</span><b class="num">${fmtG(sum.misc.totalEq750)}</b></div>`
-    : '';
+    : '') + (profLedgers.gold.count
+    ? `<div class="b"><span>سود وزنی ثبت‌شده (${toPersianDigits(profLedgers.gold.count)} معامله)</span><b class="num ${profLedgers.gold.netEq750 > 0 ? 'd' : profLedgers.gold.netEq750 < 0 ? 'c' : ''}">${fmtGoldSign(profLedgers.gold.netEq750)}</b></div>`
+    : '');
 
   // ۵. نقره (شمش، ساچمه، متفرقه)
   const silverRows = sum.silver.rowCount
@@ -1924,17 +2049,19 @@ function renderSafeOverviewTab(sum) {
     : '';
 
   // ۷. پول نقد
-  const cashRows = sum.cash.count
+  const cashRows = (sum.cash.count
     ? sum.cash.items.slice(0, 4).map(c => `<div class="b"><span>${escapeHtml(c.note || 'صندوق نقد')}</span><b class="num d">${formatUnitAmount(c.qty, 'irr')}</b></div>`).join('')
-    : '';
+    : '') + (profLedgers.money.count
+    ? `<div class="b"><span>سود پولی ثبت‌شده (${toPersianDigits(profLedgers.money.count)} معامله)</span><b class="num ${isSignificantMoney(profLedgers.money.netIrr) ? (profLedgers.money.netIrr > 0 ? 'd' : 'c') : ''}">${fmtIrrSign(profLedgers.money.netIrr)}</b></div>`
+    : '');
 
   return `<div class="mob-scroll">
     ${topCard}
     <div class="safe-ov-grid">
-      ${ovCard('melted', 'آبشده', `${toPersianDigits(sum.melted.pieceCount)} قطعه · ۷۵۰: ${fmtG(sum.melted.totalEq750)}`, meltedRows, 'قطعه آبشده‌ای در گاوصندوق نیست.')}
+      ${ovCard('melted', 'آبشده', `${toPersianDigits(sum.melted.pieceCount)} قطعه · ۷۵۰: ${fmtG(sum.melted.totalEq750)}`, meltedRows, 'قطعه آبشده‌ای در صندوق هوشمند نیست.')}
       ${ovCard('coin', 'سکه (بانکی، غیربانکی، پارسیان)', `۷۵۰: ${fmtG(sum.coins.totalEq750)}`, coinRows, 'موجودی سکه‌ای ثبت نشده است.')}
       ${ovCard('bullion', 'شمش طلا', `${toPersianDigits(sum.bullions.count)} شمش · ۷۵۰: ${fmtG(sum.bullions.totalEq750)}`, bullionRows, 'شمش طلایی ثبت نشده است.')}
-      ${ovCard('misc', 'طلای متفرقه', `${formatNum(sum.misc.totalScaleW)} گرم · ۷۵۰: ${fmtG(sum.misc.totalEq750)}`, miscRows, 'طلای متفرقه‌ای ثبت نشده است.')}
+      ${ovCard('misc', 'طلا', `${formatNum(sum.misc.totalScaleW)} گرم · ۷۵۰: ${fmtG(sum.misc.totalEq750)}${profLedgers.gold.count ? ` · سود: ${fmtGoldSign(profLedgers.gold.netEq750)}` : ''}`, miscRows, 'موجودی یا سود طلایی ثبت نشده است.')}
       ${ovCard('silver', 'نقره (شمش، ساچمه، متفرقه)', `معادل ۹۹۹: ${fmtG(sum.silver.totalEq999)}`, silverRows, 'موجودی نقره‌ای ثبت نشده است.')}
       ${ovCard('fx', 'ارز', `${toPersianDigits(sum.fx.byUnit.length)} نوع ارز`, fxRows, 'موجودی ارزی ثبت نشده است.')}
       ${ovCard('cash', 'پول نقد', `${formatUnitAmount(sum.totals.totalCashRial, 'irr')}`, cashRows, 'موجودی پول نقدی ثبت نشده است.')}
@@ -1974,7 +2101,7 @@ function renderSafeMeltedTab(inv) {
   if (SAFE_MELTED_SECTION === 'finder') {
     sectionHtml = `<div class="card sf-finder-card">
       <div class="lbl" style="color:var(--ac)">پیشنهاد هوشمند ترکیب آبشده برای پرداخت</div>
-      <small class="hint" style="display:block;margin-bottom:8px">وزن معادل ۷۵۰ که می‌خواهید به طرف معامله پرداخت کنید را وارد کنید تا برنامه با بررسی وزن و عیار تک‌تک قطعات گاوصندوق، نزدیک‌ترین ترکیب را پیشنهاد دهد.</small>
+      <small class="hint" style="display:block;margin-bottom:8px">وزن معادل ۷۵۰ که می‌خواهید به طرف معامله پرداخت کنید را وارد کنید تا برنامه با بررسی وزن و عیار تک‌تک قطعات صندوق هوشمند، نزدیک‌ترین ترکیب را پیشنهاد دهد.</small>
       <div class="row" style="margin:0;align-items:flex-end">
         <div style="flex:1 1 180px;min-width:0">${renderTextFieldHtml('sf_target', 'وزن درخواستی (معیار ۷۵۰ — گرم)', `value="${escapeHtml(SAFE_FINDER_TARGET)}" inputmode="decimal" placeholder="مثلاً ۲۵/۳۰۰ یا ۳۵/۶۲۰" oninput="formatNumericInput(this);runSafeCombinationFinder()"`, '')}</div>
         <button type="button" class="pri" onclick="runSafeCombinationFinder()">پیشنهاد ترکیب</button>
@@ -1988,7 +2115,7 @@ function renderSafeMeltedTab(inv) {
   } else if (SAFE_MELTED_SECTION === 'add') {
     const manualList = ensureSafeState().melted.slice().sort((a, b) => (b.mt || b.ts || 0) - (a.mt || a.ts || 0));
     sectionHtml = `<div class="card">
-      <div class="lbl">افزودن قطعه آبشده به گاوصندوق (موجودی فیزیکی)</div>
+      <div class="lbl">افزودن قطعه آبشده به صندوق هوشمند (موجودی فیزیکی)</div>
       <div class="duo">
         ${renderTextFieldHtml('sm_w', 'وزن ترازو (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۲۰/۵" oninput="formatNumericInput(this);updateSafeNewMeltedPreview()"')}
         ${renderTextFieldHtml('sm_st', 'شماره انگ *', 'inputmode="numeric" placeholder="مثلاً ۱۲۳۴۵۶" oninput="sanitizeDigitsOnlyInput(this)"')}
@@ -1997,11 +2124,11 @@ function renderSafeMeltedTab(inv) {
       </div>
       ${buildLabDatalistHtml('dl_safe_labs')}
       <div class="eq" id="sm_eq_prev"></div>
-      ${renderTextFieldHtml('sm_note', 'توضیح (اختیاری)', 'placeholder="مثلاً موجودی اول گاوصندوق"', '')}
-      <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeMeltedPiece()">افزودن قطعه به گاوصندوق</button>
+      ${renderTextFieldHtml('sm_note', 'توضیح (اختیاری)', 'placeholder="مثلاً موجودی اول صندوق هوشمند"', '')}
+      <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeMeltedPiece()">افزودن قطعه به صندوق هوشمند</button>
     </div>
     ${manualList.length ? `<div class="card">
-      <div class="lbl">قطعات ثبت‌شده دستی در گاوصندوق (${toPersianDigits(manualList.length)})</div>
+      <div class="lbl">قطعات ثبت‌شده دستی در صندوق هوشمند (${toPersianDigits(manualList.length)})</div>
       <div class="safe-piece-list">${manualList.map(p => `<div class="safe-piece-item">
         <div class="safe-piece-top">
           <span>انگ <b class="num">${escapeHtml(p.st)}</b> · ${escapeHtml(p.lab)}</span>
@@ -2049,7 +2176,7 @@ function renderSafeCoinTab(sum) {
   const isFirstCp = firstU === 'cp';
 
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه موجودی سکه در گاوصندوق</div>
+    <div class="lbl">خلاصه موجودی سکه در صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
       <div class="kpi2-box"><small>۱. سکه بانکی (عیار ۹۰۰)</small><b class="num">${toPersianDigits(c.cbCount)} عدد</b><small class="num">${formatNum(c.cbWeight)} گرم · ۷۵۰: ${c.cbEq750.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</small></div>
       <div class="kpi2-box"><small>۲. سکه غیربانکی (عیار ۹۰۰)</small><b class="num">${toPersianDigits(c.cnCount)} عدد</b><small class="num">${formatNum(c.cnWeight)} گرم · ۷۵۰: ${c.cnEq750.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</small></div>
@@ -2066,7 +2193,7 @@ function renderSafeCoinTab(sum) {
   </div>`;
 
   const addCard = `<div class="card">
-    <div class="lbl">افزودن موجودی سکه به گاوصندوق</div>
+    <div class="lbl">افزودن موجودی سکه به صندوق هوشمند</div>
     <div class="duo">
       <div class="f">
         <label for="sc_u">نوع سکه *</label>
@@ -2086,7 +2213,7 @@ function renderSafeCoinTab(sum) {
     </div>
     <div class="eq" id="sc_prev">عیار ثابت: ${toPersianDigits(getFixedCoinPurity(firstU) || 900)}</div>
     ${renderTextFieldHtml('sc_note', 'توضیح (اختیاری)', 'placeholder="مثلاً بانکی ۸۶ / پلمپ"', '')}
-    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeCoinItem()">ذخیره سکه در گاوصندوق</button>
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeCoinItem()">ذخیره سکه در صندوق هوشمند</button>
   </div>`;
 
   const renderSection = (secTitle, items, emptyTxt, isCp) => `<div class="card safe-goods-cat">
@@ -2114,9 +2241,9 @@ function renderSafeCoinTab(sum) {
   </div>`;
 
   let listsHtml = '';
-  if (sub === 'all' || sub === 'cb') listsHtml += renderSection('۱. سکه‌های بانکی', c.cbItems, 'سکه بانکی در گاوصندوق ثبت نشده است.', false);
-  if (sub === 'all' || sub === 'cn') listsHtml += renderSection('۲. سکه‌های غیربانکی', c.cnItems, 'سکه غیربانکی در گاوصندوق ثبت نشده است.', false);
-  if (sub === 'all' || sub === 'cp') listsHtml += renderSection('۳. سکه‌های پارسیان', c.cpItems, 'سکه پارسیان در گاوصندوق ثبت نشده است.', true);
+  if (sub === 'all' || sub === 'cb') listsHtml += renderSection('۱. سکه‌های بانکی', c.cbItems, 'سکه بانکی در صندوق هوشمند ثبت نشده است.', false);
+  if (sub === 'all' || sub === 'cn') listsHtml += renderSection('۲. سکه‌های غیربانکی', c.cnItems, 'سکه غیربانکی در صندوق هوشمند ثبت نشده است.', false);
+  if (sub === 'all' || sub === 'cp') listsHtml += renderSection('۳. سکه‌های پارسیان', c.cpItems, 'سکه پارسیان در صندوق هوشمند ثبت نشده است.', true);
 
   return `<div class="mob-scroll">${kpiCard}${subNav}${addCard}${listsHtml}</div>`;
 }
@@ -2127,7 +2254,7 @@ function renderSafeBullionTab(sum) {
   const presets = (typeof GOLD_BAR_PRESETS !== 'undefined' && Array.isArray(GOLD_BAR_PRESETS)) ? GOLD_BAR_PRESETS : [1, 2.5, 5, 10, 50, 100, 250, 500, 1000];
 
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه موجودی شمش طلا در گاوصندوق</div>
+    <div class="lbl">خلاصه موجودی شمش طلا در صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
       <div class="kpi2-box"><small>تعداد کل شمش</small><b class="num">${toPersianDigits(b.count)} عدد</b><small>${toPersianDigits(b.rowCount)} ردیف ثبت‌شده</small></div>
       <div class="kpi2-box"><small>جمع وزن ترازو</small><b class="num">${formatNum(b.totalScaleW)} گرم</b><small class="num">معادل ۷۵۰: ${b.totalEq750.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</small></div>
@@ -2135,7 +2262,7 @@ function renderSafeBullionTab(sum) {
   </div>`;
 
   const addCard = `<div class="card">
-    <div class="lbl">افزودن شمش طلا به گاوصندوق</div>
+    <div class="lbl">افزودن شمش طلا به صندوق هوشمند</div>
     <div class="safe-preset-row">
       ${presets.map(pw => `<button type="button" class="chip safe-sb-preset" data-w="${pw}" onclick="setSafeBullionWeightPreset(${pw})">${pw === 1000 ? '۱ کیلو' : pw === 31.103 ? '۱ اونس (۳۱٫۱۰۳)' : formatNum(pw) + ' گرم'}</button>`).join('')}
     </div>
@@ -2148,7 +2275,7 @@ function renderSafeBullionTab(sum) {
     ${buildGoldBarMakersDatalistHtml('dl_gold_bar_makers')}
     <div class="eq" id="sb_eq_prev"></div>
     ${renderTextFieldHtml('sb_note', 'شماره سریال / توضیح (اختیاری)', 'placeholder="مثلاً شماره سریال / پلمپ"', '')}
-    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeBullionItem()">افزودن شمش به گاوصندوق</button>
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeBullionItem()">افزودن شمش به صندوق هوشمند</button>
   </div>`;
 
   const listCard = `<div class="card">
@@ -2170,7 +2297,7 @@ function renderSafeBullionTab(sum) {
             </div>
           </div>`;
         }).join('')}</div>`
-      : '<small class="hint">هنوز شمشی در گاوصندوق ثبت نشده است. وزن، عیار و شرکت سازنده شمش را از فرم بالا وارد کنید.</small>'}
+      : '<small class="hint">هنوز شمشی در صندوق هوشمند ثبت نشده است. وزن، عیار و شرکت سازنده شمش را از فرم بالا وارد کنید.</small>'}
   </div>`;
 
   return `<div class="mob-scroll">${kpiCard}${addCard}${listCard}</div>`;
@@ -2179,35 +2306,87 @@ function renderSafeBullionTab(sum) {
 function renderSafeMiscTab(sum) {
   const dp = getDisplayDecimals();
   const m = sum.misc;
+  const gp = computeSafeProfitLedgers().gold;
+  const sub = SAFE_MISC_SUB === 'profit' ? 'profit' : 'stock';
+  const fmtGSign = g => {
+    if (!Number.isFinite(g) || Math.abs(g) < 0.0005) return '۰ گرم ۷۵۰';
+    return `\u2066${g > 0 ? '+' : '−'}${formatNum(Math.abs(g))}\u2069 گرم ۷۵۰`;
+  };
+  const fmtIrrSign = v => {
+    const rv = roundMoneyByCurrency(v);
+    const sig = isSignificantMoney(v);
+    return `\u2066${sig ? (rv > 0 ? '+' : '−') : ''}${formatUnitAmount(rv, 'irr')}\u2069`;
+  };
+  const netCls = Math.abs(gp.netEq750) < 0.0005 ? '' : (gp.netEq750 > 0 ? 'd' : 'c');
 
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه طلای متفرقه در گاوصندوق</div>
+    <div class="lbl">خلاصه بخش طلا در صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
-      <div class="kpi2-box"><small>جمع وزن ترازو</small><b class="num">${formatNum(m.totalScaleW)} گرم</b><small>${toPersianDigits(m.count)} ردیف ثبت‌شده</small></div>
-      <div class="kpi2-box"><small>جمع معادل ۷۵۰</small><b class="num" style="color:var(--ac)">${m.totalEq750.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</b></div>
+      <div class="kpi2-box"><small>جمع وزن ترازو</small><b class="num">${formatNum(m.totalScaleW)} گرم</b><small>${toPersianDigits(m.count)} ردیف موجودی</small></div>
+      <div class="kpi2-box"><small>جمع معادل ۷۵۰ موجودی</small><b class="num" style="color:var(--ac)">${m.totalEq750.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</b></div>
+      <div class="kpi2-box" style="cursor:pointer" onclick="setSafeMiscSub('profit')"><small>جمع کل سود وزنی (۷۵۰)</small><b class="num ${netCls}">${fmtGSign(gp.netEq750)}</b><small>${toPersianDigits(gp.count)} معامله سود/زیان</small></div>
     </div>
   </div>`;
 
+  const subNav = `<div class="safe-subnav" role="tablist" aria-label="زیربخش‌های طلا">
+    <button type="button" class="${sub === 'stock' ? 'on' : ''}" onclick="setSafeMiscSub('stock')">موجودی طلا (${toPersianDigits(m.count)})</button>
+    <button type="button" class="${sub === 'profit' ? 'on' : ''}" onclick="setSafeMiscSub('profit')">سود (${toPersianDigits(gp.count)})</button>
+  </div>`;
+
+  if (sub === 'profit') {
+    const profSummary = `<div class="card">
+      <div class="lbl">جمع‌بندی سود و زیان وزنی معاملات (گرم طلای ۷۵۰)</div>
+      <div class="kpi2 safe-kpi-grid">
+        <div class="kpi2-box"><small>جمع کل خالص سود وزنی</small><b class="num ${netCls}">${fmtGSign(gp.netEq750)}</b></div>
+        <div class="kpi2-box"><small>مجموع سودها (+)</small><b class="num d">${fmtGSign(gp.gainEq750)}</b></div>
+        <div class="kpi2-box"><small>مجموع زیان‌ها (−)</small><b class="num c">${gp.lossEq750 > 0 ? fmtGSign(-gp.lossEq750) : '۰ گرم ۷۵۰'}</b></div>
+        <div class="kpi2-box"><small>تعداد رویداد سود/زیان</small><b class="num">${toPersianDigits(gp.count)} مورد</b></div>
+      </div>
+    </div>`;
+
+    const profList = `<div class="card">
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">تاریخچه سودهای وزنی طلا (${toPersianDigits(gp.count)})</div><small>ثبت خودکار پس از هر معامله (جدیدترین بالا)</small></div>
+      ${gp.entries.length
+        ? gp.entries.slice().reverse().map(e => {
+            const cls = e.goldEq750 > 0 ? 'd' : 'c';
+            const rateTxt = e.mazanehIrr > 0
+              ? `مظنه ${formatUnitAmount(e.mazanehIrr, 'irr')}`
+              : `فی ${formatUnitAmount(e.rateIrr, 'irr')}`;
+            return `<div class="safe-good-row">
+              <div style="min-width:0;flex:1">
+                <div><button type="button" class="link-btn" onclick="navigateTo('person',${e.pid})">${escapeHtml(e.personName)}</button> · <small>${escapeHtml(e.kindLabel)} ${escapeHtml(e.unitName)}</small></div>
+                <div class="safe-piece-sub num">${toPersianDigits(e.dateIso)} · سند ${escapeHtml(e.doc)} · ${escapeHtml(e.qtyFmt)} (${rateTxt})</div>
+                <div class="safe-piece-sub">${escapeHtml(e.reasonLabel)}${isSignificantMoney(e.irrEq) ? ` · معادل ${fmtIrrSign(e.irrEq)}` : ''}</div>
+              </div>
+              <div class="num ${cls}" style="text-align:left;white-space:nowrap"><b>${fmtGSign(e.goldEq750)}</b></div>
+            </div>`;
+          }).join('')
+        : '<small class="hint">هنوز سود یا زیان وزنی ثبت نشده است. پس از ثبت معاملات خرید/فروش یا دوطرفه متغیر، تمام سودهای وزنی به‌صورت خودکار اینجا ذخیره و جمع‌بندی می‌شوند.</small>'}
+    </div>`;
+
+    return `<div class="mob-scroll">${kpiCard}${subNav}${profSummary}${profList}</div>`;
+  }
+
   const addCard = `<div class="card">
-    <div class="lbl">افزودن طلای متفرقه به گاوصندوق</div>
+    <div class="lbl">افزودن طلا به صندوق هوشمند</div>
     <div class="duo">
-      ${renderTextFieldHtml('smisc_w', 'وزن طلای متفرقه (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۱۸۵/۵۰۰" oninput="formatNumericInput(this);updateSafeMiscPreview()"')}
+      ${renderTextFieldHtml('smisc_w', 'وزن طلا (گرم) *', 'inputmode="decimal" placeholder="مثلاً ۱۸۵/۵۰۰" oninput="formatNumericInput(this);updateSafeMiscPreview()"')}
       ${renderTextFieldHtml('smisc_k', 'عیار (اختیاری — پیش‌فرض ۷۵۰)', 'inputmode="decimal" placeholder="مثلاً ۷۵۰ یا ۷۴۰" oninput="formatNumericInput(this);updateSafeMiscPreview()"')}
     </div>
     <div class="eq" id="smisc_eq_prev"></div>
     ${renderTextFieldHtml('smisc_note', 'توضیح (اختیاری)', 'placeholder="مثلاً طلای شکسته / مستعمل / ویترین"', '')}
-    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeMiscGoldItem()">ذخیره طلای متفرقه</button>
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeMiscGoldItem()">ذخیره طلا</button>
   </div>`;
 
   const listCard = `<div class="card">
-    <div class="lbl">اقلام طلای متفرقه (${toPersianDigits(m.count)})</div>
+    <div class="lbl">اقلام طلا (${toPersianDigits(m.count)})</div>
     ${m.items.length
       ? m.items.map(it => {
           const effK = (+it.k >= 100 && +it.k <= 1000) ? +it.k : 750;
           const eq = getSafeItemEq750(it);
           return `<div class="safe-good-row">
             <div style="min-width:0;flex:1">
-              <div><b>${escapeHtml(it.note || 'طلای متفرقه')}</b>: <b class="num" style="color:var(--ac)">${formatNum(it.qty)} گرم</b></div>
+              <div><b>${escapeHtml(it.note || 'طلا')}</b>: <b class="num" style="color:var(--ac)">${formatNum(it.qty)} گرم</b></div>
               <div class="safe-piece-sub num">عیار ${toPersianDigits(effK)} · معادل ۷۵۰: ${eq.toLocaleString('fa-IR', { minimumFractionDigits: dp, maximumFractionDigits: dp })} گرم</div>
             </div>
             <div class="safe-lot-actions">
@@ -2216,10 +2395,10 @@ function renderSafeMiscTab(sum) {
             </div>
           </div>`;
         }).join('')
-      : '<small class="hint">موردی برای طلای متفرقه ثبت نشده است.</small>'}
+      : '<small class="hint">موردی برای موجودی طلا ثبت نشده است.</small>'}
   </div>`;
 
-  return `<div class="mob-scroll">${kpiCard}${addCard}${listCard}</div>`;
+  return `<div class="mob-scroll">${kpiCard}${subNav}${addCard}${listCard}</div>`;
 }
 
 function renderSafeSilverTab(sum) {
@@ -2231,7 +2410,7 @@ function renderSafeSilverTab(sum) {
   const barPresets = (typeof SILVER_BAR_PRESETS !== 'undefined' && Array.isArray(SILVER_BAR_PRESETS)) ? SILVER_BAR_PRESETS : [100, 250, 500, 1000];
 
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه موجودی نقره در گاوصندوق</div>
+    <div class="lbl">خلاصه موجودی نقره در صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
       <div class="kpi2-box"><small>شمش نقره (۹۹۹)</small><b class="num">${formatNum(s.agbW)} گرم</b><small>${s.agbCount ? toPersianDigits(s.agbCount) + ' شمش' : toPersianDigits(s.agbItems.length) + ' ردیف'}</small></div>
       <div class="kpi2-box"><small>ساچمه نقره (۹۹۹)</small><b class="num">${formatNum(s.agW)} گرم</b><small class="num">معادل ۹۹۹: ${formatNum(s.agEq999)} گرم</small></div>
@@ -2248,7 +2427,7 @@ function renderSafeSilverTab(sum) {
   </div>`;
 
   const addCard = `<div class="card">
-    <div class="lbl">افزودن موجودی نقره به گاوصندوق</div>
+    <div class="lbl">افزودن موجودی نقره به صندوق هوشمند</div>
     <div class="f">
       <label for="ssv_u">نوع نقره *</label>
       <select id="ssv_u" onchange="onSafeSilverUnitChange()">
@@ -2276,7 +2455,7 @@ function renderSafeSilverTab(sum) {
     </div>
     <div class="eq" id="ssv_prev"></div>
     ${renderTextFieldHtml('ssv_note', 'توضیح (اختیاری)', 'placeholder="مثلاً بسته پلمپ / آبشده نقره"', '')}
-    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeSilverItem()">ذخیره نقره در گاوصندوق</button>
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeSilverItem()">ذخیره نقره در صندوق هوشمند</button>
   </div>`;
 
   const renderSilverSec = (title, items, emptyTxt, defK) => `<div class="card safe-goods-cat">
@@ -2315,15 +2494,15 @@ function renderSafeFxTab(sum) {
   const fxUnits = (LEDGER_STATE.units || []).filter(u => getUnitGroup(u[0]) === 'm');
 
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه موجودی ارز در گاوصندوق</div>
+    <div class="lbl">خلاصه موجودی ارز در صندوق هوشمند</div>
     ${fx.byUnit.length
       ? `<div class="kpi2 safe-kpi-grid">${fx.byUnit.map(x => `<div class="kpi2-box"><small>${escapeHtml(x.name)}</small><b class="num" style="color:var(--ac)">${formatUnitAmount(Math.round(x.total * (10 ** getUnitMeta(x.u)[3])), x.u)}</b></div>`).join('')}</div>`
-      : '<small class="hint" style="margin:0">هنوز ارزی در گاوصندوق ثبت نشده است.</small>'}
+      : '<small class="hint" style="margin:0">هنوز ارزی در صندوق هوشمند ثبت نشده است.</small>'}
   </div>`;
 
   const addCard = `<div class="card">
     <div class="top" style="margin-bottom:6px">
-      <div class="lbl" style="margin:0">افزودن موجودی ارز به گاوصندوق</div>
+      <div class="lbl" style="margin:0">افزودن موجودی ارز به صندوق هوشمند</div>
       <button type="button" class="sm" onclick="SETTINGS_TAB='rates';navigateTo('set')">مدیریت ارزها در تنظیمات</button>
     </div>
     <div class="duo">
@@ -2334,7 +2513,7 @@ function renderSafeFxTab(sum) {
       ${renderTextFieldHtml('sfx_q', 'مبلغ / مقدار *', 'inputmode="decimal" placeholder="مثلاً ۱۵۰۰" oninput="formatNumericInput(this)"')}
     </div>
     ${renderTextFieldHtml('sfx_note', 'توضیح (اختیاری)', 'placeholder="مثلاً اسکناس درشت / صندوق ارزی"', '')}
-    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeFxItem()">ذخیره ارز در گاوصندوق</button>
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeFxItem()">ذخیره ارز در صندوق هوشمند</button>
   </div>`;
 
   const listCard = `<div class="card">
@@ -2358,21 +2537,73 @@ function renderSafeFxTab(sum) {
 
 function renderSafeCashTab(sum) {
   const ch = sum.cash;
+  const mp = computeSafeProfitLedgers().money;
+  const sub = SAFE_CASH_SUB === 'profit' ? 'profit' : 'stock';
+  const fmtIrrSign = v => {
+    const rv = roundMoneyByCurrency(v);
+    const sig = isSignificantMoney(v);
+    return `\u2066${sig ? (rv > 0 ? '+' : '−') : ''}${formatUnitAmount(rv, 'irr')}\u2069`;
+  };
+  const fmtGSign = g => (g != null && Number.isFinite(g) && Math.abs(g) >= 0.0005)
+    ? `\u2066${g > 0 ? '+' : '−'}${formatNum(Math.abs(g))}\u2069 گرم ۷۵۰`
+    : '';
+  const netCls = !isSignificantMoney(mp.netIrr) ? '' : (mp.netIrr > 0 ? 'd' : 'c');
+
   const kpiCard = `<div class="card">
-    <div class="lbl">خلاصه موجودی پول نقد در گاوصندوق</div>
+    <div class="lbl">خلاصه بخش پول در صندوق هوشمند</div>
     <div class="kpi2 safe-kpi-grid">
-      <div class="kpi2-box"><small>جمع کل پول نقد</small><b class="num d">${formatUnitAmount(ch.totalRial, 'irr')}</b></div>
-      <div class="kpi2-box"><small>تعداد ردیف / محل نگهداری</small><b class="num">${toPersianDigits(ch.count)} ردیف</b></div>
+      <div class="kpi2-box"><small>جمع کل پول نقد</small><b class="num d">${formatUnitAmount(ch.totalRial, 'irr')}</b><small>${toPersianDigits(ch.count)} ردیف موجودی</small></div>
+      <div class="kpi2-box" style="cursor:pointer" onclick="setSafeCashSub('profit')"><small>جمع کل سود پولی</small><b class="num ${netCls}">${fmtIrrSign(mp.netIrr)}</b><small>${toPersianDigits(mp.count)} معامله سود/زیان</small></div>
     </div>
   </div>`;
+
+  const subNav = `<div class="safe-subnav" role="tablist" aria-label="زیربخش‌های پول">
+    <button type="button" class="${sub === 'stock' ? 'on' : ''}" onclick="setSafeCashSub('stock')">موجودی پول نقد (${toPersianDigits(ch.count)})</button>
+    <button type="button" class="${sub === 'profit' ? 'on' : ''}" onclick="setSafeCashSub('profit')">سود (${toPersianDigits(mp.count)})</button>
+  </div>`;
+
+  if (sub === 'profit') {
+    const profSummary = `<div class="card">
+      <div class="lbl">جمع‌بندی سود و زیان پولی معاملات (${getCurrencyName()})</div>
+      <div class="kpi2 safe-kpi-grid">
+        <div class="kpi2-box"><small>جمع کل خالص سود پولی</small><b class="num ${netCls}">${fmtIrrSign(mp.netIrr)}</b></div>
+        <div class="kpi2-box"><small>مجموع سودها (+)</small><b class="num d">${fmtIrrSign(mp.gainIrr)}</b></div>
+        <div class="kpi2-box"><small>مجموع زیان‌ها (−)</small><b class="num c">${mp.lossIrr > 0 ? fmtIrrSign(-mp.lossIrr) : formatUnitAmount(0, 'irr')}</b></div>
+        <div class="kpi2-box"><small>تعداد رویداد سود/زیان</small><b class="num">${toPersianDigits(mp.count)} مورد</b></div>
+      </div>
+    </div>`;
+
+    const profList = `<div class="card">
+      <div class="top" style="margin-bottom:6px"><div class="lbl" style="margin:0">تاریخچه سودهای پولی (${toPersianDigits(mp.count)})</div><small>ثبت خودکار پس از هر معامله (جدیدترین بالا)</small></div>
+      ${mp.entries.length
+        ? mp.entries.slice().reverse().map(e => {
+            const cls = e.deltaIrr > 0 ? 'd' : 'c';
+            const gSub = fmtGSign(e.goldEq750);
+            const rateTxt = e.mazanehIrr > 0
+              ? `مظنه ${formatUnitAmount(e.mazanehIrr, 'irr')}`
+              : `فی ${formatUnitAmount(e.rateIrr, 'irr')}`;
+            return `<div class="safe-good-row">
+              <div style="min-width:0;flex:1">
+                <div><button type="button" class="link-btn" onclick="navigateTo('person',${e.pid})">${escapeHtml(e.personName)}</button> · <small>${escapeHtml(e.kindLabel)} ${escapeHtml(e.unitName)}</small></div>
+                <div class="safe-piece-sub num">${toPersianDigits(e.dateIso)} · سند ${escapeHtml(e.doc)} · ${escapeHtml(e.qtyFmt)} (${rateTxt})</div>
+                <div class="safe-piece-sub">${escapeHtml(e.reasonLabel)}${gSub ? ` · معادل ${gSub}` : ''}</div>
+              </div>
+              <div class="num ${cls}" style="text-align:left;white-space:nowrap"><b>${fmtIrrSign(e.deltaIrr)}</b></div>
+            </div>`;
+          }).join('')
+        : '<small class="hint">هنوز سود یا زیان پولی ثبت نشده است. پس از بسته شدن معاملات خرید، فروش یا تبدیل، تمامی سودها و زیان‌های ریالی به‌صورت خودکار اینجا ثبت و جمع‌بندی می‌شوند.</small>'}
+    </div>`;
+
+    return `<div class="mob-scroll">${kpiCard}${subNav}${profSummary}${profList}</div>`;
+  }
 
   const addCard = `<div class="card">
     <div class="lbl">افزودن موجودی پول نقد (${getCurrencyName()})</div>
     ${renderMoneyFieldHtml('scash_q', 'مبلغ نقد *', 'placeholder="مثال: ۵۰۰۰۰۰۰۰"')}
     <div class="safe-preset-row">
-      ${['صندوق مغازه', 'گاوصندوق', 'حساب بانکی'].map(lbl => `<button type="button" class="chip" onclick="setSafeCashNotePreset('${lbl}')">${lbl}</button>`).join('')}
+      ${['صندوق مغازه', 'صندوق هوشمند', 'حساب بانکی'].map(lbl => `<button type="button" class="chip" onclick="setSafeCashNotePreset('${lbl}')">${lbl}</button>`).join('')}
     </div>
-    ${renderTextFieldHtml('scash_note', 'محل نگهداری / توضیح (اختیاری)', 'placeholder="مثلاً صندوق مغازه / گاوصندوق"', '')}
+    ${renderTextFieldHtml('scash_note', 'محل نگهداری / توضیح (اختیاری)', 'placeholder="مثلاً صندوق مغازه / صندوق هوشمند"', '')}
     <button type="button" class="pri wide" style="margin-top:6px" onclick="addSafeCashItem()">ذخیره پول نقد</button>
   </div>`;
 
@@ -2388,10 +2619,10 @@ function renderSafeCashTab(sum) {
             <button type="button" class="sm bad" onclick="deleteSafeGoodItem('${escapeHtml(it.id)}')">حذف</button>
           </div>
         </div>`).join('')
-      : '<small class="hint">هنوز موجودی نقدی در گاوصندوق ثبت نشده است.</small>'}
+      : '<small class="hint">هنوز موجودی نقدی در صندوق هوشمند ثبت نشده است.</small>'}
   </div>`;
 
-  return `<div class="mob-scroll">${kpiCard}${addCard}${listCard}</div>`;
+  return `<div class="mob-scroll">${kpiCard}${subNav}${addCard}${listCard}</div>`;
 }
 
 function renderSafeView() {
@@ -2404,13 +2635,13 @@ function renderSafeView() {
     ['melted', `آبشده (${toPersianDigits(inv.totals.pieceCount)})`],
     ['coin', `سکه (${toPersianDigits(sum.coins.rowCount)})`],
     ['bullion', `شمش (${toPersianDigits(sum.bullions.count)})`],
-    ['misc', `طلای متفرقه (${toPersianDigits(sum.misc.count)})`],
+    ['misc', `طلا (${toPersianDigits(sum.misc.count)})`],
     ['silver', `نقره (${toPersianDigits(sum.silver.rowCount)})`],
     ['fx', `ارز (${toPersianDigits(sum.fx.byUnit.length)})`],
     ['cash', `پول (${toPersianDigits(sum.cash.count)})`]
   ];
 
-  const tabs = `<div class="subtabs safe-tabs" role="tablist" aria-label="بخش‌های گاوصندوق">${tabDefs.map(([k, lbl]) =>
+  const tabs = `<div class="subtabs safe-tabs" role="tablist" aria-label="بخش‌های صندوق هوشمند">${tabDefs.map(([k, lbl]) =>
     `<button type="button" class="${SAFE_TAB === k ? 'on' : ''}" onclick="setSafeTab('${k}')">${lbl}</button>`
   ).join('')}</div>`;
 
@@ -2424,5 +2655,5 @@ function renderSafeView() {
   else if (SAFE_TAB === 'cash') body = renderSafeCashTab(sum);
   else body = renderSafeOverviewTab(sum);
 
-  return `<div class="mob-pane"><div class="top"><h2>گاوصندوق هوشمند</h2></div>${tabs}${body}</div>`;
+  return `<div class="mob-pane"><div class="top"><h2>صندوق هوشمند</h2></div>${tabs}${body}</div>`;
 }

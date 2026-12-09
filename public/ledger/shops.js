@@ -165,6 +165,7 @@ function resetShopSessionState(targetView) {
   TX_VOID_LIMIT = 40;
   CHECK_STATUS_TAB = 'open';
   REPORT_TAB = 'per';
+  if (typeof PNL_FILTER !== 'undefined') PNL_FILTER = { preset: 'all', from: '', to: '', unit: 'all', status: 'all' };
   if (typeof PERSON_TAB !== 'undefined') PERSON_TAB = 'ops';
   if (typeof STATEMENT_TAB !== 'undefined') STATEMENT_TAB = 'debtors';
   if (typeof STMT_SELECTED_PID !== 'undefined') STMT_SELECTED_PID = 0;
@@ -181,6 +182,8 @@ function resetShopSessionState(targetView) {
   if (typeof SAFE_MELTED_HIST_FILTER !== 'undefined') SAFE_MELTED_HIST_FILTER = 'all';
   if (typeof SAFE_COIN_SUB !== 'undefined') SAFE_COIN_SUB = 'all';
   if (typeof SAFE_SILVER_SUB !== 'undefined') SAFE_SILVER_SUB = 'all';
+  if (typeof SAFE_MISC_SUB !== 'undefined') SAFE_MISC_SUB = 'stock';
+  if (typeof SAFE_CASH_SUB !== 'undefined') SAFE_CASH_SUB = 'stock';
   if (typeof SAFE_SEARCH_Q !== 'undefined') SAFE_SEARCH_Q = '';
   if (typeof SAFE_ONLY_IN_STOCK !== 'undefined') SAFE_ONLY_IN_STOCK = true;
   if (typeof SAFE_FINDER_TARGET !== 'undefined') SAFE_FINDER_TARGET = '';
@@ -190,6 +193,7 @@ function resetShopSessionState(targetView) {
   if (typeof DAILY_RECON_DATE !== 'undefined') DAILY_RECON_DATE = '';
   if (typeof STATEMENT_BALANCE_ONLY !== 'undefined') STATEMENT_BALANCE_ONLY = false;
   if (typeof STMT_TAB_BALANCE_ONLY !== 'undefined') STMT_TAB_BALANCE_ONLY = false;
+  if (typeof EXPORT_NONZERO_ONLY !== 'undefined') EXPORT_NONZERO_ONLY = false;
   if (typeof CALC_ACCORDION !== 'undefined') CALC_ACCORDION = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
 }
 

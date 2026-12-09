@@ -265,7 +265,12 @@ function openDialog(msg, opts) {
     };
     modal._onBack = () => close(null);
     syncHostNavDepth();
-    if (okBtn) okBtn.onclick = () => close(inp ? inp.value : true);
+    if (okBtn) okBtn.onclick = () => {
+      if (typeof opts.onBeforeClose === 'function') {
+        try { opts.onBeforeClose(modal, true); } catch (e) {}
+      }
+      close(inp ? inp.value : true);
+    };
     if (noBtn) noBtn.onclick = () => close(null);
     if (inp) {
       inp.focus();
@@ -318,7 +323,7 @@ function toast(msg, tone, durationMs) {
 
 function showAlert(msg) { return openDialog(msg, { al: 1 }); }
 async function showConfirm(msg) { return !!(await openDialog(msg)); }
-async function showConfirmHtml(html, okLbl) { return !!(await openDialog('', { html, okLbl })); }
+async function showConfirmHtml(html, okLbl, onBeforeOk) { return !!(await openDialog('', { html, okLbl, onBeforeClose: onBeforeOk })); }
 function showPrompt(msg, initialVal) { return openDialog(msg, { inp: initialVal || '' }); }
 
 function showTextModal(text) {

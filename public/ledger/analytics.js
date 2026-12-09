@@ -282,11 +282,16 @@ function applyRealizedPnlStep(stats, t) {
   if (!(q > 0) || !Number.isFinite(q) || !Number.isFinite(tot) || tot === 0) return null;
   const r = stats[k] = stats[k] || { q: 0, c: 0, p: 0, l: 0, buyQ: 0, buyIrr: 0, sellQ: 0, sellIrr: 0, cvIrr: 0, closedCost: 0, closedRev: 0, trades: 0 };
   const prevP = r.p;
+  const prevQ = r.q;
+  const prevAvg = prevQ > 0 ? r.c / prevQ : prevQ < 0 ? r.c / (-prevQ) : 0;
   let closedCost = 0;
   let closedRev = 0;
+  let closedQ = 0;
+  let actionType = 'open_long';
   if (t.v < 0) {
     if (r.q < 0) {
       const cov = Math.min(q, -r.q);
+      closedQ = cov;
       const avgShort = r.c / (-r.q);
       const costCov = tot * (cov / q);
       closedRev = avgShort * cov;
@@ -298,10 +303,14 @@ function applyRealizedPnlStep(stats, t) {
       if (rem > 0) {
         r.c += tot - costCov;
         r.q += rem;
+        actionType = 'flip_short_to_long';
+      } else {
+        actionType = 'cover_short';
       }
     } else {
       r.q += q;
       r.c += tot;
+      actionType = 'open_long';
     }
     r.l = tot / q;
     if (t.k === 'cv') r.cvIrr += tot;
@@ -309,6 +318,7 @@ function applyRealizedPnlStep(stats, t) {
   } else {
     if (r.q > 0) {
       const cls = Math.min(q, r.q);
+      closedQ = cls;
       const avgLong = r.c / r.q;
       const procCls = tot * (cls / q);
       closedCost = avgLong * cls;
@@ -320,10 +330,14 @@ function applyRealizedPnlStep(stats, t) {
       if (rem > 0) {
         r.c += tot - procCls;
         r.q -= rem;
+        actionType = 'flip_long_to_short';
+      } else {
+        actionType = 'close_long';
       }
     } else {
       r.q -= q;
       r.c += tot;
+      actionType = 'open_short';
     }
     if (t.k === 'cv') r.cvIrr += tot;
     else { r.sellQ += q; r.sellIrr += tot; }
@@ -332,7 +346,42 @@ function applyRealizedPnlStep(stats, t) {
   r.closedCost += closedCost;
   r.closedRev += closedRev;
   r.trades += 1;
-  return { deltaP: r.p - prevP, tot, closedCost, closedRev };
+  return { deltaP: r.p - prevP, tot, q, closedQ, closedCost, closedRev, prevQ, prevAvg, actionType };
+}
+
+function getPnlActionReasonLabel(actionType, deltaP, isDuoVar) {
+  if (actionType === 'open_long') return isDuoVar ? 'خرید (دوطرفه متغیر)' : 'افزایش موجودی خرید (باز)';
+  if (actionType === 'open_short') return isDuoVar ? 'پیش‌فروش (دوطرفه متغیر)' : 'پیش‌فروش / تعهد خرید (باز)';
+  const sig = isSignificantMoney(deltaP);
+  const resTxt = !sig ? 'سر به سر' : (deltaP > 0 ? 'سود' : 'زیان');
+  if (actionType === 'close_long') return `بستن خرید (${resTxt})`;
+  if (actionType === 'cover_short') return `پوشش پیش‌فروش (${resTxt})`;
+  if (actionType === 'flip_long_to_short') return `بستن خرید + پیش‌فروش (${resTxt})`;
+  if (actionType === 'flip_short_to_long') return `پوشش پیش‌فروش + خرید (${resTxt})`;
+  return resTxt;
+}
+
+function getRefGoldMazanehIrr() {
+  let refGoldMazanehIrr = (LEDGER_STATE && LEDGER_STATE.rt && LEDGER_STATE.rt.g > 0) ? Math.round(LEDGER_STATE.rt.g) : 0;
+  if (!refGoldMazanehIrr && LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) {
+    const latestGoldTx = LEDGER_STATE.tx
+      .filter(t => !t.void && t.u === 'irr' && t.d && t.d.it === 'g' && (t.d.m > 0 || (t.d.q > 0 && Math.abs(t.v) > 0)) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
+      .sort((a, b) => b.t - a.t || b.id - a.id)[0];
+    if (latestGoldTx) {
+      if (latestGoldTx.d.m > 0) {
+        refGoldMazanehIrr = Math.round(latestGoldTx.d.m);
+      } else if (latestGoldTx.d.q > 0) {
+        refGoldMazanehIrr = Math.round((Math.abs(latestGoldTx.v) / (latestGoldTx.d.q / 1000)) * getMizanDivisor());
+      }
+    }
+  }
+  return refGoldMazanehIrr;
+}
+
+function irrToGold750Grams(irr, perGramIrr) {
+  if (!(perGramIrr > 0) || !Number.isFinite(irr)) return null;
+  const g = Math.round((irr / perGramIrr) * 1000) / 1000;
+  return Object.is(g, -0) ? 0 : g;
 }
 
 function computeRealizedPnl() {
@@ -346,8 +395,15 @@ function computeRealizedPnl() {
   return stats;
 }
 
-function computeComprehensivePnl() {
+function computeComprehensivePnl(opts) {
+  const options = (opts && typeof opts === 'object') ? opts : {};
+  const fromTs = (Number.isFinite(+options.fromTs) && +options.fromTs > 0) ? +options.fromTs : 0;
+  const toTs = (Number.isFinite(+options.toTs) && +options.toTs > 0 && +options.toTs < Infinity) ? +options.toTs : Infinity;
+  const unitFilter = (options.unitFilter && options.unitFilter !== 'all') ? String(options.unitFilter) : null;
+  const isDateFiltered = fromTs > 0 || toTs < Infinity;
+
   const stats = {};
+  const periodStats = {};
   const personMap = {};
   const peopleById = {};
   LEDGER_STATE.people.forEach(p => { peopleById[p.id] = p; });
@@ -356,13 +412,76 @@ function computeComprehensivePnl() {
   let duoMoneyProfitIrr = 0;
   let duoVarCount = 0;
 
+  const mDiv = getMizanDivisor();
+  const refGoldMazanehIrr = getRefGoldMazanehIrr();
+  const refGoldPerGramIrr = refGoldMazanehIrr > 0 ? (refGoldMazanehIrr / mDiv) : 0;
+
   const sorted = LEDGER_STATE.tx
-    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
+    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr' && t.t <= toTs)
     .sort((a, b) => a.t - b.t || a.id - b.id);
 
+  let runningGoldPerGramIrr = 0;
+  let cumPeriodPnlIrr = 0;
+  let cumPeriodGoldTradeEq750 = 0;
+  let winTrades = 0;
+  let lossTrades = 0;
+  let openOnlyTrades = 0;
+  const operations = [];
+
   sorted.forEach(t => {
+    const k = t.d.it;
+    if (k === 'g') {
+      if (t.d.m > 0) runningGoldPerGramIrr = t.d.m / mDiv;
+      else if (t.d.q > 0 && Math.abs(t.v) > 0) runningGoldPerGramIrr = Math.abs(t.v) / (t.d.q / 1000);
+    }
     const step = applyRealizedPnlStep(stats, t);
     if (!step) return;
+
+    const inRange = t.t >= fromTs && t.t <= toTs;
+    if (!inRange) return;
+    if (unitFilter && k !== unitFilter) return;
+
+    const r = stats[k];
+    const meta = getUnitMeta(k);
+    const dec = meta[3];
+    const pItem = periodStats[k] || (periodStats[k] = {
+      p: 0,
+      goldTradeEq750: 0,
+      buyQ: 0,
+      buyIrr: 0,
+      sellQ: 0,
+      sellIrr: 0,
+      cvIrr: 0,
+      closedCost: 0,
+      closedRev: 0,
+      trades: 0,
+      winTrades: 0,
+      lossTrades: 0
+    });
+
+    const tradeGoldPerGram = (k === 'g')
+      ? (t.d.m > 0 ? (t.d.m / mDiv) : (step.tot / (step.q / 1000)))
+      : (runningGoldPerGramIrr > 0 ? runningGoldPerGramIrr : refGoldPerGramIrr);
+
+    const deltaGoldTradeEq750 = irrToGold750Grams(step.deltaP, tradeGoldPerGram);
+    const deltaGoldRefEq750 = irrToGold750Grams(step.deltaP, refGoldPerGramIrr);
+
+    pItem.p += step.deltaP;
+    if (deltaGoldTradeEq750 != null) pItem.goldTradeEq750 += deltaGoldTradeEq750;
+    pItem.closedCost += step.closedCost;
+    pItem.closedRev += step.closedRev;
+    pItem.trades += 1;
+    if (t.k === 'cv') pItem.cvIrr += step.tot;
+    else if (t.v < 0) { pItem.buyQ += step.q; pItem.buyIrr += step.tot; }
+    else { pItem.sellQ += step.q; pItem.sellIrr += step.tot; }
+
+    if (step.closedQ > 0 && isSignificantMoney(step.deltaP)) {
+      if (step.deltaP > 0) { winTrades += 1; pItem.winTrades += 1; }
+      else { lossTrades += 1; pItem.lossTrades += 1; }
+    } else if (step.closedQ === 0) {
+      openOnlyTrades += 1;
+    }
+
     const pid = t.p || 0;
     const pObj = peopleById[pid];
     const pSlot = personMap[pid] || (personMap[pid] = {
@@ -376,6 +495,7 @@ function computeComprehensivePnl() {
       sellIrr: 0,
       cvIrr: 0,
       realizedIrr: 0,
+      realizedGoldTradeEq750: 0,
       closedCostIrr: 0,
       closedRevIrr: 0
     });
@@ -384,24 +504,88 @@ function computeComprehensivePnl() {
     else if (t.v < 0) pSlot.buyIrr += step.tot;
     else pSlot.sellIrr += step.tot;
     pSlot.realizedIrr += step.deltaP;
+    if (deltaGoldTradeEq750 != null) pSlot.realizedGoldTradeEq750 += deltaGoldTradeEq750;
     pSlot.closedCostIrr += step.closedCost;
     pSlot.closedRevIrr += step.closedRev;
 
-    if (t.d && t.d.duoVar === 1 && t.d.qpf) {
+    let stepDuoWeightDiff = 0;
+    let stepDuoWeightEq750 = 0;
+    const isDuoVar = !!(t.d && t.d.duoVar === 1);
+    if (isDuoVar && t.d.qpf) {
       const pairKey = (t.g != null && t.d.linkG != null)
         ? (Math.min(t.g, t.d.linkG) + '|' + Math.max(t.g, t.d.linkG))
         : ('id|' + t.id);
       if (!seenDuoPair.has(pairKey)) {
         seenDuoPair.add(pairKey);
         duoVarCount += 1;
-        duoWeightByUnit[t.d.it] = (duoWeightByUnit[t.d.it] || 0) + (Number(t.d.qpf) || 0);
+        const qpfVal = Number(t.d.qpf) || 0;
+        duoWeightByUnit[k] = (duoWeightByUnit[k] || 0) + qpfVal;
         duoMoneyProfitIrr += Number(t.d.pf) || 0;
+        stepDuoWeightDiff = qpfVal;
+        stepDuoWeightEq750 = computeGoldWeightSummary({ [k]: qpfVal }).e;
       }
     }
+
+    const avgBeforeIrr = step.prevAvg > 0 ? Math.round(step.prevAvg * (10 ** dec)) : 0;
+    const avgAfter = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
+    const avgAfterIrr = Math.round(avgAfter * (10 ** dec));
+    const rateIrr = Math.round((step.tot / step.q) * (10 ** dec));
+    cumPeriodPnlIrr += step.deltaP;
+    if (deltaGoldTradeEq750 != null) cumPeriodGoldTradeEq750 = Math.round((cumPeriodGoldTradeEq750 + deltaGoldTradeEq750) * 1000) / 1000;
+    const kindLabel = t.k === 'cv'
+      ? (t.v < 0 ? 'تبدیل (خرید)' : 'تبدیل (فروش)')
+      : isDuoVar
+        ? (t.v < 0 ? 'خرید دوطرفه متغیر' : 'فروش دوطرفه متغیر')
+        : (t.v < 0 ? 'خرید' : 'فروش');
+
+    operations.push({
+      id: t.id,
+      doc: formatTxDocNumber(t),
+      t: t.t,
+      dateIso: formatJalaliIso(t.t),
+      pid,
+      personName: getPersonName(pid),
+      kind: t.k,
+      kindLabel,
+      isBuy: t.v < 0,
+      isDuoVar,
+      u: k,
+      unitName: k === 'g' ? 'طلا (آبشده)' : meta[1],
+      dec,
+      q: step.q,
+      qtyFmt: formatUnitAmount(step.q, k),
+      rateIrr,
+      mazanehIrr: (k === 'g' && t.d.m > 0) ? Math.round(t.d.m) : 0,
+      totIrr: Math.round(step.tot),
+      avgBeforeIrr,
+      avgAfterIrr,
+      netQBefore: step.prevQ,
+      netQAfter: r.q,
+      netQAfterFmt: formatUnitAmount(r.q, k),
+      closedQ: step.closedQ,
+      closedQFmt: step.closedQ > 0 ? formatUnitAmount(step.closedQ, k) : '',
+      actionType: step.actionType,
+      reasonLabel: getPnlActionReasonLabel(step.actionType, step.deltaP, isDuoVar),
+      deltaPnlIrr: Math.round(step.deltaP),
+      deltaGoldEq750: deltaGoldTradeEq750,
+      deltaGoldRefEq750,
+      cumPnlIrr: Math.round(cumPeriodPnlIrr),
+      cumGoldEq750: cumPeriodGoldTradeEq750,
+      duoWeightDiff: stepDuoWeightDiff,
+      duoWeightEq750: stepDuoWeightEq750
+    });
   });
 
   const unitOrder = LEDGER_STATE.units.map(u => u[0]);
-  const statKeys = Object.keys(stats).sort((a, b) => {
+  const statKeySet = new Set(Object.keys(periodStats));
+  if (!isDateFiltered) {
+    Object.keys(stats).forEach(k => { if (!unitFilter || k === unitFilter) statKeySet.add(k); });
+  } else {
+    Object.keys(stats).forEach(k => {
+      if ((!unitFilter || k === unitFilter) && stats[k].q !== 0) statKeySet.add(k);
+    });
+  }
+  const statKeys = Array.from(statKeySet).sort((a, b) => {
     const ia = unitOrder.indexOf(a);
     const ib = unitOrder.indexOf(b);
     if (ia >= 0 && ib >= 0) return ia - ib;
@@ -423,13 +607,14 @@ function computeComprehensivePnl() {
   const netQtyMap = {};
 
   const byItem = statKeys.map(k => {
-    const r = stats[k];
+    const r = stats[k] || { q: 0, c: 0, p: 0, l: 0 };
+    const pr = periodStats[k] || { p: 0, goldTradeEq750: 0, buyQ: 0, buyIrr: 0, sellQ: 0, sellIrr: 0, cvIrr: 0, closedCost: 0, closedRev: 0, trades: 0, winTrades: 0, lossTrades: 0 };
     const meta = getUnitMeta(k);
     const dec = meta[3];
     const name = k === 'g' ? 'طلا (آبشده)' : meta[1];
     const avgCost = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
     const avgPriceIrr = Math.round(avgCost * (10 ** dec));
-    const realizedIrr = Math.round(r.p);
+    const realizedIrr = Math.round(pr.p);
     let unrealizedIrr = 0;
     if (r.q !== 0) {
       hasAnyOpenPosition = true;
@@ -442,16 +627,20 @@ function computeComprehensivePnl() {
         totUnrealized += unrealizedIrr;
       }
     }
-    const marginPct = r.closedCost > 0 ? Math.round((r.p / r.closedCost) * 1000) / 10 : null;
+    const marginPct = pr.closedCost > 0 ? Math.round((pr.p / pr.closedCost) * 1000) / 10 : null;
     const totalIrr = realizedIrr + (unrealizedIrr || 0);
+    const realizedGoldEq750 = irrToGold750Grams(realizedIrr, refGoldPerGramIrr);
+    const realizedGoldAtTradeEq750 = refGoldPerGramIrr > 0 || k === 'g' ? Math.round(pr.goldTradeEq750 * 1000) / 1000 : null;
+    const unrealizedGoldEq750 = unrealizedIrr == null ? null : irrToGold750Grams(unrealizedIrr, refGoldPerGramIrr);
+    const totalGoldEq750 = irrToGold750Grams(totalIrr, refGoldPerGramIrr);
     netQtyMap[k] = r.q;
-    totRealized += r.p;
-    totClosedCost += r.closedCost;
-    totClosedRev += r.closedRev;
-    totBuyIrr += r.buyIrr;
-    totSellIrr += r.sellIrr;
-    totCvIrr += r.cvIrr;
-    totTrades += r.trades;
+    totRealized += pr.p;
+    totClosedCost += pr.closedCost;
+    totClosedRev += pr.closedRev;
+    totBuyIrr += pr.buyIrr;
+    totSellIrr += pr.sellIrr;
+    totCvIrr += pr.cvIrr;
+    totTrades += pr.trades;
 
     return {
       u: k,
@@ -464,15 +653,23 @@ function computeComprehensivePnl() {
       realizedIrr,
       unrealizedIrr,
       totalIrr,
+      realizedGoldEq750,
+      realizedGoldAtTradeEq750,
+      unrealizedGoldEq750,
+      totalGoldEq750,
       marginPct,
-      buyQ: r.buyQ,
-      sellQ: r.sellQ,
-      buyIrr: Math.round(r.buyIrr),
-      sellIrr: Math.round(r.sellIrr),
-      cvIrr: Math.round(r.cvIrr),
-      closedCostIrr: Math.round(r.closedCost),
-      closedRevIrr: Math.round(r.closedRev),
-      trades: r.trades,
+      buyQ: pr.buyQ,
+      sellQ: pr.sellQ,
+      buyQFmt: formatUnitAmount(pr.buyQ, k),
+      sellQFmt: formatUnitAmount(pr.sellQ, k),
+      buyIrr: Math.round(pr.buyIrr),
+      sellIrr: Math.round(pr.sellIrr),
+      cvIrr: Math.round(pr.cvIrr),
+      closedCostIrr: Math.round(pr.closedCost),
+      closedRevIrr: Math.round(pr.closedRev),
+      trades: pr.trades,
+      winTrades: pr.winTrades,
+      lossTrades: pr.lossTrades,
       duoWeightDiff: duoWeightByUnit[k] || 0
     };
   });
@@ -496,6 +693,8 @@ function computeComprehensivePnl() {
         cvIrr: Math.round(x.cvIrr),
         volumeIrr,
         realizedIrr,
+        realizedGoldEq750: irrToGold750Grams(realizedIrr, refGoldPerGramIrr),
+        realizedGoldAtTradeEq750: Math.round(x.realizedGoldTradeEq750 * 1000) / 1000,
         closedCostIrr,
         marginPct
       };
@@ -512,19 +711,17 @@ function computeComprehensivePnl() {
   const unrealizedRounded = Math.round(totUnrealized);
   const netTotalRounded = realizedRounded + unrealizedRounded;
 
-  // مظنه مرجع برای معادل وزنی سود به گرم طلای ۷۵۰ (نرخ روز یا آخرین مظنه معامله)
-  let refGoldMazanehIrr = (LEDGER_STATE.rt && LEDGER_STATE.rt.g > 0) ? Math.round(LEDGER_STATE.rt.g) : 0;
-  if (!refGoldMazanehIrr) {
-    const latestGoldTx = LEDGER_STATE.tx
-      .filter(t => !t.void && t.u === 'irr' && t.d && t.d.it === 'g' && t.d.m > 0 && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
-      .sort((a, b) => b.t - a.t || b.id - a.id)[0];
-    if (latestGoldTx) refGoldMazanehIrr = Math.round(latestGoldTx.d.m);
-  }
-  const mDiv = getMizanDivisor();
   const realizedGoldEq750 = refGoldMazanehIrr > 0 ? Math.round((realizedRounded * mDiv / refGoldMazanehIrr) * 1000) / 1000 : null;
+  const unrealizedGoldEq750 = !hasAnyOpenPosition
+    ? (refGoldMazanehIrr > 0 ? 0 : null)
+    : (unpricedOpenItems.length > 0 && unrealizedRounded === 0)
+      ? null
+      : (refGoldMazanehIrr > 0 ? Math.round((unrealizedRounded * mDiv / refGoldMazanehIrr) * 1000) / 1000 : null);
   const netTotalGoldEq750 = refGoldMazanehIrr > 0 ? Math.round((netTotalRounded * mDiv / refGoldMazanehIrr) * 1000) / 1000 : null;
+  const realizedGoldAtTradeEq750 = (refGoldPerGramIrr > 0 || operations.some(op => op.deltaGoldEq750 != null))
+    ? Math.round(cumPeriodGoldTradeEq750 * 1000) / 1000
+    : null;
 
-  // ارزش‌گذاری تقریبی تفاوت وزنی/کالایی معاملات دوطرفه متغیر (با نرخ روز یا آخرین نرخ همان کالا)
   let duoWeightApproxIrr = 0;
   Object.keys(duoWeightByUnit).forEach(uk => {
     const qDiff = duoWeightByUnit[uk];
@@ -543,6 +740,8 @@ function computeComprehensivePnl() {
   return {
     byItem,
     byPerson,
+    operations,
+    period: { fromTs, toTs: toTs < Infinity ? toTs : 0, isDateFiltered, unitFilter: unitFilter || 'all' },
     totals: {
       realizedIrr: realizedRounded,
       unrealizedIrr: unrealizedRounded,
@@ -554,6 +753,9 @@ function computeComprehensivePnl() {
       sellIrr: Math.round(totSellIrr),
       cvIrr: Math.round(totCvIrr),
       tradeCount: totTrades,
+      winTrades,
+      lossTrades,
+      openOnlyTrades,
       hasAnyOpenPosition,
       hasAllOpenPriced: unpricedOpenItems.length === 0,
       unpricedOpenItems,
@@ -565,56 +767,24 @@ function computeComprehensivePnl() {
       duoWeightEq750: duoWeightSummary.e,
       duoWeightApproxIrr: Math.round(duoWeightApproxIrr),
       refGoldMazanehIrr,
+      refGoldPerGramIrr: Math.round(refGoldPerGramIrr),
       realizedGoldEq750,
+      realizedGoldAtTradeEq750,
+      unrealizedGoldEq750,
       netTotalGoldEq750,
       ratesUpdatedAt: LEDGER_STATE.rtTs || 0
     }
   };
 }
 
-function computeItemPnlCardex(unitFilter) {
-  const uFilter = unitFilter && unitFilter !== 'all' ? unitFilter : null;
-  const stats = {};
-  const steps = [];
-  let cumPnl = 0;
-  LEDGER_STATE.tx
-    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr' && (!uFilter || t.d.it === uFilter))
-    .sort((a, b) => a.t - b.t || a.id - b.id)
-    .forEach(t => {
-      const step = applyRealizedPnlStep(stats, t);
-      if (!step) return;
-      const k = t.d.it;
-      const r = stats[k];
-      const meta = getUnitMeta(k);
-      const dec = meta[3];
-      const avgAfter = r.q > 0 ? r.c / r.q : r.q < 0 ? r.c / (-r.q) : r.l;
-      const avgAfterIrr = Math.round(avgAfter * (10 ** dec));
-      const rateIrr = Math.round((step.tot / step.q) * (10 ** dec));
-      cumPnl += step.deltaP;
-      const kindLabel = t.k === 'cv' ? (t.v < 0 ? 'تبدیل (خرید)' : 'تبدیل (فروش)') : (t.v < 0 ? 'خرید' : 'فروش');
-      steps.push({
-        id: t.id,
-        doc: formatTxDocNumber(t),
-        t: t.t,
-        dateIso: formatJalaliIso(t.t),
-        pid: t.p,
-        personName: getPersonName(t.p),
-        kind: t.k,
-        kindLabel,
-        isBuy: t.v < 0,
-        u: k,
-        unitName: k === 'g' ? 'طلا (آبشده)' : meta[1],
-        qtyFmt: formatUnitAmount(step.q, k),
-        rateIrr,
-        totIrr: Math.round(step.tot),
-        avgAfterIrr,
-        netQAfter: r.q,
-        netQAfterFmt: formatUnitAmount(r.q, k),
-        deltaPnlIrr: Math.round(step.deltaP),
-        cumPnlIrr: Math.round(cumPnl)
-      });
-    });
-  return steps;
+function computeItemPnlCardex(unitFilter, opts) {
+  const options = (opts && typeof opts === 'object') ? opts : {};
+  const comp = computeComprehensivePnl({
+    fromTs: options.fromTs || 0,
+    toTs: options.toTs || Infinity,
+    unitFilter: unitFilter || 'all'
+  });
+  return comp.operations;
 }
 
 function syncRatesFromLatestTrades(silent) {
@@ -771,13 +941,27 @@ function computePnlTimeSeries(gran, unitFilter) {
   const gMode = gran === 'month' ? 'month' : 'day';
   const uFilter = unitFilter && unitFilter !== 'all' ? unitFilter : null;
   const stats = {}, buckets = {};
+  const mDiv = getMizanDivisor();
+  const refGoldMazanehIrr = getRefGoldMazanehIrr();
+  const refGoldPerGramIrr = refGoldMazanehIrr > 0 ? (refGoldMazanehIrr / mDiv) : 0;
+  let runningGoldPerGramIrr = 0;
+
   LEDGER_STATE.tx
-    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr' && (!uFilter || t.d.it === uFilter))
+    .filter(t => !t.void && t.d && t.d.it && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv') && t.u === 'irr')
     .sort((a, b) => a.t - b.t || a.id - b.id)
     .forEach(t => {
+      if (t.d.it === 'g') {
+        if (t.d.m > 0) runningGoldPerGramIrr = t.d.m / mDiv;
+        else if (t.d.q > 0 && Math.abs(t.v) > 0) runningGoldPerGramIrr = Math.abs(t.v) / (t.d.q / 1000);
+      }
+      if (uFilter && t.d.it !== uFilter) return;
       const step = applyRealizedPnlStep(stats, t);
       if (!step) return;
       const { deltaP, tot, closedCost, closedRev } = step;
+      const tradeGoldPerGram = (t.d.it === 'g')
+        ? (t.d.m > 0 ? (t.d.m / mDiv) : (tot / (step.q / 1000)))
+        : (runningGoldPerGramIrr > 0 ? runningGoldPerGramIrr : refGoldPerGramIrr);
+      const deltaGold = irrToGold750Grams(deltaP, tradeGoldPerGram);
       const dStr = formatJalaliIso(t.t);
       const bKey = gMode === 'month' ? dStr.slice(0, 7) : dStr;
       if (!buckets[bKey]) {
@@ -787,10 +971,14 @@ function computePnlTimeSeries(gran, unitFilter) {
           const mIdx = (+pts[1] || 1) - 1;
           label = (JALALI_MONTHS[mIdx] || pts[1]) + ' ' + toPersianDigits(pts[0]);
         }
-        buckets[bKey] = { key: bKey, label, pnlIrr: 0, trades: 0, buyIrr: 0, sellIrr: 0, cvIrr: 0, closedCostIrr: 0, closedRevIrr: 0 };
+        buckets[bKey] = { key: bKey, label, pnlIrr: 0, pnlGoldEq750: 0, hasGoldEq: false, trades: 0, buyIrr: 0, sellIrr: 0, cvIrr: 0, closedCostIrr: 0, closedRevIrr: 0 };
       }
       const bk = buckets[bKey];
       bk.pnlIrr += deltaP;
+      if (deltaGold != null) {
+        bk.pnlGoldEq750 += deltaGold;
+        bk.hasGoldEq = true;
+      }
       bk.trades += 1;
       bk.closedCostIrr += closedCost;
       bk.closedRevIrr += closedRev;
@@ -800,17 +988,22 @@ function computePnlTimeSeries(gran, unitFilter) {
     });
 
   let cum = 0;
+  let cumGold = 0;
   return Object.keys(buckets)
     .sort()
     .map(k => {
       const b = buckets[k];
       const pnlIrr = Math.round(b.pnlIrr);
       cum += b.pnlIrr;
+      const pnlGold = b.hasGoldEq ? Math.round(b.pnlGoldEq750 * 1000) / 1000 : irrToGold750Grams(pnlIrr, refGoldPerGramIrr);
+      if (pnlGold != null) cumGold = Math.round((cumGold + pnlGold) * 1000) / 1000;
       return {
         key: b.key,
         label: b.label,
         pnlIrr,
         cumPnlIrr: Math.round(cum),
+        pnlGoldEq750: pnlGold,
+        cumGoldEq750: pnlGold != null ? cumGold : null,
         trades: b.trades,
         buyIrr: Math.round(b.buyIrr),
         sellIrr: Math.round(b.sellIrr),

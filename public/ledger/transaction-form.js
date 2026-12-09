@@ -1648,7 +1648,8 @@ function buildMultiMoneyListHtml() {
       <div class="mi-head">
         <b class="mi-num">مورد ${toPersianDigits(idx + 1)}</b>
         <div class="mi-acts">
-          <button type="button" class="sm" onclick="duplicateMultiMoneyItem(${idx})">تکرار ردیف</button>
+          <button type="button" class="sm" onclick="duplicateMultiMoneyName(${idx})" title="ردیف جدید با همین نام/بابت و روش پرداخت، بدون مبلغ">تکرار نام (بدون مبلغ)</button>
+          <button type="button" class="sm" onclick="duplicateMultiMoneyItem(${idx})" title="کپی کامل همین ردیف">تکرار کامل</button>
           ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMultiMoneyItem(${idx})">حذف</button>` : ''}
         </div>
       </div>
@@ -1696,18 +1697,29 @@ function addMultiMoneyItem(count) {
   syncMultiItemsFromDom();
   const n = Math.max(1, Math.min(25, +count || 1));
   const items = ensureMultiMoneyItems();
-  const last = items[items.length - 1] || {};
-  const seedPm = normalizePaymentMethod(last.pm || FORM_STATE.multiDefPm || 'حواله بانکی');
-  const seedB = last.b != null && last.b !== '' ? last.b : (FORM_STATE.multiDefB || '');
   const firstNewIdx = items.length;
+  // ردیف‌های جدید کاملاً خالی (بدون کپی مبلغ یا نام)؛ فقط روش پرداخت پیش‌فرض انتخاب می‌شود
+  const defPm = normalizePaymentMethod(FORM_STATE.multiDefPm || 'حواله بانکی');
   for (let i = 0; i < n; i++) {
-    items.push(createEmptyMultiMoneyItem({ amtR: 0, pm: seedPm, cm: 'now', b: seedB }));
+    items.push(createEmptyMultiMoneyItem({ amtR: 0, pm: defPm, cm: 'now', b: '' }));
   }
   renderMultiMoneyList();
   if (n === 1) {
     const newInp = byId('mi_q_' + firstNewIdx);
     if (newInp) { try { newInp.focus(); } catch (e) {} }
   }
+}
+
+function duplicateMultiMoneyName(idx) {
+  syncMultiItemsFromDom();
+  const items = ensureMultiMoneyItems();
+  const src = items[idx];
+  if (!src) return;
+  const copy = createEmptyMultiMoneyItem({ amtR: 0, pm: src.pm, cm: src.cm, b: src.b || '' });
+  items.splice(idx + 1, 0, copy);
+  renderMultiMoneyList();
+  const newInp = byId('mi_q_' + (idx + 1));
+  if (newInp) { try { newInp.focus(); } catch (e) {} }
 }
 
 function duplicateMultiMoneyItem(idx) {
@@ -2236,7 +2248,8 @@ function buildMultiTrListHtml() {
       <div class="mi-head">
         <b class="mi-num">مورد ${toPersianDigits(idx + 1)} <span class="kd">${escapeHtml(getMultiTrUnitLabel(u))}</span></b>
         <div class="mi-acts">
-          <button type="button" class="sm" onclick="duplicateMultiTrItem(${idx})">تکرار ردیف</button>
+          <button type="button" class="sm" onclick="duplicateMultiTrMeta(${idx})" title="ردیف جدید با همین کالا و بابت، بدون مقدار">تکرار بابت (بدون مقدار)</button>
+          <button type="button" class="sm" onclick="duplicateMultiTrItem(${idx})" title="کپی کامل همین ردیف">تکرار کامل</button>
           ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMultiTrItem(${idx})">حذف</button>` : ''}
         </div>
       </div>
@@ -2301,16 +2314,26 @@ function addMultiTrItem(count) {
   const last = items[items.length - 1] || {};
   const seedU = last.u || FORM_STATE.multiTrDefU || 'irr';
   const seedPm = TR_IRR_METHODS.includes(normalizePaymentMethod(last.pm)) ? normalizePaymentMethod(last.pm) : (FORM_STATE.multiTrDefPm || 'حواله بانکی');
-  const seedB = n === 1 ? (last.b != null && last.b !== '' ? last.b : (FORM_STATE.multiTrDefB || '')) : '';
   const firstNewIdx = items.length;
   for (let i = 0; i < n; i++) {
-    items.push(createEmptyMultiTrItem({ u: seedU, amtR: 0, qStr: '', pm: seedPm, b: seedB }));
+    items.push(createEmptyMultiTrItem({ u: seedU, amtR: 0, qStr: '', pm: seedPm, b: '' }));
   }
   renderMultiTrList();
   if (n === 1) {
     const newInp = byId('mtr_q_' + firstNewIdx);
     if (newInp) { try { newInp.focus(); } catch (e) {} }
   }
+}
+
+function duplicateMultiTrMeta(idx) {
+  syncMultiTrItemsFromDom();
+  const items = ensureMultiTrItems();
+  const src = items[idx];
+  if (!src) return;
+  items.splice(idx + 1, 0, createEmptyMultiTrItem({ u: src.u, amtR: 0, qStr: '', pm: src.pm, b: src.b || '' }));
+  renderMultiTrList();
+  const newInp = byId('mtr_q_' + (idx + 1));
+  if (newInp) { try { newInp.focus(); } catch (e) {} }
 }
 
 function duplicateMultiTrItem(idx) {
@@ -2539,7 +2562,7 @@ function renderTransactionFields() {
       <button type="button" class="chip${multiGoldOn ? '' : ' on'}" onclick="setMeltedEntryMode(false)">ثبت تکی آبشده</button>
       <button type="button" class="chip${multiGoldOn ? ' on' : ''}" onclick="setMeltedEntryMode(true)">ثبت چند قطعه در یک سند</button>
     </div>` + (isPayGold && typeof openSafeMeltedPickerModal === 'function'
-      ? `<div style="margin-bottom:8px"><button type="button" class="sm pri" onclick="openSafeMeltedPickerModal()">انتخاب قطعات از گاوصندوق</button></div>`
+      ? `<div style="margin-bottom:8px"><button type="button" class="sm pri" onclick="openSafeMeltedPickerModal()">انتخاب قطعات از صندوق هوشمند</button></div>`
       : '');
     if (multiGoldOn) {
       f += goldModeBar +
@@ -2711,7 +2734,8 @@ function renderMeltedPiecesList() {
       <div class="mi-head" style="margin-bottom:6px">
         <b class="mi-num">قطعه ${toPersianDigits(idx + 1)}</b>
         <div class="mi-acts">
-          <button type="button" class="sm" onclick="duplicateMeltedPieceMeta(${idx})">تکرار انگ/آزمایشگاه</button>
+          <button type="button" class="sm" onclick="duplicateMeltedPieceMeta(${idx})" title="ردیف جدید با همین انگ و آزمایشگاه؛ وزن و عیار خالی">تکرار انگ + آزمایشگاه</button>
+          <button type="button" class="sm" onclick="duplicateMeltedPieceLab(${idx})" title="ردیف جدید فقط با نام همین آزمایشگاه؛ بقیه خالی">تکرار آزمایشگاه</button>
           ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMeltedPieceRow(${idx})">حذف</button>` : ''}
         </div>
       </div>
@@ -2724,6 +2748,16 @@ function renderMeltedPiecesList() {
       <div class="eq" id="mg_eq_${idx}" style="margin:4px 0 0">${eqTxt}</div>
     </div>`;
   }).join('');
+  items.forEach((it, idx) => {
+    const wEl = byId('mg_w_' + idx);
+    const stEl = byId('mg_st_' + idx);
+    const kEl = byId('mg_k_' + idx);
+    const labEl = byId('mg_lab_' + idx);
+    if (wEl) wEl.value = String(it.w || '');
+    if (stEl) stEl.value = String(it.st || '');
+    if (kEl) kEl.value = String(it.k || '');
+    if (labEl) labEl.value = String(it.lab || '');
+  });
   updateMeltedPiecesSummary();
 }
 
@@ -2761,8 +2795,8 @@ function updateMeltedPiecesSummary() {
 function addMeltedPieceRow() {
   syncMeltedPiecesFromDom();
   const items = ensureMeltedPieces();
-  const last = items[items.length - 1] || {};
-  items.push({ w: '', st: last.st || '', k: last.k || '', lab: last.lab || '' });
+  // قطعه جدید کاملاً خالی؛ کاربر همه فیلدها را خودش وارد می‌کند
+  items.push({ w: '', st: '', k: '', lab: '' });
   renderMeltedPiecesList();
   const newW = byId('mg_w_' + (items.length - 1));
   if (newW) { try { newW.focus(); } catch (e) {} }
@@ -2772,7 +2806,17 @@ function duplicateMeltedPieceMeta(idx) {
   syncMeltedPiecesFromDom();
   const items = ensureMeltedPieces();
   const src = items[idx] || {};
-  items.splice(idx + 1, 0, { w: '', st: src.st || '', k: src.k || '', lab: src.lab || '' });
+  items.splice(idx + 1, 0, { w: '', st: src.st || '', k: '', lab: src.lab || '' });
+  renderMeltedPiecesList();
+  const newW = byId('mg_w_' + (idx + 1));
+  if (newW) { try { newW.focus(); } catch (e) {} }
+}
+
+function duplicateMeltedPieceLab(idx) {
+  syncMeltedPiecesFromDom();
+  const items = ensureMeltedPieces();
+  const src = items[idx] || {};
+  items.splice(idx + 1, 0, { w: '', st: '', k: '', lab: src.lab || '' });
   renderMeltedPiecesList();
   const newW = byId('mg_w_' + (idx + 1));
   if (newW) { try { newW.focus(); } catch (e) {} }
@@ -2795,7 +2839,7 @@ function addAnotherMeltedPieceFromSingle() {
   FORM_STATE.pendAssay = false;
   FORM_STATE.meltedPieces = [
     { w: curW, st: curSt, k: curK, lab: curLab },
-    { w: '', st: curSt, k: curK, lab: curLab }
+    { w: '', st: curSt, k: '', lab: curLab }
   ];
   renderTransactionFields();
   const newW = byId('mg_w_1');

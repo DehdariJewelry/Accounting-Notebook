@@ -28,6 +28,8 @@ export interface PnlBucket {
   label: string;
   pnlIrr: number;
   cumPnlIrr: number;
+  pnlGoldEq750?: number | null;
+  cumGoldEq750?: number | null;
   trades: number;
   buyIrr: number;
   sellIrr: number;
@@ -48,6 +50,10 @@ export interface ComprehensiveItemPnl {
   realizedIrr: number;
   unrealizedIrr: number | null;
   totalIrr: number;
+  realizedGoldEq750?: number | null;
+  realizedGoldAtTradeEq750?: number | null;
+  unrealizedGoldEq750?: number | null;
+  totalGoldEq750?: number | null;
   marginPct: number | null;
   buyIrr: number;
   sellIrr: number;
@@ -96,7 +102,10 @@ export interface ComprehensiveTotals {
   duoWeightEq750?: number;
   duoWeightApproxIrr?: number;
   refGoldMazanehIrr?: number;
+  refGoldPerGramIrr?: number;
   realizedGoldEq750?: number | null;
+  realizedGoldAtTradeEq750?: number | null;
+  unrealizedGoldEq750?: number | null;
   netTotalGoldEq750?: number | null;
   ratesUpdatedAt?: number;
 }
@@ -111,16 +120,22 @@ export interface PnlCardexStep {
   kind: string;
   kindLabel: string;
   isBuy: boolean;
+  isDuoVar?: boolean;
   u: string;
   unitName: string;
   qtyFmt: string;
   rateIrr: number;
+  mazanehIrr?: number;
   totIrr: number;
+  avgBeforeIrr?: number;
   avgAfterIrr: number;
   netQAfter: number;
   netQAfterFmt: string;
+  reasonLabel?: string;
   deltaPnlIrr: number;
+  deltaGoldEq750?: number | null;
   cumPnlIrr: number;
+  cumGoldEq750?: number | null;
 }
 
 export interface ComprehensivePnlData {
@@ -155,6 +170,8 @@ interface ChartPoint {
   pnl: number;
   pnlIrr: number;
   cumPnl: number;
+  pnlGoldEq750: number | null;
+  cumGoldEq750: number | null;
   trades: number;
   buy: number;
   buyIrr: number;
@@ -168,6 +185,7 @@ interface ChartPoint {
 
 type DateRangePreset = 'all' | '7d' | '30d' | '90d' | 'year';
 type ChartViewMode = 'pnl' | 'volume' | 'breakdown' | 'cardex';
+type MetricMode = 'gold' | 'money';
 
 interface PnlChartModalProps {
   open: boolean;
@@ -194,6 +212,22 @@ function formatPct(pct: number | null | undefined): string {
   const sign = pct > 0 ? '+' : pct < 0 ? '−' : '';
   const abs = Math.abs(pct).toLocaleString('en-US', { maximumFractionDigits: 1 });
   return `\u2066${sign}${toPersianDigits(abs)}٪\u2069`;
+}
+
+function formatGoldGrams(value: number | null | undefined, signed = false): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (Math.abs(value) < 0.0005) return '۰ گرم ۷۵۰';
+  const sign = value < 0 ? '−' : signed && value > 0 ? '+' : '';
+  const abs = Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 3 });
+  return `\u2066${sign}${toPersianDigits(abs)}\u2069 گرم ۷۵۰`;
+}
+
+function formatCompactGoldAxis(value: number): string {
+  if (!Number.isFinite(value) || Math.abs(value) < 0.0005) return '۰';
+  const sign = value < 0 ? '−' : '';
+  const abs = Math.abs(value);
+  const str = abs >= 100 ? Math.round(abs).toString() : abs.toFixed(abs >= 10 ? 1 : 2).replace(/\.?0+$/, '');
+  return `${sign}${toPersianDigits(str)} گ`;
 }
 
 function formatCompactAxis(value: number): string {
@@ -295,9 +329,10 @@ interface CustomTooltipProps {
   unitLabel: string;
   isDark: boolean;
   mode: 'pnl' | 'volume';
+  metricMode: MetricMode;
 }
 
-function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomTooltipProps) {
+function ChartTooltip({ active, payload, unitLabel, isDark, mode, metricMode }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const pt = payload[0]?.payload;
   if (!pt) return null;
@@ -305,6 +340,7 @@ function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomToolti
   const isProfit = pt.pnl >= 0;
   const isCumProfit = pt.cumPnl >= 0;
   const netVol = pt.sell - pt.buy;
+  const hasGold = pt.pnlGoldEq750 != null && Number.isFinite(pt.pnlGoldEq750);
 
   return (
     <div
@@ -330,7 +366,7 @@ function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomToolti
                 {isProfit ? 'سود دوره:' : 'زیان دوره:'}
               </span>
               <span
-                className={`font-bold ${
+                className={`font-bold text-left ${
                   isProfit
                     ? isDark
                       ? 'text-[#4ade80]'
@@ -340,7 +376,23 @@ function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomToolti
                       : 'text-[#b91c1c]'
                 }`}
               >
-                {formatMoney(pt.pnl, unitLabel, true)}
+                {metricMode === 'gold' && hasGold ? (
+                  <>
+                    <div>{formatGoldGrams(pt.pnlGoldEq750, true)}</div>
+                    <div className={`text-[10px] font-medium ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                      {formatMoney(pt.pnl, unitLabel, true)}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>{formatMoney(pt.pnl, unitLabel, true)}</div>
+                    {hasGold && (
+                      <div className={`text-[10px] font-medium ${isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}`}>
+                        {formatGoldGrams(pt.pnlGoldEq750, true)}
+                      </div>
+                    )}
+                  </>
+                )}
               </span>
             </div>
 
@@ -354,7 +406,7 @@ function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomToolti
             <div className="flex items-center justify-between gap-4">
               <span className={isDark ? 'text-[#94a3b8]' : 'text-[#64748b]'}>روند تجمعی:</span>
               <span
-                className={`font-semibold ${
+                className={`font-semibold text-left ${
                   isCumProfit
                     ? isDark
                       ? 'text-[#fbbf24]'
@@ -364,7 +416,9 @@ function ChartTooltip({ active, payload, unitLabel, isDark, mode }: CustomToolti
                       : 'text-[#b91c1c]'
                 }`}
               >
-                {formatMoney(pt.cumPnl, unitLabel, true)}
+                {metricMode === 'gold' && pt.cumGoldEq750 != null
+                  ? formatGoldGrams(pt.cumGoldEq750, true)
+                  : formatMoney(pt.cumPnl, unitLabel, true)}
               </span>
             </div>
           </>
@@ -444,6 +498,7 @@ export default function PnlChartModal({
   const [dateRange, setDateRange] = useState<DateRangePreset>('all');
   const [selectedUnit, setSelectedUnit] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ChartViewMode>('pnl');
+  const [metricMode, setMetricMode] = useState<MetricMode>('gold');
 
   useEffect(() => {
     if (!open) return;
@@ -522,12 +577,16 @@ export default function PnlChartModal({
         const cutoffDays = todayDays - (spanDays - 1);
         filtered = raw.filter((b) => {
           const bDays = jalaliKeyToEpochDays(b.key, granularity === 'month');
-          return bDays == null ? true : bDays >= cutoffDays;
+          if (bDays == null) return true;
+          if (granularity === 'day') return bDays >= cutoffDays && bDays <= todayDays;
+          const bStartDays = jalaliKeyToEpochDays(b.key, false);
+          return bDays >= cutoffDays && (bStartDays == null || bStartDays <= todayDays);
         });
       }
     }
 
     let runningCumIrr = 0;
+    let runningCumGold = 0;
     return filtered.map((b) => {
       runningCumIrr += b.pnlIrr;
       const pnl = Math.round(b.pnlIrr / div);
@@ -537,12 +596,25 @@ export default function PnlChartModal({
         dateRange === 'all' && Number.isFinite(b.cumPnlIrr)
           ? Math.round(b.cumPnlIrr / div)
           : Math.round(runningCumIrr / div);
+      const pnlGoldEq750 =
+        b.pnlGoldEq750 != null && Number.isFinite(b.pnlGoldEq750) ? b.pnlGoldEq750 : null;
+      if (pnlGoldEq750 != null) {
+        runningCumGold = Math.round((runningCumGold + pnlGoldEq750) * 1000) / 1000;
+      }
+      const cumGoldEq750 =
+        pnlGoldEq750 == null
+          ? null
+          : dateRange === 'all' && b.cumGoldEq750 != null && Number.isFinite(b.cumGoldEq750)
+            ? b.cumGoldEq750
+            : runningCumGold;
       return {
         key: b.key,
         label: b.label,
         pnl,
         pnlIrr: b.pnlIrr,
         cumPnl,
+        pnlGoldEq750,
+        cumGoldEq750,
         trades: b.trades,
         buy: Math.round(b.buyIrr / div),
         buyIrr: b.buyIrr,
@@ -556,6 +628,12 @@ export default function PnlChartModal({
     });
   }, [data, effectiveUnit, granularity, dateRange, div]);
 
+  const hasGoldMetric = useMemo(() => {
+    const refM = comprehensive?.totals?.refGoldMazanehIrr ?? 0;
+    return refM > 0 || series.some((pt) => pt.pnlGoldEq750 != null);
+  }, [comprehensive, series]);
+  const effectiveMetric: MetricMode = hasGoldMetric ? metricMode : 'money';
+
   const stats = useMemo(() => {
     const windowRealizedIrr = series.reduce((acc, pt) => acc + pt.pnlIrr, 0);
     const windowClosedCostIrr = series.reduce((acc, pt) => acc + pt.closedCostIrr, 0);
@@ -567,12 +645,22 @@ export default function PnlChartModal({
     const windowSell = Math.round(windowSellIrr / div);
     const totalTrades = series.reduce((acc, pt) => acc + pt.trades, 0);
 
-    const totalPnl =
+    const totalPnlIrr =
       dateRange === 'all' && effectiveUnit === 'all' && data
-        ? Math.round((data.totalRealizedIrr ?? 0) / div)
+        ? (data.totalRealizedIrr ?? 0)
         : dateRange === 'all' && activeItemMeta
-          ? Math.round(activeItemMeta.realizedIrr / div)
-          : windowRealized;
+          ? activeItemMeta.realizedIrr
+          : windowRealizedIrr;
+    const totalPnl = Math.round(totalPnlIrr / div);
+
+    const windowGoldSum = series.reduce((acc, pt) => acc + (pt.pnlGoldEq750 ?? 0), 0);
+    const totalGoldEq750 = !hasGoldMetric
+      ? null
+      : dateRange === 'all' && effectiveUnit === 'all'
+        ? (comprehensive?.totals?.realizedGoldEq750 ?? null)
+        : dateRange === 'all' && activeItemMeta
+          ? (activeItemMeta.realizedGoldEq750 ?? null)
+          : Math.round(windowGoldSum * 1000) / 1000;
 
     const fullMarginPct =
       dateRange === 'all'
@@ -590,29 +678,43 @@ export default function PnlChartModal({
       if (!worst || pt.pnl < worst.pnl) worst = pt;
     }
 
-    let unrealized: number | null = 0;
+    let unrealizedIrr: number | null = 0;
+    let unrealizedGoldEq750: number | null = null;
     let hasOpen = false;
     let hasAllPriced = true;
     if (activeItemMeta) {
       hasOpen = activeItemMeta.netQ !== 0;
-      unrealized =
-        activeItemMeta.unrealizedIrr == null
-          ? null
-          : Math.round(activeItemMeta.unrealizedIrr / div);
+      unrealizedIrr = activeItemMeta.unrealizedIrr;
+      unrealizedGoldEq750 = activeItemMeta.unrealizedGoldEq750 ?? null;
       hasAllPriced = activeItemMeta.unrealizedIrr != null;
     } else if (comprehensive?.totals) {
       hasOpen = comprehensive.totals.hasAnyOpenPosition;
       hasAllPriced = comprehensive.totals.hasAllOpenPriced;
-      unrealized = Math.round(comprehensive.totals.unrealizedIrr / div);
+      unrealizedIrr = comprehensive.totals.unrealizedIrr;
+      unrealizedGoldEq750 = comprehensive.totals.unrealizedGoldEq750 ?? null;
     }
 
-    const combinedTotalPnl = totalPnl + (unrealized ?? 0);
+    const unrealized = unrealizedIrr == null ? null : Math.round(unrealizedIrr / div);
+    // Avoid ±1 Toman rounding drift by summing exact Rials before dividing by div
+    const combinedTotalPnl = Math.round((totalPnlIrr + (unrealizedIrr ?? 0)) / div);
+    const combinedGoldEq750 = !hasGoldMetric
+      ? null
+      : dateRange === 'all' && effectiveUnit === 'all'
+        ? (comprehensive?.totals?.netTotalGoldEq750 ?? null)
+        : dateRange === 'all' && activeItemMeta
+          ? (activeItemMeta.totalGoldEq750 ?? null)
+          : totalGoldEq750 != null
+            ? Math.round((totalGoldEq750 + (unrealizedGoldEq750 ?? 0)) * 1000) / 1000
+            : null;
 
     return {
       totalPnl,
+      totalGoldEq750,
       marginPct: fullMarginPct,
       unrealized,
+      unrealizedGoldEq750,
       combinedTotalPnl,
+      combinedGoldEq750,
       hasOpen,
       hasAllPriced,
       windowBuy,
@@ -621,7 +723,7 @@ export default function PnlChartModal({
       best,
       worst,
     };
-  }, [series, dateRange, effectiveUnit, data, div, activeItemMeta, comprehensive]);
+  }, [series, dateRange, effectiveUnit, data, div, activeItemMeta, comprehensive, hasGoldMetric]);
 
   if (!open || !data) return null;
 
@@ -693,7 +795,7 @@ export default function PnlChartModal({
       ['گزارش نمودار سود و زیان', data.shopName, `واحد: ${unitLabel}`, `بازه: ${DATE_RANGE_OPTIONS.find((x) => x.key === dateRange)?.label || 'همه'}`],
       ['کالا / فیلتر', activeItemMeta ? activeItemMeta.name : 'همه کالاها', 'تفکیک', granularity === 'month' ? 'ماهانه' : 'روزانه'],
       [],
-      ['دوره', 'کلید تاریخ', 'تعداد معامله', `جمع خرید (${unitLabel})`, `جمع فروش (${unitLabel})`, `تبدیل / تسویه (${unitLabel})`, `سود/زیان دوره (${unitLabel})`, `سود تجمعی (${unitLabel})`, 'حاشیه سود (٪)'],
+      ['دوره', 'کلید تاریخ', 'تعداد معامله', `جمع خرید (${unitLabel})`, `جمع فروش (${unitLabel})`, `تبدیل / تسویه (${unitLabel})`, `سود/زیان دوره (${unitLabel})`, `سود تجمعی (${unitLabel})`, 'سود/زیان وزنی (گرم ۷۵۰)', 'سود تجمعی وزنی (گرم ۷۵۰)', 'حاشیه سود (٪)'],
     ];
     for (const pt of series) {
       rows.push([
@@ -705,6 +807,8 @@ export default function PnlChartModal({
         pt.cv,
         pt.pnl,
         pt.cumPnl,
+        pt.pnlGoldEq750 == null ? '' : pt.pnlGoldEq750,
+        pt.cumGoldEq750 == null ? '' : pt.cumGoldEq750,
         pt.marginPct == null ? '' : pt.marginPct,
       ]);
     }
@@ -941,6 +1045,31 @@ export default function PnlChartModal({
                     </button>
                   </div>
 
+                  {viewMode === 'pnl' && hasGoldMetric && (
+                    <div className={`inline-flex ${rCtrl} border p-1 ${segWrapCls}`}>
+                      <button
+                        type="button"
+                        aria-pressed={effectiveMetric === 'gold'}
+                        onClick={() => setMetricMode('gold')}
+                        className={`min-h-[36px] ${rCtrl} px-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                          effectiveMetric === 'gold' ? activeSegCls : idleSegCls
+                        }`}
+                      >
+                        وزن طلا (۷۵۰)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={effectiveMetric === 'money'}
+                        onClick={() => setMetricMode('money')}
+                        className={`min-h-[36px] ${rCtrl} px-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                          effectiveMetric === 'money' ? activeSegCls : idleSegCls
+                        }`}
+                      >
+                        مبلغ ({unitLabel})
+                      </button>
+                    </div>
+                  )}
+
                   {viewMode === 'pnl' && (
                     <button
                       type="button"
@@ -1031,12 +1160,16 @@ export default function PnlChartModal({
                       : 'text-[#b91c1c]'
                 }`}
               >
-                {formatMoney(stats.totalPnl, unitLabel, true)}
+                {effectiveMetric === 'gold' && stats.totalGoldEq750 != null
+                  ? formatGoldGrams(stats.totalGoldEq750, true)
+                  : formatMoney(stats.totalPnl, unitLabel, true)}
               </div>
               <div className={`mt-0.5 text-[11px] ${mutedTextCls}`}>
-                {stats.marginPct != null
-                  ? `حاشیه سود: ${formatPct(stats.marginPct)}`
-                  : `${toPersianDigits(stats.totalTrades)} معامله`}
+                {effectiveMetric === 'gold' && stats.totalGoldEq750 != null
+                  ? `${formatMoney(stats.totalPnl, unitLabel, true)}${stats.marginPct != null ? ` · حاشیه ${formatPct(stats.marginPct)}` : ''}`
+                  : stats.marginPct != null
+                    ? `حاشیه سود: ${formatPct(stats.marginPct)}`
+                    : `${toPersianDigits(stats.totalTrades)} معامله`}
               </div>
             </div>
 
@@ -1058,17 +1191,23 @@ export default function PnlChartModal({
                 }`}
               >
                 {!stats.hasOpen
-                  ? formatMoney(0, unitLabel)
+                  ? effectiveMetric === 'gold'
+                    ? '۰ گرم ۷۵۰'
+                    : formatMoney(0, unitLabel)
                   : stats.unrealized == null || (!stats.hasAllPriced && stats.unrealized === 0)
                     ? 'نرخ روز ثبت نشده'
-                    : formatMoney(stats.unrealized, unitLabel, true)}
+                    : effectiveMetric === 'gold' && stats.unrealizedGoldEq750 != null
+                      ? formatGoldGrams(stats.unrealizedGoldEq750, true)
+                      : formatMoney(stats.unrealized, unitLabel, true)}
               </div>
               <div className={`mt-0.5 text-[11px] ${mutedTextCls}`}>
                 {!stats.hasOpen
                   ? 'بدون پوزیشن باز'
                   : !stats.hasAllPriced
                     ? 'برخی اقلام بدون نرخ روز'
-                    : 'ارزش‌گذاری لحظه‌ای مانده باز'}
+                    : effectiveMetric === 'gold' && stats.unrealized != null
+                      ? formatMoney(stats.unrealized, unitLabel, true)
+                      : 'ارزش‌گذاری لحظه‌ای مانده باز'}
               </div>
             </div>
 
@@ -1089,22 +1228,24 @@ export default function PnlChartModal({
                           : 'text-[#b91c1c]'
                     }`}
                   >
-                    {formatMoney(stats.combinedTotalPnl, unitLabel, true)}
+                    {effectiveMetric === 'gold' && stats.combinedGoldEq750 != null
+                      ? formatGoldGrams(stats.combinedGoldEq750, true)
+                      : formatMoney(stats.combinedTotalPnl, unitLabel, true)}
                   </div>
                   <div className={`mt-0.5 text-[11px] ${mutedTextCls}`}>
-                    {activeItemMeta
-                      ? `خالص: ${activeItemMeta.netQFmt}`
-                      : totals?.netTotalGoldEq750 != null && Number.isFinite(totals.netTotalGoldEq750)
-                        ? `معادل \u2066${totals.netTotalGoldEq750 > 0 ? '+' : totals.netTotalGoldEq750 < 0 ? '−' : ''}${toPersianDigits(
-                            Math.abs(totals.netTotalGoldEq750).toLocaleString('en-US', { maximumFractionDigits: 3 })
-                          )}\u2069 گرم ۷۵۰ (به مظنه مرجع)`
-                        : totals?.hasWeightActivity
-                          ? Math.abs(weightNetEq) < 1e-9
-                            ? 'خالص کالایی: ۰ گرم ۷۵۰ (تسویه)'
-                            : `خالص کالایی: \u2066${weightNetEq > 0 ? '+' : '−'}${toPersianDigits(
-                                Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
-                              )}\u2069 گرم ۷۵۰`
-                          : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
+                    {effectiveMetric === 'gold' && stats.combinedGoldEq750 != null
+                      ? formatMoney(stats.combinedTotalPnl, unitLabel, true)
+                      : activeItemMeta
+                        ? `خالص: ${activeItemMeta.netQFmt}`
+                        : totals?.netTotalGoldEq750 != null && Number.isFinite(totals.netTotalGoldEq750)
+                          ? `معادل ${formatGoldGrams(totals.netTotalGoldEq750, true)} (به مظنه مرجع)`
+                          : totals?.hasWeightActivity
+                            ? Math.abs(weightNetEq) < 1e-9
+                              ? 'خالص کالایی: ۰ گرم ۷۵۰ (تسویه)'
+                              : `خالص کالایی: \u2066${weightNetEq > 0 ? '+' : '−'}${toPersianDigits(
+                                  Math.abs(weightNetEq).toLocaleString('en-US', { maximumFractionDigits: 3 })
+                                )}\u2069 گرم ۷۵۰`
+                            : `${toPersianDigits(stats.totalTrades)} معامله قیمت‌گذاری‌شده`}
                   </div>
                 </>
               ) : (
@@ -1222,10 +1363,22 @@ export default function PnlChartModal({
               </div>
               {(() => {
                 const rawCardex = data?.cardex ?? [];
-                const filteredCardex =
-                  effectiveUnit === 'all'
-                    ? rawCardex
-                    : rawCardex.filter((st) => st.u === effectiveUnit);
+                const todayKey = data?.todayJalali || '';
+                const todayYear = /^\d{4}/.test(todayKey) ? todayKey.slice(0, 4) : '';
+                const todayDays =
+                  (todayKey ? jalaliKeyToEpochDays(todayKey, false) : null) ??
+                  Math.floor(Date.now() / 86400000);
+                const filteredCardex = rawCardex.filter((st) => {
+                  if (effectiveUnit !== 'all' && st.u !== effectiveUnit) return false;
+                  if (dateRange === 'all') return true;
+                  if (dateRange === 'year' && todayYear) {
+                    return String(st.dateIso || '').startsWith(`${todayYear}/`);
+                  }
+                  const spanDays = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : 90;
+                  const cutoffDays = todayDays - (spanDays - 1);
+                  const dDays = jalaliKeyToEpochDays(st.dateIso, false);
+                  return dDays == null ? true : dDays >= cutoffDays && dDays <= todayDays;
+                });
                 if (filteredCardex.length === 0) {
                   return (
                     <p className={`py-8 text-center text-xs ${mutedTextCls}`}>
@@ -1245,14 +1398,19 @@ export default function PnlChartModal({
                           <th className="py-2 px-2 font-bold">تاریخ / سند</th>
                           <th className="py-2 px-2 font-bold">طرف حساب</th>
                           <th className="py-2 px-2 font-bold">عملیات / کالا</th>
-                          <th className="py-2 px-2 font-bold">مقدار / فی</th>
+                          <th className="py-2 px-2 font-bold">مقدار / نرخ</th>
                           <th className="py-2 px-2 font-bold">میانگین بعد</th>
-                          <th className="py-2 px-2 font-bold">سود محقق ردیف</th>
+                          <th className="py-2 px-2 font-bold">سود وزنی (۷۵۰) / مبلغ</th>
                         </tr>
                       </thead>
                       <tbody>
                         {filteredCardex.map((st) => {
                           const dPnl = Math.round(st.deltaPnlIrr / div);
+                          const dGold = st.deltaGoldEq750;
+                          const hasGoldDelta = dGold != null && Number.isFinite(dGold) && Math.abs(dGold) >= 0.0005;
+                          const goldFmt = hasGoldDelta
+                            ? `\u2066${dGold > 0 ? '+' : '−'}${toPersianDigits(Math.abs(dGold).toLocaleString('en-US', { maximumFractionDigits: 3 }))}\u2069 گرم ۷۵۰`
+                            : null;
                           return (
                             <tr
                               key={st.id}
@@ -1272,9 +1430,11 @@ export default function PnlChartModal({
                                 <div className={`text-[11px] ${mutedTextCls}`}>{st.unitName}</div>
                               </td>
                               <td className="py-2 px-2">
-                                <div>{st.qtyFmt}</div>
+                                <div className="font-semibold">{st.qtyFmt}</div>
                                 <div className={`text-[11px] ${mutedTextCls}`}>
-                                  فی {formatMoney(Math.round(st.rateIrr / div), unitLabel)}
+                                  {st.mazanehIrr && st.mazanehIrr > 0
+                                    ? `مظنه ${formatMoney(Math.round(st.mazanehIrr / div), unitLabel)}`
+                                    : `فی ${formatMoney(Math.round(st.rateIrr / div), unitLabel)}`}
                                 </div>
                               </td>
                               <td className="py-2 px-2">
@@ -1294,7 +1454,21 @@ export default function PnlChartModal({
                                       : mutedTextCls
                                 }`}
                               >
-                                {dPnl !== 0 ? formatMoney(dPnl, unitLabel, true) : '—'}
+                                {dPnl !== 0 ? (
+                                  <div>
+                                    {goldFmt && <div>{goldFmt}</div>}
+                                    <div className={goldFmt ? `text-[11px] font-semibold ${mutedTextCls}` : ''}>
+                                      {formatMoney(dPnl, unitLabel, true)}
+                                    </div>
+                                    {st.reasonLabel && (
+                                      <div className={`text-[10px] font-normal ${mutedTextCls}`}>{st.reasonLabel}</div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className={`text-[11px] font-normal ${mutedTextCls}`}>
+                                    {st.reasonLabel || '—'}
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -1371,12 +1545,17 @@ export default function PnlChartModal({
                                       : 'text-[#b91c1c]'
                                 }`}
                               >
-                                {formatMoney(realVal, unitLabel, true)}
-                                {it.marginPct != null && (
-                                  <span className={`ms-1 text-[11px] font-medium ${mutedTextCls}`}>
-                                    ({formatPct(it.marginPct)})
-                                  </span>
+                                {it.realizedGoldEq750 != null && (
+                                  <div>{formatGoldGrams(it.realizedGoldEq750, true)}</div>
                                 )}
+                                <div className={it.realizedGoldEq750 != null ? `text-[11px] font-medium ${mutedTextCls}` : ''}>
+                                  {formatMoney(realVal, unitLabel, true)}
+                                  {it.marginPct != null && (
+                                    <span className={`ms-1 text-[11px] font-medium ${mutedTextCls}`}>
+                                      ({formatPct(it.marginPct)})
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-2">
                                 {it.netQ === 0 ? (
@@ -1559,7 +1738,7 @@ export default function PnlChartModal({
                             minTickGap={22}
                           />
                           <YAxis
-                            tickFormatter={formatCompactAxis}
+                            tickFormatter={effectiveMetric === 'gold' ? formatCompactGoldAxis : formatCompactAxis}
                             tick={{ fill: axisTickColor, fontSize: 11 }}
                             tickLine={false}
                             tickMargin={6}
@@ -1572,10 +1751,20 @@ export default function PnlChartModal({
                               fill: isDarkSurface ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.05)',
                             }}
                             content={
-                              <ChartTooltip unitLabel={unitLabel} isDark={isDarkSurface} mode="pnl" />
+                              <ChartTooltip
+                                unitLabel={unitLabel}
+                                isDark={isDarkSurface}
+                                mode="pnl"
+                                metricMode={effectiveMetric}
+                              />
                             }
                           />
-                          <Bar dataKey="pnl" name="سود/زیان دوره" maxBarSize={38} radius={[4, 4, 4, 4]}>
+                          <Bar
+                            dataKey={effectiveMetric === 'gold' ? 'pnlGoldEq750' : 'pnl'}
+                            name={effectiveMetric === 'gold' ? 'سود/زیان دوره (گرم ۷۵۰)' : 'سود/زیان دوره'}
+                            maxBarSize={38}
+                            radius={[4, 4, 4, 4]}
+                          >
                             {series.map((entry) => (
                               <Cell
                                 key={entry.key}
@@ -1586,8 +1775,8 @@ export default function PnlChartModal({
                           {showCumulative && (
                             <Line
                               type="monotone"
-                              dataKey="cumPnl"
-                              name="سود/زیان تجمعی"
+                              dataKey={effectiveMetric === 'gold' ? 'cumGoldEq750' : 'cumPnl'}
+                              name={effectiveMetric === 'gold' ? 'روند تجمعی (گرم ۷۵۰)' : 'سود/زیان تجمعی'}
                               stroke={cumColor}
                               strokeWidth={2.5}
                               dot={{ r: 3, fill: cumColor, strokeWidth: 0 }}
@@ -1621,7 +1810,12 @@ export default function PnlChartModal({
                               fill: isDarkSurface ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.05)',
                             }}
                             content={
-                              <ChartTooltip unitLabel={unitLabel} isDark={isDarkSurface} mode="volume" />
+                              <ChartTooltip
+                                unitLabel={unitLabel}
+                                isDark={isDarkSurface}
+                                mode="volume"
+                                metricMode={effectiveMetric}
+                              />
                             }
                           />
                           <Bar dataKey="sell" name="فروش" fill={profitColor} maxBarSize={26} radius={[4, 4, 0, 0]} />
