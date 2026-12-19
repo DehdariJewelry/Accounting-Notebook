@@ -1655,7 +1655,40 @@ function updateMultiMoneySummary() {
     </div>
     <small class="wd" style="min-height:1.5em;margin-top:2px">${escapeHtml(wordsTxt)}</small>
     ${pendLine}${peopleHtml}${warnLine}`;
+  const stickyEl = byId('mi_sticky_sum');
+  if (stickyEl) {
+    stickyEl.innerHTML = `<span class="num">${toPersianDigits(filledCount)} / ${toPersianDigits(items.length)} ردیف</span><b class="num ${totalR > 0 ? totalCls : ''}">${formatUnitAmount(totalR, 'irr')}</b>`;
+  }
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
+}
+
+const MULTI_COLLAPSED_MI = {};
+const MULTI_COLLAPSED_MTR = {};
+
+function toggleMultiCardCollapse(kind, idx) {
+  const map = kind === 'mtr' ? MULTI_COLLAPSED_MTR : MULTI_COLLAPSED_MI;
+  map[idx] = !map[idx];
+  const card = byId((kind === 'mtr' ? 'mtr_card_' : 'mi_card_') + idx);
+  if (card) card.classList.toggle('collapsed', !!map[idx]);
+  const btn = byId((kind === 'mtr' ? 'mtr_col_' : 'mi_col_') + idx);
+  if (btn) btn.textContent = map[idx] ? 'باز کردن' : 'جمع‌کردن';
+}
+
+function toggleAllMultiCardsCollapse(kind, collapse) {
+  const map = kind === 'mtr' ? MULTI_COLLAPSED_MTR : MULTI_COLLAPSED_MI;
+  const items = kind === 'mtr' ? ensureMultiTrItems() : ensureMultiMoneyItems();
+  items.forEach((_, idx) => { map[idx] = !!collapse; });
+  if (kind === 'mtr') renderMultiTrList();
+  else renderMultiMoneyList();
+}
+
+function onMultiRowEnter(ev, prefix, idx) {
+  if (!ev || ev.key !== 'Enter') return;
+  const nextEl = byId(prefix + (idx + 1));
+  if (nextEl) {
+    ev.preventDefault();
+    try { nextEl.focus(); } catch (e) {}
+  }
 }
 
 function buildMultiMoneyListHtml() {
@@ -1673,16 +1706,22 @@ function buildMultiMoneyListHtml() {
     const isPayMode = FORM_STATE.mode === 'pay';
     const bLbl = isPayMode ? 'بابت (نام مشتری گذری / دریافت‌کننده — اختیاری)' : 'بابت (نام دریافت‌کننده پول / مشتری گذری — اختیاری)';
     const bPh = isPayMode ? 'نام مشتری گذری او یا دریافت‌کننده پول' : 'نام دریافت‌کننده یا مشتری گذری که وجه بابت او دریافت شده';
-    return `<div class="mi-card" id="mi_card_${idx}">
+    const collapsed = !!MULTI_COLLAPSED_MI[idx];
+    const previewTxt = it.amtR > 0 ? `${formatUnitAmount(it.amtR, 'irr')} · ${activePm}` : activePm;
+    return `<div class="mi-card${collapsed ? ' collapsed' : ''}" id="mi_card_${idx}">
       <div class="mi-head">
-        <b class="mi-num">مورد ${toPersianDigits(idx + 1)}</b>
+        <div class="mi-head-main">
+          <b class="mi-num">مورد ${toPersianDigits(idx + 1)}</b>
+          <span class="mi-row-preview">${escapeHtml(previewTxt)}</span>
+          <button type="button" class="mi-col-btn" id="mi_col_${idx}" onclick="toggleMultiCardCollapse('mi',${idx})">${collapsed ? 'باز کردن' : 'جمع‌کردن'}</button>
+        </div>
         <div class="mi-acts">
           <button type="button" class="sm" onclick="duplicateMultiMoneyName(${idx})" title="ردیف جدید با همین نام/بابت و روش پرداخت، بدون مبلغ">تکرار نام (بدون مبلغ)</button>
           <button type="button" class="sm" onclick="duplicateMultiMoneyItem(${idx})" title="کپی کامل همین ردیف">تکرار کامل</button>
           ${items.length > 1 ? `<button type="button" class="sm bad" onclick="removeMultiMoneyItem(${idx})">حذف</button>` : ''}
         </div>
       </div>
-      ${renderMoneyFieldHtml('mi_q_' + idx, 'مبلغ')}
+      ${renderMoneyFieldHtml('mi_q_' + idx, 'مبلغ', `enterkeyhint="next" onkeydown="onMultiRowEnter(event,'mi_q_',${idx})"`)}
       <div class="mi-pm">
         ${PAYMENT_METHODS.map(pm => `<button type="button" class="chip${activePm === pm ? ' on' : ''}" onclick="setMultiItemPm(${idx},'${pm}')">${pm}</button>`).join('')}
       </div>
@@ -2095,6 +2134,12 @@ function updateMultiTrSummary() {
     ${unitBadges ? `<div class="mtr-sum-grid">${unitBadges}</div>` : '<small style="display:block;margin-top:6px">مبالغ یا وزن/تعداد موارد را وارد کنید تا جمع کل نمایش داده شود.</small>'}
     <small class="wd" style="min-height:1.5em;margin-top:4px">${escapeHtml(wordsTxt)}</small>
     ${peopleHtml}${warnHtml}`;
+  const mtrSticky = byId('mtr_sticky_sum');
+  if (mtrSticky) {
+    const firstUnit = order[0] ? formatUnitAmount(totalsByUnit[order[0]].val, order[0]) : '۰';
+    const extraUnits = order.length > 1 ? ` (+${toPersianDigits(order.length - 1)} واحد)` : '';
+    mtrSticky.innerHTML = `<span class="num">${toPersianDigits(filledCount)} / ${toPersianDigits(items.length)} ردیف</span><b class="num" style="color:var(--ac)">${firstUnit}${extraUnits}</b>`;
+  }
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
@@ -2303,20 +2348,28 @@ function buildMultiTrListHtml() {
     const unitSel = `<div class="f"><label for="mtr_u_${idx}">نوع مورد / واحد</label>${buildMultiTrUnitSelectHtml('mtr_u_' + idx, u, `setMultiTrItemUnit(${idx},this.value)`)}</div>`;
     let valHtml = '';
     if (u === 'irr') {
-      valHtml = renderMoneyFieldHtml('mtr_q_' + idx, 'مبلغ');
+      valHtml = renderMoneyFieldHtml('mtr_q_' + idx, 'مبلغ', `enterkeyhint="next" onkeydown="onMultiRowEnter(event,'mtr_q_',${idx})"`);
     } else {
       const dec = getUnitMeta(u)[3];
       const lbl = isCoinUnit(u) ? 'تعداد' : dec === 3 ? 'وزن (گرم)' : dec === 2 ? 'مبلغ' : 'تعداد';
       const ph = isCoinUnit(u) ? 'مثلاً ۲' : dec === 3 ? 'مثلاً ۱۲/۵' : '۰';
-      valHtml = renderTextFieldHtml('mtr_q_' + idx, lbl, `value="${escapeHtml(it.qStr || '')}" placeholder="${ph}" inputmode="decimal" oninput="onMultiTrQtyInput(${idx},this)"`) +
+      valHtml = renderTextFieldHtml('mtr_q_' + idx, lbl, `value="${escapeHtml(it.qStr || '')}" placeholder="${ph}" inputmode="decimal" enterkeyhint="next" onkeydown="onMultiRowEnter(event,'mtr_q_',${idx})" oninput="onMultiTrQtyInput(${idx},this)"`) +
         (isCoinUnit(u) ? `<div class="eq" id="mtr_cw_${idx}"></div>` : '<small class="wd" style="min-height:1.2em"></small>');
     }
     const pmHtml = u === 'irr'
       ? `<div class="mi-pm">${TR_IRR_METHODS.map(pmName => `<button type="button" class="chip${it.pm === pmName ? ' on' : ''}" onclick="setMultiTrItemPm(${idx},'${pmName}')">${pmName}</button>`).join('')}</div>`
       : '';
-    return `<div class="mi-card" id="mtr_card_${idx}">
+    const collapsed = !!MULTI_COLLAPSED_MTR[idx];
+    const rowPreview = u === 'irr'
+      ? (it.amtR > 0 ? formatUnitAmount(it.amtR, 'irr') : getMultiTrUnitLabel(u))
+      : (parseNumber(it.qStr) > 0 ? `${it.qStr} ${getUnitMeta(u)[2] || ''}`.trim() : getMultiTrUnitLabel(u));
+    return `<div class="mi-card${collapsed ? ' collapsed' : ''}" id="mtr_card_${idx}">
       <div class="mi-head">
-        <b class="mi-num">مورد ${toPersianDigits(idx + 1)} <span class="kd">${escapeHtml(getMultiTrUnitLabel(u))}</span></b>
+        <div class="mi-head-main">
+          <b class="mi-num">مورد ${toPersianDigits(idx + 1)} <span class="kd">${escapeHtml(getMultiTrUnitLabel(u))}</span></b>
+          ${collapsed ? `<span class="mi-row-preview">${escapeHtml(rowPreview)}</span>` : ''}
+          <button type="button" class="mi-col-btn" id="mtr_col_${idx}" onclick="toggleMultiCardCollapse('mtr',${idx})">${collapsed ? 'باز کردن' : 'جمع‌کردن'}</button>
+        </div>
         <div class="mi-acts">
           <button type="button" class="sm" onclick="duplicateMultiTrMeta(${idx})" title="ردیف جدید با همین کالا و بابت، بدون مقدار">تکرار بابت (بدون مقدار)</button>
           <button type="button" class="sm" onclick="duplicateMultiTrItem(${idx})" title="کپی کامل همین ردیف">تکرار کامل</button>
@@ -2570,6 +2623,8 @@ function renderTransactionFields() {
         </div>
         <button type="button" class="sm" onclick="applyMultiTrDefaultsToAll()">اعمال به همه ردیف‌ها</button>
       </div>` +
+      `<div class="mi-sticky-sum" id="mtr_sticky_sum"><span>۰ / ۱ ردیف</span><b>۰</b></div>` +
+      `<div class="mi-toolbar"><small>برای سرعت بیشتر در موبایل ردیف‌های پرشده را جمع کنید:</small><span class="row" style="margin:0;gap:6px"><button type="button" class="sm" onclick="toggleAllMultiCardsCollapse('mtr',true)">جمع‌کردن همه</button><button type="button" class="sm" onclick="toggleAllMultiCardsCollapse('mtr',false)">باز کردن همه</button></span></div>` +
       `<div class="mi-list" id="mtr_list"></div>` +
       `<div class="mi-add-bar">
         <button type="button" class="pri" onclick="addMultiTrItem(1)">+ افزودن مورد جدید</button>
@@ -2679,6 +2734,8 @@ function renderTransactionFields() {
               <button type="button" class="sm" onclick="applyMultiDefaultsToAll()">اعمال به همه ردیف‌ها</button>
             </div>
           </div>` +
+          `<div class="mi-sticky-sum" id="mi_sticky_sum"><span>۰ / ۱ ردیف</span><b>۰</b></div>` +
+          `<div class="mi-toolbar"><small>برای سرعت بیشتر در موبایل ردیف‌های پرشده را جمع کنید:</small><span class="row" style="margin:0;gap:6px"><button type="button" class="sm" onclick="toggleAllMultiCardsCollapse('mi',true)">جمع‌کردن همه</button><button type="button" class="sm" onclick="toggleAllMultiCardsCollapse('mi',false)">باز کردن همه</button></span></div>` +
           `<div class="mi-list" id="mi_list"></div>` +
           `<div class="mi-add-bar">
             <button type="button" class="pri" onclick="addMultiMoneyItem(1)">+ افزودن مورد جدید</button>

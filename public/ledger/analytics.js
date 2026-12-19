@@ -1701,3 +1701,292 @@ function runSelfDiagnostics() {
   }
   return results;
 }
+
+// ================= v2.585.11: سن بدهی و پیگیری + بروزرسانی سریع نرخ‌ها =================
+const DEBT_AGING_BUCKETS = [
+  { key: '0_7', label: '۰ تا ۷ روز', short: 'تازه (۰–۷)', tone: 't-ok' },
+  { key: '8_30', label: '۸ تا ۳۰ روز', short: '۸–۳۰ روز', tone: 't-mid' },
+  { key: '31_60', label: '۳۱ تا ۶۰ روز', short: '۳۱–۶۰ روز', tone: 't-warn' },
+  { key: '60p', label: 'بیش از ۶۰ روز', short: '+۶۰ روز', tone: 't-hot' }
+];
+
+function computeDebtAgingReport(unitFilter, nowTs) {
+  const refNow = Number.isFinite(nowTs) && nowTs > 0 ? nowTs : Date.now();
+  const todayStart = startOfDayTs(refNow);
+  const uf = unitFilter || 'all';
+  const balAll = getAllBalances();
+  const lastTxByPerson = {};
+  (LEDGER_STATE.tx || []).forEach(t => {
+    if (!t || t.void) return;
+    if (t.d && t.d.pend) return;
+    const cur = lastTxByPerson[t.p] || 0;
+    if (t.t > cur) lastTxByPerson[t.p] = t.t;
+  });
+  const gmRate = (LEDGER_STATE.rt && LEDGER_STATE.rt.g > 0)
+    ? (LEDGER_STATE.rt.g / getMizanDivisor())
+    : ((LEDGER_STATE.rt && LEDGER_STATE.rt.gm > 0) ? LEDGER_STATE.rt.gm : 0);
+
+  const buckets = {};
+  DEBT_AGING_BUCKETS.forEach(b => {
+    buckets[b.key] = { key: b.key, label: b.label, short: b.short, tone: b.tone, count: 0, irrEst: 0, goldEq750: 0, rows: [] };
+  });
+
+  let totalCount = 0;
+  let totalIrrEst = 0;
+  const allRows = [];
+
+  (LEDGER_STATE.people || []).forEach(p => {
+    if (!p || p.arch) return;
+    const map = balAll[p.id];
+    if (!map) return;
+    const posUnits = LEDGER_STATE.units
+      .map(u => u[0])
+      .filter(k => {
+        if (uf !== 'all' && k !== uf) return false;
+        const val = map[k] || 0;
+        return val > 0 && (k !== 'irr' || isSignificantMoney(val));
+      });
+    if (!posUnits.length) return;
+
+    let estIrr = 0;
+    let hasAllPrices = true;
+    const debtItems = posUnits.map(k => {
+      const v = map[k];
+      const iv = computeUnitValueIrr(k, v);
+      if (iv != null) estIrr += iv;
+      else hasAllPrices = false;
+      return { u: k, v, text: formatUnitAmount(v, k), irrEst: iv };
+    });
+
+    const lastTs = lastTxByPerson[p.id] || 0;
+    const daysIdle = lastTs ? Math.max(0, Math.round((todayStart - startOfDayTs(lastTs)) / 864e5)) : 999;
+    const bucketKey = daysIdle <= 7 ? '0_7' : daysIdle <= 30 ? '8_30' : daysIdle <= 60 ? '31_60' : '60p';
+    const row = {
+      pid: p.id,
+      name: p.name,
+      ph: p.ph || '',
+      role: p.role || '',
+      daysIdle,
+      lastTs,
+      lastJalali: lastTs ? formatJalaliIso(lastTs) : '—',
+      bucket: bucketKey,
+      debtItems,
+      summaryText: debtItems.map(x => x.text).join(' · '),
+      irrEst: Math.round(estIrr),
+      hasAllPrices,
+      goldEq750: gmRate > 0 ? Math.round((estIrr / gmRate) * 1000) / 1000 : 0
+    };
+    buckets[bucketKey].count += 1;
+    buckets[bucketKey].irrEst += row.irrEst;
+    buckets[bucketKey].goldEq750 = Math.round((buckets[bucketKey].goldEq750 + row.goldEq750) * 1000) / 1000;
+    buckets[bucketKey].rows.push(row);
+    allRows.push(row);
+    totalCount += 1;
+    totalIrrEst += row.irrEst;
+  });
+
+  DEBT_AGING_BUCKETS.forEach(b => {
+    buckets[b.key].rows.sort((a, c) => c.daysIdle - a.daysIdle || c.irrEst - a.irrEst);
+  });
+  allRows.sort((a, c) => c.daysIdle - a.daysIdle || c.irrEst - a.irrEst);
+
+  return {
+    buckets,
+    order: DEBT_AGING_BUCKETS.map(b => b.key),
+    rows: allRows,
+    totalCount,
+    totalIrrEst: Math.round(totalIrrEst),
+    totalGoldEq750: gmRate > 0 ? Math.round((totalIrrEst / gmRate) * 1000) / 1000 : 0
+  };
+}
+
+function buildDebtFollowupText(pid) {
+  const p = (LEDGER_STATE.people || []).find(x => x.id === pid);
+  if (!p) return '';
+  const balAll = getAllBalances();
+  const map = balAll[p.id] || {};
+  const debtParts = LEDGER_STATE.units
+    .map(u => u[0])
+    .filter(k => map[k] > 0 && (k !== 'irr' || isSignificantMoney(map[k])))
+    .map(k => '• ' + formatUnitAmount(map[k], k));
+  const brand = typeof getShopBrand === 'function' ? getShopBrand() : {};
+  const shopName = (brand && brand.title) ? brand.title : getActiveShop().name;
+  let lastTs = 0;
+  (LEDGER_STATE.tx || []).forEach(t => {
+    if (!t.void && !(t.d && t.d.pend) && t.p === pid && t.t > lastTs) lastTs = t.t;
+  });
+  const lines = [
+    `سلام و احترام ${p.name} عزیز`,
+    `یادآوری دوستانه مانده حساب شما نزد ${shopName} تا تاریخ ${toPersianDigits(formatJalaliIso(Date.now()))}:`,
+    ...(debtParts.length ? debtParts : ['• تسویه‌شده']),
+    ...(lastTs ? [`آخرین گردش حساب: ${toPersianDigits(formatJalaliIso(lastTs))}`] : []),
+    'خواهشمندیم در صورت امکان جهت تسویه یا هماهنگی زمان پرداخت اطلاع دهید.',
+    ...(brand && brand.phone ? [`تلفن تماس: ${toPersianDigits(brand.phone)}`] : [])
+  ];
+  return lines.join('\n');
+}
+
+function buildDebtAgingReportDoc(bucketFilter) {
+  const rep = computeDebtAgingReport('all');
+  const bf = bucketFilter && rep.buckets[bucketFilter] ? bucketFilter : 'all';
+  const rows = bf === 'all' ? rep.rows : rep.buckets[bf].rows;
+  const bucketLbl = bf === 'all' ? 'همه بازه‌ها' : rep.buckets[bf].label;
+  const cols = [
+    { h: 'نام طرف حساب', w: 2.2 },
+    { h: 'سن بدهی (روز)', w: 1.0 },
+    { h: 'آخرین گردش', w: 1.2 },
+    { h: 'مانده طلب ما', w: 3.0 },
+    { h: 'ارزش تقریبی', w: 1.6 }
+  ];
+  const tblRows = rows.map(r => [
+    r.name,
+    toPersianDigits(r.daysIdle >= 999 ? '—' : r.daysIdle + ' روز'),
+    toPersianDigits(r.lastJalali),
+    r.summaryText,
+    r.irrEst > 0 ? formatUnitAmount(r.irrEst, 'irr') : '—'
+  ]);
+  const summaryRows = rep.order.map(k => {
+    const b = rep.buckets[k];
+    return [b.label, `${toPersianDigits(b.count)} نفر${b.irrEst > 0 ? ' · حدود ' + formatUnitAmount(b.irrEst, 'irr') : ''}`];
+  });
+  return {
+    title: `گزارش سن بدهی و پیگیری — ${getActiveShop().name}`,
+    sub: [`بازه فیلتر: ${bucketLbl}`, `تاریخ تهیه: ${formatJalaliText(Date.now())}`],
+    blocks: [
+      { t: 'kv', rows: summaryRows },
+      { t: 'h', x: `فهرست بدهکاران (${toPersianDigits(rows.length)} نفر)` },
+      { t: 'tbl', cols, rows: tblRows.length ? tblRows : [['موردی در این بازه ثبت نشده است.', '', '', '', '']] }
+    ],
+    txt: () => [
+      `گزارش سن بدهی و پیگیری — ${getActiveShop().name} (${bucketLbl})`,
+      ...rows.map(r => `${r.name} | ${r.daysIdle >= 999 ? '—' : r.daysIdle + ' روز'} | ${r.summaryText}`)
+    ].join('\n'),
+    csv: () => [
+      ['نام طرف حساب', 'سن بدهی (روز)', 'آخرین گردش', 'مانده طلب ما', 'ارزش تقریبی'],
+      ...tblRows
+    ]
+  };
+}
+
+function computeQuickRatesFromMazaneh(mizanIrr) {
+  const m = Math.round(+mizanIrr || 0);
+  if (m <= 0) return null;
+  const dv = getMizanDivisor();
+  const gm750 = Math.round(m / dv);
+  const out = { g: m, gm: gm750, cp: gm750 };
+  const cw = (LEDGER_STATE && LEDGER_STATE.cw) ? LEDGER_STATE.cw : DEFAULT_COIN_WEIGHTS;
+  Object.keys(DEFAULT_COIN_WEIGHTS).forEach(code => {
+    const w = +(cw[code] || DEFAULT_COIN_WEIGHTS[code]) || 0;
+    const purity = getFixedCoinPurity(code) || 900;
+    if (w > 0) {
+      out[code] = Math.round(gm750 * w * (purity / 750));
+    }
+  });
+  return out;
+}
+
+function getRatesFreshnessStatus() {
+  const rt = (LEDGER_STATE && LEDGER_STATE.rt) ? LEDGER_STATE.rt : {};
+  const cnt = (LEDGER_STATE && Array.isArray(LEDGER_STATE.units))
+    ? LEDGER_STATE.units.filter(u => u[0] !== 'irr' && +rt[u[0]] > 0).length
+    : 0;
+  const ts = (LEDGER_STATE && LEDGER_STATE.rtTs) ? +LEDGER_STATE.rtTs : 0;
+  if (!cnt) return { state: 'empty', count: 0, label: 'نرخ ثبت نشده', hours: Infinity, ts: 0 };
+  const hours = ts ? Math.max(0, (Date.now() - ts) / 36e5) : Infinity;
+  if (!ts || hours > 24) {
+    const age = ts ? (hours >= 48 ? `${toPersianDigits(Math.floor(hours / 24))} روز پیش` : 'قدیمی') : 'بدون تاریخ';
+    return { state: 'stale', count: cnt, label: `نرخ (${age})`, hours, ts };
+  }
+  return { state: 'fresh', count: cnt, label: `${toPersianDigits(cnt)} نرخ روز`, hours, ts };
+}
+
+function openQuickRatesModal() {
+  const rt = LEDGER_STATE.rt || {};
+  const goldUnits = LEDGER_STATE.units.filter(u => ['g', 'cp', 'cb', 'cn'].includes(getUnitGroup(u[0])));
+  const silverUnits = LEDGER_STATE.units.filter(u => getUnitGroup(u[0]) === 'sv');
+  const fxUnits = LEDGER_STATE.units.filter(u => getUnitGroup(u[0]) === 'm');
+
+  const mkGroup = (title, list) => list.length
+    ? `<div class="lbl" style="margin-top:8px">${title}</div><div class="qr-grid">${list.map(u =>
+        renderMoneyFieldHtml('qr_' + u[0], escapeHtml(u[1]) + (u[0] === 'g' ? ' (مظنه)' : ''), '')
+      ).join('')}</div>`
+    : '';
+
+  const fresh = getRatesFreshnessStatus();
+  const modal = document.createElement('div');
+  modal.className = 'mo';
+  const closeModal = () => {
+    modal.remove();
+    syncHostNavDepth();
+  };
+  modal._onBack = closeModal;
+  modal.innerHTML = `<div class="md" style="max-width:560px">
+    <div class="top" style="margin-bottom:4px">
+      <b style="font-size:16px">بروزرسانی سریع نرخ لحظه‌ای</b>
+      <small>${fresh.ts ? toPersianDigits(formatJalaliTimestamp(fresh.ts)) : 'هنوز نرخی ثبت نشده'}</small>
+    </div>
+    <div class="row" style="margin:6px 0 10px">
+      <button type="button" class="sm pri" id="qr_calc_mz">محاسبه طلا و سکه از مظنه</button>
+      <button type="button" class="sm" id="qr_sync_tr">از آخرین معاملات</button>
+    </div>
+    <div style="max-height:56dvh;overflow-y:auto;padding-inline-end:2px">
+      ${mkGroup('طلا و سکه (ارزش ذاتی)', goldUnits)}
+      ${mkGroup('نقره', silverUnits)}
+      ${mkGroup('ارزها', fxUnits)}
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="pri" id="qr_save" style="flex:1">ذخیره و بستن</button>
+      <button type="button" id="qr_close">انصراف</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+  syncHostNavDepth();
+
+  LEDGER_STATE.units.filter(u => u[0] !== 'irr').forEach(u => {
+    const inp = modal.querySelector('#qr_' + u[0]);
+    if (inp && rt[u[0]] > 0) setMoneyInputRial(inp, rt[u[0]]);
+  });
+
+  modal.querySelector('#qr_calc_mz').onclick = () => {
+    const mzEl = modal.querySelector('#qr_g');
+    const mzVal = mzEl ? Math.round(+mzEl.dataset.r || 0) : 0;
+    const derived = computeQuickRatesFromMazaneh(mzVal);
+    if (!derived) return toast('ابتدا مظنه طلا را وارد کنید', 'err');
+    let filled = 0;
+    Object.keys(derived).forEach(k => {
+      if (k === 'g') return;
+      const el = modal.querySelector('#qr_' + k);
+      if (el && derived[k] > 0) { setMoneyInputRial(el, derived[k]); filled++; }
+    });
+    toast(`✔ ${toPersianDigits(filled)} نرخ طلا و سکه از مظنه محاسبه شد`, 'ok');
+  };
+
+  modal.querySelector('#qr_sync_tr').onclick = () => {
+    const n = syncRatesFromLatestTrades(true);
+    if (!n) return toast('هنوز معامله قیمت‌گذاری‌شده‌ای پیدا نشد', 'err');
+    LEDGER_STATE.units.filter(u => u[0] !== 'irr').forEach(u => {
+      const inp = modal.querySelector('#qr_' + u[0]);
+      if (inp && LEDGER_STATE.rt[u[0]] > 0) setMoneyInputRial(inp, LEDGER_STATE.rt[u[0]]);
+    });
+    toast(`✔ نرخ ${toPersianDigits(n)} کالا از آخرین معاملات پر شد`, 'ok');
+  };
+
+  modal.querySelector('#qr_save').onclick = () => {
+    LEDGER_STATE.rt = LEDGER_STATE.rt || {};
+    LEDGER_STATE.units.filter(u => u[0] !== 'irr').forEach(u => {
+      const inp = modal.querySelector('#qr_' + u[0]);
+      if (!inp) return;
+      const v = Math.round(+inp.dataset.r || 0);
+      if (v > 0) LEDGER_STATE.rt[u[0]] = v;
+      else delete LEDGER_STATE.rt[u[0]];
+    });
+    LEDGER_STATE.rtTs = Date.now();
+    saveLedger();
+    syncWithHost('gl:sync');
+    closeModal();
+    renderApp();
+    toast('✔ نرخ‌های لحظه‌ای ذخیره شدند', 'ok');
+  };
+  modal.querySelector('#qr_close').onclick = closeModal;
+}
+

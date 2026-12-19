@@ -325,8 +325,9 @@ function buildSingleDocReceiptText(txId, customerSafe) {
   const brand = typeof getShopBrand === 'function' ? getShopBrand() : {};
   const headerName = (brand && brand.title) ? brand.title : shop.name;
   const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+  const docDisp = typeof formatBrandedInvoiceNumber === 'function' ? formatBrandedInvoiceNumber(formatTxDocNumber(t)) : formatTxDocNumber(t);
   const lines = [
-    `رسید سند ${formatTxDocNumber(t)} — ${headerName}`,
+    `رسید سند ${docDisp} — ${headerName}`,
     `طرف حساب: ${pName}`,
     `تاریخ: ${toPersianDigits(formatJalaliIso(t.t))} ساعت ${toPersianDigits(formatTimeHm(t.t))}`,
     `نوع عملیات: ${kindLbl}${t.void ? ' (باطل‌شده)' : ''}`,
@@ -393,7 +394,7 @@ function openViewTransactionModal(txId) {
   modal.innerHTML = `<div class="md doc-view-card">
     <div class="doc-view-head">
       <div>
-        <b style="font-size:16px">سند ${escapeHtml(formatTxDocNumber(t))}</b>
+        <b style="font-size:16px">سند ${escapeHtml(typeof formatBrandedInvoiceNumber === 'function' ? formatBrandedInvoiceNumber(formatTxDocNumber(t)) : formatTxDocNumber(t))}</b>
         <span class="kd k-${t.k || 'x'}" style="margin-inline-start:6px">${escapeHtml(kindLbl)}</span>
         ${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}
       </div>

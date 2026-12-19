@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '2.585.10').replace(/^v/i, '');
+  const rawVer = (pkg.version || '2.585.11').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -63,7 +63,7 @@ export default defineConfig(() => {
           short_name: 'دفتر حساب',
           description:
             'دفتر حساب معاملات طلافروشی، مدیریت اشخاص، چک‌ها، صورتحساب و گزارش‌های مالی با تقویم شمسی',
-          theme_color: '#262b33',
+          theme_color: '#ffffff',
           background_color: '#232a34',
           display: 'standalone',
           dir: 'rtl',

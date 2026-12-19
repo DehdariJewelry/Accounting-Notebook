@@ -777,7 +777,7 @@ export default function PnlChartModal({
       ? 'border-[#b39568] bg-[#efe3c8]'
       : 'border-[#dde3ec] bg-white';
 
-  const activeSegCls = isDarkSurface ? 'bg-[#2563eb] text-white' : 'bg-[#1d4ed8] text-white';
+  const activeSegCls = isDarkSurface ? 'bg-[#2563eb] text-white' : 'bg-[#fb8c00] text-[#141920]';
   const idleSegCls = isDarkSurface
     ? 'text-[#94a3b8] hover:text-[#e6edf7]'
     : isRetro
@@ -879,7 +879,7 @@ export default function PnlChartModal({
                   ? 'border-[#8a6434] bg-[#3b2b1c] text-[#f5d58e]'
                   : isDarkSurface
                     ? 'border-[#253247] bg-[#1d283a] text-[#60a5fa]'
-                    : 'border-[#dbeafe] bg-[#eff6ff] text-[#1d4ed8]'
+                    : 'border-[#fed7aa] bg-[#fff7ed] text-[#b85800]'
               }`}
             >
               <BarChart3 className="h-5 w-5" aria-hidden="true" />
@@ -1707,8 +1707,8 @@ export default function PnlChartModal({
                         onClose();
                       }
                     }}
-                    className={`no-print mt-4 inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-bold text-white cursor-pointer active:scale-[0.98] ${
-                      isDarkSurface ? 'bg-[#2563eb] hover:bg-[#1d4ed8]' : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+                    className={`no-print mt-4 inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-bold cursor-pointer active:scale-[0.98] ${
+                      isDarkSurface ? 'bg-[#2563eb] hover:bg-[#1d4ed8] text-white' : 'bg-[#fb8c00] hover:bg-[#ea7f00] text-[#141920]'
                     }`}
                   >
                     {dateRange !== 'all' || effectiveUnit !== 'all'

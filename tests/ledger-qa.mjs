@@ -5076,6 +5076,96 @@ test('T51: separated Expenses & Period Close tabs, Melt & Assay Loss calculator 
   assert.ok(res.receiptTxt.includes('۶۰۰ ریال'));
 });
 
+test('T52: v2.585.11 light white header/orange buttons, debt aging, templates/docPrefix, quick rates, mobile multi-row, backup tiers', async () => {
+  const h = createLedgerHarness();
+  const cssTxt = fs.readFileSync(path.join(process.cwd(), 'public/ledger/styles.css'), 'utf-8');
+  assert.ok(cssTxt.includes('--hbg: #ffffff;') && cssTxt.includes('--ac-btn: #fb8c00;'));
+  assert.ok(cssTxt.includes('--hbg: #172030;')); // Dark mode preserved
+
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      sanitizeLedgerState(LEDGER_STATE);
+      LEDGER_STATE.rt = { g: 200000000 };
+      LEDGER_STATE.rtTs = Date.now();
+      LEDGER_STATE.meta = { brand: { title: 'طلای آزمون', phone: '02155551111', template: 'modern', docPrefix: 'F-' } };
+      const now = Date.now();
+      const day = 864e5;
+      LEDGER_STATE.people = [
+        { id: 1, name: 'مشتری تازه', role: 'customer', arch: false },
+        { id: 2, name: 'مشتری قدیمی', role: 'customer', arch: false },
+        { id: 3, name: 'طلبکار', role: 'wholesaler', arch: false }
+      ];
+      LEDGER_STATE.tx = [
+        { id: 1, p: 1, k: 'pay', u: 'irr', v: 5000000, t: now - 3 * day, d: {} },
+        { id: 2, p: 2, k: 'pay', u: 'irr', v: 9000000, t: now - 75 * day, d: {} },
+        { id: 3, p: 3, k: 'recv', u: 'irr', v: -4000000, t: now - 10 * day, d: {} }
+      ];
+      const aging = computeDebtAgingReport('all', now);
+      const followTxt = buildDebtFollowupText(2);
+      const agingDoc = buildDebtAgingReportDoc('60p');
+      const qr = computeQuickRatesFromMazaneh(433180000);
+      const br = getShopBrand();
+      const invNo = formatBrandedInvoiceNumber('12');
+      STATEMENT_TAB = 'aging';
+      STMT_TAB_BALANCE_ONLY = false;
+      const stmtHtml = renderStatementView();
+
+      LEDGER_STATE.meta.bakRemind = { everyTx: 5, everyHours: 12 };
+      const bakRem = getBackupReminderSettings();
+      const bakStatusOk = getBackupGuardStatus();
+      LEDGER_STATE.tx.push(
+        { id: 4, p: 1, k: 'pay', u: 'irr', v: 1000000, t: now - 2 * day, d: {} },
+        { id: 5, p: 1, k: 'pay', u: 'irr', v: 1000000, t: now - 1 * day, d: {} }
+      );
+      const bakStatusUrgent = getBackupGuardStatus();
+
+      FORM_STATE.mode = 'recv';
+      FORM_STATE.u = 'irr';
+      FORM_STATE.multiIrr = true;
+      const miListHtml = buildMultiMoneyListHtml();
+      const homeHtml = renderHomeView();
+      return {
+        b0_7: aging.buckets['0_7'].count,
+        b60p: aging.buckets['60p'].count,
+        totalDebtors: aging.totalCount,
+        followHasPhone: followTxt.includes('۰۲۱۵۵۵۵۱۱۱۱'),
+        followNoConfidential: !followTxt.includes('معامله دوطرفه'),
+        docHasTitle: agingDoc.title.includes('سن بدهی'),
+        stmtHasAgingTab: stmtHtml.includes('سن بدهی و پیگیری'),
+        qrGm: qr.gm,
+        qrCb1: qr.cb1,
+        brTpl: br.template,
+        invNo,
+        bakRem,
+        bakLevelOk: bakStatusOk.level,
+        bakLevelUrgent: bakStatusUrgent.level,
+        miHasCollapse: miListHtml.includes('toggleMultiCardCollapse') && miListHtml.includes('تکرار نام (بدون مبلغ)'),
+        homeHasQuickRates: homeHtml.includes('openQuickRatesModal()')
+      };
+    })();
+  `);
+
+  assert.equal(res.b0_7, 1);
+  assert.equal(res.b60p, 1);
+  assert.equal(res.totalDebtors, 2);
+  assert.equal(res.followHasPhone, true);
+  assert.equal(res.followNoConfidential, true);
+  assert.equal(res.docHasTitle, true);
+  assert.equal(res.stmtHasAgingTab, true);
+  assert.equal(res.qrGm, 100000000);
+  assert.equal(res.qrCb1, Math.round(100000000 * 8.13 * (900 / 750)));
+  assert.equal(res.brTpl, 'modern');
+  assert.equal(res.invNo, 'F-۱۲');
+  assert.equal(res.bakRem.everyTx, 5);
+  assert.equal(res.bakLevelOk, 'ok');
+  assert.equal(res.bakLevelUrgent, 'urgent');
+  assert.equal(res.miHasCollapse, true);
+  assert.equal(res.homeHasQuickRates, true);
+});
+
+
 
 
 

@@ -1133,6 +1133,19 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
 
   newPage();
   const brand = typeof getShopBrand === 'function' ? getShopBrand() : {};
+  const tpl = brand && (brand.template === 'modern' || brand.template === 'compact') ? brand.template : 'classic';
+  const TPL = tpl === 'modern'
+    ? { head: '#b85800', accent: '#fb8c00', tblHead: '#fff3e0', tblHeadInk: '#7c2d12', band: true, padTop: 14, rowPad: 10, fSz: 15, titleSz: 27 }
+    : (tpl === 'compact'
+      ? { head: '#1e293b', accent: '#b85800', tblHead: '#e2e8f0', tblHeadInk: '#0f172a', band: false, padTop: 6, rowPad: 6, fSz: 13.5, titleSz: 23 }
+      : { head: '#1e3a5f', accent: '#b45309', tblHead: '#dbe4f0', tblHeadInk: '#1e293b', band: false, padTop: 8, rowPad: 10, fSz: 15, titleSz: 28 });
+
+  if (TPL.band) {
+    cx.fillStyle = '#fff7ed';
+    cx.fillRect(P, y - 6, TW, 102);
+    cx.fillStyle = TPL.accent;
+    cx.fillRect(P, y - 6, TW, 6);
+  }
   let logoDrawn = false;
   if (brand && brand.logoDataUrl && typeof Image !== 'undefined') {
     try {
@@ -1142,40 +1155,42 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
         im.onerror = rej;
         im.src = brand.logoDataUrl;
       });
-      const box = 66;
+      const box = tpl === 'compact' ? 50 : 66;
       const ratio = Math.min(box / (img.width || box), box / (img.height || box));
       const dw = Math.round((img.width || box) * ratio);
       const dh = Math.round((img.height || box) * ratio);
-      cx.drawImage(img, P, y, dw, dh);
+      cx.drawImage(img, P + (TPL.band ? 8 : 0), y + (TPL.band ? 8 : 0), dw, dh);
       logoDrawn = true;
     } catch (e) {}
   }
-  const titleRight = W - P;
-  const titleMaxW = logoDrawn ? (TW - 82) : TW;
-  T(m.title, titleRight, y, 28, 1, '#1e3a5f');
-  y += 40;
+  const titleRight = W - P - (TPL.band ? 10 : 0);
+  const titleMaxW = logoDrawn ? (TW - (TPL.band ? 100 : 82)) : (TW - (TPL.band ? 20 : 0));
+  if (TPL.band) y += 8;
+  T(m.title, titleRight, y, TPL.titleSz, 1, TPL.head);
+  y += tpl === 'compact' ? 32 : 40;
   const brandMetaBits = [];
   if (brand && brand.title && brand.title !== getActiveShop().name) brandMetaBits.push(brand.title);
   if (brand && brand.phone) brandMetaBits.push('تلفن: ' + toPersianDigits(brand.phone));
   if (brand && brand.address) brandMetaBits.push(brand.address);
   if (brandMetaBits.length) {
-    wrapLines(brandMetaBits.join(' · '), titleMaxW, F(14.5, 1)).forEach(l => { T(l, titleRight, y, 14.5, 1, '#b45309'); y += 21; });
+    wrapLines(brandMetaBits.join(' · '), titleMaxW, F(14.5, 1)).forEach(l => { T(l, titleRight, y, 14.5, 1, TPL.accent); y += 21; });
   }
-  (m.sub || []).forEach(s => wrapLines(s, titleMaxW, F(16)).forEach(l => { T(l, titleRight, y, 16, 0, COL.m); y += 23; }));
-  if (logoDrawn && y < P + 72) y = P + 72;
-  y += 8;
-  cx.fillStyle = '#1e3a5f';
-  cx.fillRect(P, y, TW, 2.5);
-  y += 14;
+  (m.sub || []).forEach(s => wrapLines(s, titleMaxW, F(tpl === 'compact' ? 14 : 16)).forEach(l => { T(l, titleRight, y, tpl === 'compact' ? 14 : 16, 0, COL.m); y += tpl === 'compact' ? 19 : 23; }));
+  if (logoDrawn && y < P + (tpl === 'compact' ? 56 : 72)) y = P + (tpl === 'compact' ? 56 : 72);
+  if (TPL.band && y < P + 96) y = P + 96;
+  y += TPL.padTop;
+  cx.fillStyle = TPL.head;
+  cx.fillRect(P, y, TW, TPL.band ? 3 : 2.5);
+  y += tpl === 'compact' ? 10 : 14;
 
   for (const b of m.blocks) {
     if (b.t === 'h') {
       room(64);
       y += 8;
-      cx.fillStyle = '#b45309';
+      cx.fillStyle = TPL.accent;
       cx.fillRect(W - P - 4, y + 3, 4, 21);
-      T(b.x, W - P - 12, y, 20, 1, '#1e3a5f');
-      y += 32;
+      T(b.x, W - P - 12, y, tpl === 'compact' ? 17.5 : 20, 1, TPL.head);
+      y += tpl === 'compact' ? 26 : 32;
     } else if (b.t === 'p') {
       wrapLines(b.x, TW, F(16.5)).forEach(l => { room(28); T(l, W - P, y, 16.5, 0, COL[getCellTone(b)] || COL.k); y += 24; });
       y += 6;
@@ -1226,13 +1241,13 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
       };
       const hdr = () => {
         room(hdrH + 38);
-        cx.fillStyle = '#dbe4f0';
+        cx.fillStyle = TPL.tblHead;
         cx.fillRect(P, y, TW, hdrH);
         cx.fillStyle = '#94a3b8';
         cx.fillRect(P, y, TW, 1);
         let xr = W - P;
         b.cols.forEach((c, i) => {
-          hlList[i].forEach((ln, li) => T(ln, xr - 7, y + 6 + li * 21, 15.5, 1, '#1e293b'));
+          hlList[i].forEach((ln, li) => T(ln, xr - 7, y + 6 + li * 21, tpl === 'compact' ? 14 : 15.5, 1, TPL.tblHeadInk));
           xr -= cw[i];
         });
         drawVerts(y, hdrH, '#b8c7dc');
@@ -1277,6 +1292,18 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
       });
       y += 12;
     }
+  }
+
+  if (tpl === 'modern') {
+    room(66);
+    y += 14;
+    const sigW = (TW - 40) / 2;
+    cx.fillStyle = '#cbd5e1';
+    cx.fillRect(P, y + 36, sigW, 1);
+    cx.fillRect(W - P - sigW, y + 36, sigW, 1);
+    T('مهر و امضای فروشگاه', W - P - 4, y + 4, 13.5, 1, TPL.head);
+    T('امضای تحویل‌گیرنده / مشتری', P + sigW - 4, y + 4, 13.5, 1, COL.m);
+    y += 56;
   }
 
   ends[pages.length - 1] = y;
@@ -1410,28 +1437,51 @@ async function exportActiveReport(fmt) {
 
 function getShopBrand() {
   const b = (LEDGER_STATE && LEDGER_STATE.meta && LEDGER_STATE.meta.brand) ? LEDGER_STATE.meta.brand : {};
+  const tpl = (b.template === 'modern' || b.template === 'compact') ? b.template : 'classic';
   return {
     title: String(b.title || '').trim(),
     phone: String(b.phone || '').trim(),
     address: String(b.address || '').trim(),
     footerNote: String(b.footerNote || '').trim(),
-    logoDataUrl: String(b.logoDataUrl || '')
+    logoDataUrl: String(b.logoDataUrl || ''),
+    template: tpl,
+    docPrefix: String(b.docPrefix || '').replace(/[<>&"`\s]/g, '').trim().slice(0, 16)
   };
+}
+
+function formatBrandedInvoiceNumber(rawDocNo) {
+  const clean = String(rawDocNo || '').trim();
+  const br = typeof getShopBrand === 'function' ? getShopBrand() : {};
+  if (br && br.docPrefix && clean) return toPersianDigits(br.docPrefix + clean);
+  return toPersianDigits(clean);
+}
+
+function setShopBrandTemplate(tpl) {
+  if (!['classic', 'modern', 'compact'].includes(tpl)) return;
+  LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+  const prev = getShopBrand();
+  LEDGER_STATE.meta.brand = Object.assign({}, prev, { template: tpl });
+  saveLedger();
+  renderApp();
 }
 
 function saveShopBrandFromSettings() {
   LEDGER_STATE.meta = LEDGER_STATE.meta || {};
   const prev = getShopBrand();
   const clean = (id, max) => String(byId(id) ? byId(id).value : '').replace(/[<>&"`]/g, '').trim().slice(0, max);
+  const tplEl = byId('sb_tpl');
+  const nextTpl = tplEl && ['classic', 'modern', 'compact'].includes(tplEl.value) ? tplEl.value : (prev.template || 'classic');
   LEDGER_STATE.meta.brand = {
     title: clean('sb_title', 70),
     phone: clean('sb_phone', 40),
     address: clean('sb_addr', 140),
     footerNote: clean('sb_foot', 160),
-    logoDataUrl: prev.logoDataUrl || ''
+    logoDataUrl: prev.logoDataUrl || '',
+    template: nextTpl,
+    docPrefix: byId('sb_prefix') ? clean('sb_prefix', 16).replace(/\s+/g, '') : (prev.docPrefix || '')
   };
   saveLedger();
-  if (typeof toast === 'function') toast('✔ تنظیمات سربرگ و فاکتور ذخیره شد', 'ok');
+  if (typeof toast === 'function') toast('✔ تنظیمات سربرگ، قالب و شماره فاکتور ذخیره شد', 'ok');
 }
 
 function onShopBrandLogoUpload(ev) {
@@ -2033,9 +2083,28 @@ async function downloadShopBackup() {
   await showAlert(`✔ فایل پشتیبان مغازه «${getActiveShop().name}» ساخته و راستی‌آزمایی شد.\nنام فایل: ${r.name}\nحجم: حدود ${formatNum(Math.max(1, Math.round(r.text.length / 1024)))} کیلوبایت\n${formatNum(r.body.counts.people)} شخص، ${formatNum(r.body.counts.tx)} تراکنش\nکد کنترل (SHA-256): ${r.body.checksum.slice(0, 16)}…\n\nفایل را روی فلش یا فضای ابری نگه دارید.`);
 }
 
+function getBackupReminderSettings() {
+  const cfg = (LEDGER_STATE && LEDGER_STATE.meta && LEDGER_STATE.meta.bakRemind) ? LEDGER_STATE.meta.bakRemind : {};
+  const everyTx = [5, 10, 25, 50].includes(+cfg.everyTx) ? +cfg.everyTx : 10;
+  const everyHours = [12, 24, 72, 168].includes(+cfg.everyHours) ? +cfg.everyHours : 24;
+  return { everyTx, everyHours };
+}
+
+function saveBackupReminderSettings(patch) {
+  LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+  const cur = getBackupReminderSettings();
+  const nextTx = patch && [5, 10, 25, 50].includes(+patch.everyTx) ? +patch.everyTx : cur.everyTx;
+  const nextHr = patch && [12, 24, 72, 168].includes(+patch.everyHours) ? +patch.everyHours : cur.everyHours;
+  LEDGER_STATE.meta.bakRemind = { everyTx: nextTx, everyHours: nextHr };
+  saveLedger();
+  renderApp();
+  if (typeof toast === 'function') toast('✔ دوره یادآوری پشتیبان محلی ذخیره شد', 'ok');
+}
+
 function getBackupGuardStatus() {
+  const { everyTx, everyHours } = getBackupReminderSettings();
   const activeTx = (LEDGER_STATE && Array.isArray(LEDGER_STATE.tx)) ? LEDGER_STATE.tx.filter(t => !t.void) : [];
-  if (!activeTx.length) return { needed: false, unbackedCount: 0, lastBakJalali: '', hoursSince: 0 };
+  if (!activeTx.length) return { needed: false, level: 'ok', unbackedCount: 0, lastBakJalali: '', hoursSince: 0, daysSince: 0, everyTx, everyHours };
   let lb = null;
   try { lb = JSON.parse(localStorage.getItem(getShopBackupKey()) || 'null'); } catch (e) {}
   const lastTs = lb && lb.t ? +lb.t : 0;
@@ -2044,8 +2113,11 @@ function getBackupGuardStatus() {
     ? activeTx.filter(t => t.id > lastMaxId).length
     : (lastTs ? activeTx.filter(t => (t.mt || t.t) > lastTs).length : activeTx.length);
   const hoursSince = lastTs ? Math.max(0, (Date.now() - lastTs) / 36e5) : Infinity;
-  const needed = unbackedCount >= 10 || (hoursSince >= 24 && unbackedCount > 0) || (!lb && activeTx.length >= 5);
-  return { needed, unbackedCount, lastBakJalali: lb && lb.j ? lb.j : '', hoursSince };
+  const daysSince = Number.isFinite(hoursSince) ? Math.floor(hoursSince / 24) : Infinity;
+  const needed = unbackedCount >= everyTx || (Number.isFinite(hoursSince) && hoursSince >= everyHours && unbackedCount > 0) || (!lb && activeTx.length >= 5);
+  const urgent = (!lb && activeTx.length >= 5) || unbackedCount >= everyTx * 2 || (Number.isFinite(hoursSince) && hoursSince >= Math.max(72, everyHours * 2) && unbackedCount > 0);
+  const level = urgent ? 'urgent' : (needed ? 'warn' : 'ok');
+  return { needed, level, unbackedCount, lastBakJalali: lb && lb.j ? lb.j : '', hoursSince, daysSince, everyTx, everyHours };
 }
 
 async function verifyBackupFile(e) {

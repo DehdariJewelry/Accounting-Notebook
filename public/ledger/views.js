@@ -214,16 +214,21 @@ function renderHomeView() {
     return `<div class="r"><span>${t.v < 0 ? 'دریافتی' : 'پرداختی'} · ${escapeHtml(getPersonName(t.p))} · <span class="num">${formatUnitAmount(t.v, 'irr')}</span>${hasCd ? ' · ' + formatJalaliText(t.d.cd) : ''}${t.d.b ? ' · بابت ' + escapeHtml(t.d.b) : ''} <b class="${s[1]}">${s[0]}</b>${t.d.pend ? ' <small>(معلق)</small>' : ''}</span><span class="cards" style="margin:0"><button class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span></div>`;
   }).join('')}</div>` : '';
 
-  const bakGuard = typeof getBackupGuardStatus === 'function' ? getBackupGuardStatus() : { needed: false };
+  const bakGuard = typeof getBackupGuardStatus === 'function' ? getBackupGuardStatus() : { needed: false, level: 'ok' };
+  const bakDaysTxt = (bakGuard.daysSince && Number.isFinite(bakGuard.daysSince) && bakGuard.daysSince >= 1)
+    ? ` (${toPersianDigits(bakGuard.daysSince)} روز پیش)`
+    : '';
+  const bakUrgent = bakGuard.level === 'urgent';
+  const bakTitle = bakUrgent ? 'یادآور پشتیبان‌گیری (فوری)' : 'یادآور پشتیبان‌گیری محلی';
   const bakGuardCard = bakGuard.needed
-    ? `<div class="card bak-guard-card">
+    ? `<div class="card bak-guard-card ${bakUrgent ? 'urgent' : 'warn'}">
         <div class="top" style="margin-bottom:4px">
-          <div class="lbl" style="margin:0;color:var(--w)">یادآور پشتیبان‌گیری</div>
-          <button type="button" class="pri sm" onclick="downloadShopBackup()">دانلود فوری پشتیبان</button>
+          <div class="lbl" style="margin:0">${bakTitle}</div>
+          <button type="button" class="pri sm" onclick="downloadShopBackup()">پشتیبان فوری</button>
         </div>
         <small>${bakGuard.lastBakJalali
-          ? `از آخرین پشتیبان (${toPersianDigits(bakGuard.lastBakJalali)}) تاکنون <b>${toPersianDigits(bakGuard.unbackedCount)}</b> ردیف جدید ثبت شده است.`
-          : `تاکنون فایل پشتیبانی برای این مغازه دانلود نشده است (${toPersianDigits(bakGuard.unbackedCount)} ردیف ثبت‌شده).`}</small>
+          ? `از آخرین پشتیبان (${toPersianDigits(bakGuard.lastBakJalali)}${bakDaysTxt}) تاکنون <b>${toPersianDigits(bakGuard.unbackedCount)}</b> ردیف جدید ثبت شده است.`
+          : `تاکنون فایل پشتیبانی محلی برای این مغازه ذخیره نشده است (${toPersianDigits(bakGuard.unbackedCount)} ردیف ثبت‌شده).`}</small>
       </div>`
     : '';
 
@@ -277,7 +282,13 @@ function renderHomeView() {
       </div>
       <div class="home-dt-row">
         <div><span class="home-date" id="home_date">${formatJalaliFull(now)}</span>${holTxt ? `<small class="home-hol">${escapeHtml(holTxt)}</small>` : ''}</div>
-        <span class="home-time" id="home_time">${toPersianDigits(formatTimeHm(now))}</span>
+        <div class="row" style="margin:0;flex-wrap:nowrap;gap:8px">
+          ${(() => {
+            const rf = typeof getRatesFreshnessStatus === 'function' ? getRatesFreshnessStatus() : { state: 'empty', label: 'نرخ لحظه‌ای' };
+            return `<button type="button" class="home-rate-btn" onclick="openQuickRatesModal()" title="بروزرسانی سریع نرخ مظنه، طلا، سکه و ارز"><span class="home-rate-dot ${rf.state}" aria-hidden="true"></span><span>${escapeHtml(rf.label)}</span></button>`;
+          })()}
+          <span class="home-time" id="home_time">${toPersianDigits(formatTimeHm(now))}</span>
+        </div>
       </div>
     </div>
     <div class="mob-scroll">
@@ -967,15 +978,28 @@ function renderStatementView() {
     </div>`;
   }
 
-  ACTIVE_REPORT_DOC = {
-    m: buildAllBalancesReport,
-    name: () => 'صورتحساب-کل_' + getTodayJalali().replace(/\//g, '-'),
-    meta: () => ({
-      title: 'صورتحساب مانده حساب‌ها',
-      person: `همه اشخاص (${getActiveShop().name})`,
-      range: `وضعیت فعلی تا ${formatJalaliText(Date.now())}`
-    })
-  };
+  if (STATEMENT_TAB === 'aging' && typeof buildDebtAgingReportDoc === 'function') {
+    const af = (typeof STMT_AGING_FILTER === 'string' && STMT_AGING_FILTER) ? STMT_AGING_FILTER : 'all';
+    ACTIVE_REPORT_DOC = {
+      m: () => buildDebtAgingReportDoc(af),
+      name: () => 'سن-بدهی-و-پیگیری_' + getTodayJalali().replace(/\//g, '-'),
+      meta: () => ({
+        title: 'گزارش سن بدهی و پیگیری',
+        person: `همه بدهکاران (${getActiveShop().name})`,
+        range: `وضعیت فعلی تا ${formatJalaliText(Date.now())}`
+      })
+    };
+  } else {
+    ACTIVE_REPORT_DOC = {
+      m: buildAllBalancesReport,
+      name: () => 'صورتحساب-کل_' + getTodayJalali().replace(/\//g, '-'),
+      meta: () => ({
+        title: 'صورتحساب مانده حساب‌ها',
+        person: `همه اشخاص (${getActiveShop().name})`,
+        range: `وضعیت فعلی تا ${formatJalaliText(Date.now())}`
+      })
+    };
+  }
   return `<div class="mob-pane">
     <div class="top"><h2>صورتحساب</h2>${renderLegendHtml()}</div>
     ${renderInstantBalToggleHtml(false, 'toggleStatementTabBalanceOnly()')}
@@ -983,13 +1007,96 @@ function renderStatementView() {
     <div class="subtabs">
       <button type="button" class="${STATEMENT_TAB === 'debtors' ? 'on' : ''}" onclick="STATEMENT_TAB='debtors';renderApp()">بدهکاران (طلب ما)</button>
       <button type="button" class="${STATEMENT_TAB === 'creditors' ? 'on' : ''}" onclick="STATEMENT_TAB='creditors';renderApp()">بستانکاران (بدهی ما)</button>
+      <button type="button" class="${STATEMENT_TAB === 'aging' ? 'on' : ''}" onclick="STATEMENT_TAB='aging';renderApp()">سن بدهی و پیگیری</button>
     </div>
     <div class="mob-scroll">
       ${STATEMENT_TAB === 'debtors'
         ? `<div class="card"><h3 class="d">بدهکاران <small>(به ما بدهکارند)</small></h3>${renderStatementSideList(1)}</div>`
-        : `<div class="card"><h3 class="c">بستانکاران <small>(ما به آن‌ها بدهکاریم)</small></h3>${renderStatementSideList(-1)}</div>`}
+        : STATEMENT_TAB === 'creditors'
+          ? `<div class="card"><h3 class="c">بستانکاران <small>(ما به آن‌ها بدهکاریم)</small></h3>${renderStatementSideList(-1)}</div>`
+          : renderStatementAgingBody()}
     </div>
   </div>`;
+}
+
+let STMT_AGING_FILTER = 'all';
+
+function openDebtFollowupDialog(pid) {
+  if (typeof buildDebtFollowupText !== 'function') return;
+  const txt = buildDebtFollowupText(pid);
+  if (!txt) return;
+  const p = LEDGER_STATE.people.find(x => x.id === pid);
+  const modal = document.createElement('div');
+  modal.className = 'mo';
+  const closeModal = () => { modal.remove(); syncHostNavDepth(); };
+  modal._onBack = closeModal;
+  modal.innerHTML = `<div class="md">
+    <div class="top" style="margin-bottom:6px">
+      <b style="font-size:15.5px">متن یادآوری تسویه — ${escapeHtml(p ? p.name : '')}</b>
+    </div>
+    <textarea readonly style="min-height:170px;font-size:13.5px;line-height:1.7">${escapeHtml(txt)}</textarea>
+    <p class="hint" style="margin:6px 0">این پیام بدون هیچ اطلاعات محرمانه‌ای برای ارسال مستقیم به مشتری آماده شده است.</p>
+    <div class="row">
+      <button type="button" class="pri" id="df_cp" style="flex:1">کپی متن</button>
+      <button type="button" id="df_sh">اشتراک‌گذاری</button>
+      <button type="button" id="df_cl">بستن</button>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+  syncHostNavDepth();
+  modal.querySelector('#df_cp').onclick = () => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => toast('✔ متن پیگیری کپی شد', 'ok')).catch(() => showTextModal(txt));
+    } else showTextModal(txt);
+  };
+  modal.querySelector('#df_sh').onclick = () => shareTextNative('یادآوری مانده حساب', txt);
+  modal.querySelector('#df_cl').onclick = closeModal;
+}
+
+function renderStatementAgingBody() {
+  if (typeof computeDebtAgingReport !== 'function') return '<div class="card"><small>بخش سن بدهی در دسترس نیست.</small></div>';
+  const rep = computeDebtAgingReport('all');
+  const bf = rep.buckets[STMT_AGING_FILTER] ? STMT_AGING_FILTER : 'all';
+  const shownRows = bf === 'all' ? rep.rows : rep.buckets[bf].rows;
+  const kpiCards = rep.order.slice().reverse().map(k => {
+    const b = rep.buckets[k];
+    const active = bf === k;
+    return `<button type="button" class="aging-kpi ${b.tone}${active ? ' on' : ''}" onclick="STMT_AGING_FILTER='${active ? 'all' : k}';renderApp()">
+      <small>${escapeHtml(b.short)}</small>
+      <b class="num">${toPersianDigits(b.count)} نفر</b>
+      ${b.irrEst > 0 ? `<small class="num">≈ ${formatUnitAmount(b.irrEst, 'irr')}</small>` : '<small>بدون نرخ روز</small>'}
+    </button>`;
+  }).join('');
+
+  const listHtml = shownRows.length
+    ? shownRows.map(r => {
+        const ageTxt = r.daysIdle >= 999 ? 'بدون گردش' : `${toPersianDigits(r.daysIdle)} روز`;
+        return `<div class="aging-row">
+          <div class="aging-row-top">
+            <div>
+              <b style="font-size:15px">${escapeHtml(r.name)}</b>
+              <span class="aging-tag b${r.bucket}" style="margin-inline-start:6px">${ageTxt}</span>
+            </div>
+            <small class="num">آخرین گردش: ${toPersianDigits(r.lastJalali)}</small>
+          </div>
+          <div class="num d" style="font-size:13.5px;font-weight:700">${escapeHtml(r.summaryText)}</div>
+          <div class="acts" style="margin-top:2px">
+            <button type="button" class="sm pri" onclick="openDebtFollowupDialog(${r.pid})">متن پیگیری</button>
+            <button type="button" class="sm" onclick="openPersonStatement(${r.pid})">صورتحساب</button>
+            <button type="button" class="sm" onclick="navigateTo('person',${r.pid})">پرونده</button>
+          </div>
+        </div>`;
+      }).join('')
+    : '<small>بدهکاری در این بازه زمانی وجود ندارد.</small>';
+
+  return `<div class="aging-grid">${kpiCards}</div>
+    <div class="card">
+      <div class="top" style="margin-bottom:6px">
+        <h3 style="margin:0">فهرست پیگیری مطالبات (${toPersianDigits(shownRows.length)} نفر)</h3>
+        ${bf !== 'all' ? `<button type="button" class="sm" onclick="STMT_AGING_FILTER='all';renderApp()">نمایش همه</button>` : ''}
+      </div>
+      ${listHtml}
+    </div>`;
 }
 
 function openPersonStatement(id) {
@@ -2418,7 +2525,16 @@ function renderBackupContentHtml() {
         <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${escapeHtml(getActiveShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCsvBackupFile(event)" hidden></label></div>
       </div>`;
   } else {
+    const rem = typeof getBackupReminderSettings === 'function' ? getBackupReminderSettings() : { everyTx: 10, everyHours: 24 };
+    const txOpts = [5, 10, 25, 50];
+    const hrOpts = [[12, '۱۲ ساعت'], [24, '۱ روز'], [72, '۳ روز'], [168, '۷ روز']];
     body = `<div class="cards-grid">
+        <div class="card"><div class="lbl">تنظیم یادآور پشتیبان‌گیری محلی</div><p class="hint">داده‌ها فقط روی این دستگاه ذخیره می‌شوند. مشخص کنید هر چند تراکنش یا چند ساعت یک‌بار هشدار پشتیبان نمایش داده شود.</p>
+          <div class="lbl" style="font-size:12.5px;margin:6px 0 4px">یادآوری بر اساس تعداد تراکنش جدید</div>
+          <div class="cards g4">${txOpts.map(n => `<button type="button" class="chip${rem.everyTx === n ? ' on' : ''}" onclick="saveBackupReminderSettings({everyTx:${n}})">هر ${toPersianDigits(n)} ردیف</button>`).join('')}</div>
+          <div class="lbl" style="font-size:12.5px;margin:8px 0 4px">یادآوری بر اساس گذشت زمان</div>
+          <div class="cards g4">${hrOpts.map(([h, l]) => `<button type="button" class="chip${rem.everyHours === h ? ' on' : ''}" onclick="saveBackupReminderSettings({everyHours:${h}})">${l}</button>`).join('')}</div>
+        </div>
         <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${ACTIVE_IDB ? 'IndexedDB: ' + escapeHtml(getShopDbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${formatNum(kb)} کیلوبایت${ACTIVE_IDB ? '' : ' (' + formatNum(Math.round(kb / 50)) + '٪)'}</b></div></div>
         ${getLegacySafetyKeys().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${formatNum(getLegacySafetyKeys().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="clearLegacySafetyKeys()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
       </div>`;
@@ -2599,13 +2715,23 @@ function renderSettingsView() {
         <button type="button" class="pri wide" style="margin:8px 0 4px" onclick="openShopForm(null,'set')">+ افزودن مغازه جدید</button>
       </div>
       <div class="card">
-        <div class="lbl">سربرگ، مهر و اطلاعات فاکتور (PDF / PNG / رسید)</div>
-        <p class="hint">این مشخصات در بالای خروجی‌های PDF، تصویر (PNG) و متن رسید مشتری درج می‌شوند.</p>
+        <div class="lbl">سربرگ، قالب فاکتور و شماره رسید (PDF / PNG / رسید)</div>
+        <p class="hint">این مشخصات و قالب انتخاب‌شده در خروجی‌های PDF، تصویر (PNG) و متن رسید مشتری اعمال می‌شوند.</p>
+        <div class="lbl" style="font-size:12.5px;margin:8px 0 4px">انتخاب قالب فاکتور و گزارش</div>
+        <input type="hidden" id="sb_tpl" value="${escapeHtml(br.template || 'classic')}">
+        <div class="tpl-grid">
+          <button type="button" class="tpl-card${(br.template || 'classic') === 'classic' ? ' on' : ''}" onclick="setShopBrandTemplate('classic')"><b>کلاسیک رسمی</b><small>سرمه‌ای و طلایی، مناسب صورتحساب بایگانی</small></button>
+          <button type="button" class="tpl-card${br.template === 'modern' ? ' on' : ''}" onclick="setShopBrandTemplate('modern')"><b>مدرن نارنجی + امضا</b><small>نوار رنگی برند، کادر مهر و امضای تحویل</small></button>
+          <button type="button" class="tpl-card${br.template === 'compact' ? ' on' : ''}" onclick="setShopBrandTemplate('compact')"><b>فشرده موبایلی</b><small>فاصله کمتر، مناسب اسکرین‌شات و چاپ قبض</small></button>
+        </div>
         <div class="duo">
           ${renderTextFieldHtml('sb_title', 'عنوان سربرگ مغازه (اختیاری)', `value="${escapeHtml(br.title)}" placeholder="${escapeHtml(getActiveShop().name)}"`, '')}
-          ${renderTextFieldHtml('sb_phone', 'شماره تماس مغازه', `value="${escapeHtml(br.phone)}" placeholder="مثلاً ۰۲۱-۵۵۵۵۵۵۵۵"`, '')}
+          ${renderTextFieldHtml('sb_prefix', 'پیشوند شماره رسید / فاکتور', `value="${escapeHtml(br.docPrefix || '')}" placeholder="مثلاً F- یا 1405-"`, '')}
         </div>
-        ${renderTextFieldHtml('sb_addr', 'آدرس مغازه', `value="${escapeHtml(br.address)}" placeholder="بازار بزرگ، پاساژ..."`, '')}
+        <div class="duo">
+          ${renderTextFieldHtml('sb_phone', 'شماره تماس مغازه', `value="${escapeHtml(br.phone)}" placeholder="مثلاً ۰۲۱-۵۵۵۵۵۵۵۵"`, '')}
+          ${renderTextFieldHtml('sb_addr', 'آدرس مغازه', `value="${escapeHtml(br.address)}" placeholder="بازار بزرگ، پاساژ..."`, '')}
+        </div>
         ${renderTextFieldHtml('sb_foot', 'جمله پایین فاکتور', `value="${escapeHtml(br.footerNote)}" placeholder="مثلاً: تحویل کالا به منزله تأیید وزن و عیار است"`, '')}
         <div class="row" style="margin-top:8px">
           <label class="btn sm" style="min-height:38px;padding:6px 12px">آپلود لوگو / مهر مغازه<input type="file" accept="image/*" style="display:none" onchange="onShopBrandLogoUpload(event)"></label>
