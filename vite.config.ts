@@ -11,7 +11,7 @@ export default defineConfig(() => {
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const pkgPath = path.resolve(import.meta.dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {version?: string};
-  const rawVer = (pkg.version || '2.585.03').replace(/^v/i, '');
+  const rawVer = (pkg.version || '2.585.10').replace(/^v/i, '');
   const appVersion = `v${rawVer}`;
   const buildTime = new Date().toISOString();
   const buildId = appVersion;
@@ -56,15 +56,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'splash-screen.png'],
+        includeAssets: [],
         manifest: {
           id: base,
           name: 'دفتر حساب طلافروشی',
           short_name: 'دفتر حساب',
           description:
             'دفتر حساب معاملات طلافروشی، مدیریت اشخاص، چک‌ها، صورتحساب و گزارش‌های مالی با تقویم شمسی',
-          theme_color: '#ffffff',
-          background_color: '#fff7ed',
+          theme_color: '#262b33',
+          background_color: '#232a34',
           display: 'standalone',
           dir: 'rtl',
           lang: 'fa',
@@ -72,19 +72,19 @@ export default defineConfig(() => {
           scope: base,
           icons: [
             {
-              src: `${base}pwa-192x192.png?v=${rawVer}`,
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${base}pwa-512x512.png?v=${rawVer}`,
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${base}pwa-maskable-512x512.png?v=${rawVer}`,
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

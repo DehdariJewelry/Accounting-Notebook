@@ -1,7 +1,7 @@
 {
   "name": "gold-ledger-v2",
   "private": true,
-  "version": "2.585.03",
+  "version": "2.585.10",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

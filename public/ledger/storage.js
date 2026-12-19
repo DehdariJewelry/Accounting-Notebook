@@ -435,6 +435,59 @@ function sanitizeLedgerState(stateObj) {
     bullions: dedupById(cleanSafeBullions)
   };
 
+  const validExpCats = ['melt_loss', 'assay_fee', 'wage_fee', 'bank_fee', 'other'];
+  stateObj.expenses = asArray(stateObj.expenses)
+    .filter(e => e && isFiniteNum(e.t))
+    .map(e => ({
+      id: String(e.id || ('exp_' + Math.round(+e.t) + '_' + Math.random().toString(36).slice(2, 6))),
+      t: Math.round(+e.t),
+      cat: validExpCats.includes(e.cat) ? e.cat : 'other',
+      g750: isFiniteNum(e.g750) && +e.g750 > 0 ? Math.round(+e.g750 * 1000) / 1000 : 0,
+      irr: isFiniteNum(e.irr) && +e.irr > 0 ? Math.min(maxMoneyRial, Math.round(+e.irr)) : 0,
+      note: cleanField(e.note || '', 120)
+    }))
+    .filter(e => e.g750 > 0 || e.irr > 0)
+    .slice(-2000);
+
+  stateObj.periods = asArray(stateObj.periods)
+    .filter(pr => pr && isFiniteNum(pr.closeTs))
+    .map(pr => ({
+      id: String(pr.id || ('per_' + Math.round(+pr.closeTs))),
+      title: cleanField(pr.title || 'دوره مالی', 80),
+      closeTs: Math.round(+pr.closeTs),
+      closeJalali: cleanField(pr.closeJalali || '', 30),
+      goldPnl750: isFiniteNum(pr.goldPnl750) ? Math.round(+pr.goldPnl750 * 1000) / 1000 : 0,
+      irrPnl: isFiniteNum(pr.irrPnl) ? Math.round(+pr.irrPnl) : 0,
+      expGold750: isFiniteNum(pr.expGold750) ? Math.round(+pr.expGold750 * 1000) / 1000 : 0,
+      expIrr: isFiniteNum(pr.expIrr) ? Math.round(+pr.expIrr) : 0,
+      netGold750: isFiniteNum(pr.netGold750) ? Math.round(+pr.netGold750 * 1000) / 1000 : 0,
+      netIrr: isFiniteNum(pr.netIrr) ? Math.round(+pr.netIrr) : 0,
+      safeGold750: isFiniteNum(pr.safeGold750) ? Math.round(+pr.safeGold750 * 1000) / 1000 : 0,
+      bookGold750: isFiniteNum(pr.bookGold750) ? Math.round(+pr.bookGold750 * 1000) / 1000 : 0,
+      safeIrr: isFiniteNum(pr.safeIrr) ? Math.round(+pr.safeIrr) : 0,
+      bookIrr: isFiniteNum(pr.bookIrr) ? Math.round(+pr.bookIrr) : 0,
+      lockedCount: Math.max(0, Math.round(+pr.lockedCount) || 0)
+    }))
+    .slice(-200);
+
+  const rawMeta = safeCopyObj(stateObj.meta);
+  const rawBrand = safeCopyObj(rawMeta.brand);
+  const rawInitCap = safeCopyObj(rawMeta.initCap);
+  stateObj.meta = {
+    brand: {
+      title: cleanField(rawBrand.title || '', 70),
+      phone: cleanField(rawBrand.phone || '', 40),
+      address: cleanField(rawBrand.address || '', 140),
+      footerNote: cleanField(rawBrand.footerNote || '', 160),
+      logoDataUrl: (typeof rawBrand.logoDataUrl === 'string' && rawBrand.logoDataUrl.startsWith('data:image/') && rawBrand.logoDataUrl.length < 300000) ? rawBrand.logoDataUrl : ''
+    },
+    initCap: {
+      gold750: isFiniteNum(rawInitCap.gold750) ? Math.round(+rawInitCap.gold750 * 1000) / 1000 : 0,
+      silver999: isFiniteNum(rawInitCap.silver999) ? Math.round(+rawInitCap.silver999 * 1000) / 1000 : 0,
+      irr: isFiniteNum(rawInitCap.irr) ? Math.round(+rawInitCap.irr) : 0
+    }
+  };
+
   stateObj.log = asArray(stateObj.log).filter(l => l && typeof l.a === 'string' && isFiniteNum(l.t)).slice(-3000);
   stateObj.user = stripHtmlChars(stateObj.user || '').slice(0, 60);
   if (!(stateObj.dv > 0 && stateObj.dv < 20)) delete stateObj.dv;

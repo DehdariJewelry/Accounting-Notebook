@@ -191,7 +191,7 @@ function renderHomeView() {
       ? `<div class="home-rec-list">${recentTx.map(it => `<button type="button" class="home-rec-item k-${escapeHtml(it.kind)}" onclick="navigateTo('person',${it.pid})"><span class="home-rec-txt num">${escapeHtml(it.text)}</span><small class="home-rec-dt num">${toPersianDigits(formatJalaliIso(it.ts))} · ${toPersianDigits(formatTimeHm(it.ts))}</small></button>`).join('')}</div>`
       : '<small class="hint" style="margin:0">هنوز معامله‌ای ثبت نشده است.</small>'}
   </div>`;
-  const finQuickCard = `<div class="card home-fin-card">
+  const finQuickCard = `<div class="card home-fin-card priv-blur">
     <div class="top" style="margin-bottom:6px">
       <div class="lbl" style="margin:0">نمای سریع مالی (بدهکاران و بستانکاران)</div>
       <button type="button" class="pri sm" onclick="openFinancialAnalysisReport()">گزارش گرافیکی</button>
@@ -237,6 +237,36 @@ function renderHomeView() {
       </div>`
     : '';
 
+  const urgentChecks = checks.filter(t => {
+    const hasCd = Number.isFinite(t.d && t.d.cd) && t.d.cd > 0;
+    if (!hasCd) return false;
+    const daysLeft = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
+    return daysLeft <= 3;
+  });
+  const urgentAlertCard = (urgentChecks.length || pendAssays.length)
+    ? `<div class="card home-urgent-card">
+        <div class="top" style="margin-bottom:6px">
+          <div class="lbl" style="margin:0;color:var(--w)">هشدارهای فوری امروز (${formatNum(urgentChecks.length + pendAssays.length)})</div>
+          <small>${urgentChecks.length ? `${formatNum(urgentChecks.length)} چک نزدیک/سررسید` : ''}${urgentChecks.length && pendAssays.length ? ' · ' : ''}${pendAssays.length ? `${formatNum(pendAssays.length)} آبشده به شرط ری` : ''}</small>
+        </div>
+        <div class="home-urgent-list">
+          ${urgentChecks.map(t => {
+            const dLeft = Math.round((startOfDayTs(t.d.cd) - t0) / 864e5);
+            const tag = dLeft < 0 ? 'سررسید گذشته' : dLeft === 0 ? 'سررسید امروز' : `تا ${formatNum(dLeft)} روز دیگر`;
+            const tone = dLeft <= 0 ? 'c' : 'w';
+            return `<div class="home-urgent-row">
+              <span><b>چک ${t.v < 0 ? 'دریافتی' : 'پرداختی'}</b> · ${escapeHtml(getPersonName(t.p))} · <b class="num">${formatUnitAmount(t.v, 'irr')}</b> · <b class="${tone}">${tag}</b></span>
+              <span class="cards" style="margin:0"><button type="button" class="ok sm" onclick="markCheckCleared(${t.id})">وصول</button><button type="button" class="bad sm" onclick="markCheckBounced(${t.id})">برگشت</button></span>
+            </div>`;
+          }).join('')}
+          ${pendAssays.map(t => `<div class="home-urgent-row">
+            <span><b>به شرط ری</b> · ${escapeHtml(getPersonName(t.p))} · <b class="num">${formatNum(t.d.g.w)} گرم</b> <small>(عیار موقت ${toPersianDigits(t.d.g.k)})</small></span>
+            <button type="button" class="pri sm" onclick="finalizeAssayTransaction(${t.id})">ثبت جواب ری</button>
+          </div>`).join('')}
+        </div>
+      </div>`
+    : '';
+
   return `<div class="mob-pane">
     <div class="home-hero">
       <div class="home-shop-row">
@@ -253,6 +283,7 @@ function renderHomeView() {
     <div class="mob-scroll">
       <div class="home-board">
         <div class="home-main">
+          ${urgentAlertCard}
           <div class="hc">${['buy', 'sell', 'recv', 'pay', 'tr', 'cv'].map(m => `<button class="big ${m}" onclick="openTransactionForm('${m}')"><b>${TX_LABELS[m]}</b></button>`).join('')}</div>
           ${recentTxCard}
         </div>
@@ -683,15 +714,16 @@ const renderTransactionCard = (docOrTx, R, AF) => {
           : `<div class="tx-pair-vals">${multiUnitSums.map(us => `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`).join('<span class="tx-pair-sep">+</span>')}</div><span class="kd">${toPersianDigits(legs.length)} مورد</span>`)
       : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
 
-  const detLines = (leg2 || isMultiBatch) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? legs : null) : null;
+  const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
+  const detLines = (leg2 || isMultiBatch || hasMultiPieces) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? legs : null) : null;
   const detHtml = detLines
-    ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
+    ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : (ln.includes('معامله دوطرفه') ? ' class="det-duo-priv"' : '')}>${escapeHtml(ln)}</div>`).join('')}</div>`
     : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
 
   const labId = (t.d && t.d.g && !t.d.adj) ? t.id : (leg2 && leg2.d && leg2.d.g && !leg2.d.adj ? leg2.id : 0);
   const actsHtml = t.void
-    ? `<button class="ok sm" onclick="toggleVoidTransaction(${t.id})">بازگردانی به کارنامه</button><button class="sm badf" onclick="permanentlyDeleteTransaction(${t.id})">حذف کامل</button>`
-    : `${canE ? `<button class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button class="sm bad" onclick="toggleVoidTransaction(${t.id})">ابطال</button>${labId ? `<button class="sm" onclick="adjustGoldLabPurity(${labId})">اصلاح آزمایش</button>` : ''}`;
+    ? `<button type="button" class="sm" onclick="openViewTransactionModal(${t.id})">مشاهده</button><button type="button" class="ok sm" onclick="toggleVoidTransaction(${t.id})">بازگردانی به کارنامه</button><button type="button" class="sm badf" onclick="permanentlyDeleteTransaction(${t.id})">حذف کامل</button>`
+    : `<button type="button" class="sm" onclick="openViewTransactionModal(${t.id})">مشاهده</button>${canE ? `<button type="button" class="sm" onclick="editTransaction(${t.id})">ویرایش</button>` : ''}<button type="button" class="sm" onclick="editTransactionDateAndNote(${t.id})">تاریخ و توضیح</button><button type="button" class="sm bad" onclick="toggleVoidTransaction(${t.id})">ابطال</button>${labId ? `<button type="button" class="sm" onclick="adjustGoldLabPurity(${labId})">اصلاح آزمایش</button>` : ''}`;
 
   const leftAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
   const rightAct = t.void ? 'حذف کامل' : 'ابطال';
@@ -815,6 +847,8 @@ function renderStatementSideList(sign) {
 
 let STATEMENT_BALANCE_ONLY = false;
 let STMT_TAB_BALANCE_ONLY = false;
+let INSTANT_BAL_ONLY_NONZERO = false;
+let INSTANT_BAL_RECENT_COUNT = 0;
 let STMT_SELECTED_PID = 0;
 let STMT_PERSON_QUERY = '';
 
@@ -831,28 +865,55 @@ function toggleStatementTabBalanceOnly() {
   renderApp();
 }
 
+function toggleInstantBalNonZero() {
+  INSTANT_BAL_ONLY_NONZERO = !INSTANT_BAL_ONLY_NONZERO;
+  renderApp();
+}
+
+function setInstantBalRecentCount(n) {
+  const v = [0, 5, 10, 20].includes(+n) ? +n : 0;
+  INSTANT_BAL_RECENT_COUNT = v;
+  renderApp();
+}
+
+function renderInstantBalToggleHtml(isOn, onclickExpr) {
+  return `<button type="button" class="stmt-bal-tog${isOn ? ' on' : ''}" role="switch" aria-checked="${isOn ? 'true' : 'false'}" onclick="${onclickExpr}">
+    <span class="stmt-bal-info">
+      <span class="stmt-bal-title">حالت مانده حساب لحظه‌ای</span>
+      <small class="stmt-bal-sub">${isOn ? 'فعال — نمایش و خروجی مانده لحظه‌ای فعلی' : 'غیرفعال — برای دریافت مانده لحظه‌ای بزنید'}</small>
+    </span>
+    <span class="stmt-bal-state">
+      <span class="stmt-bal-badge">${isOn ? '● فعال' : 'غیرفعال'}</span>
+      <span class="stmt-bal-switch" aria-hidden="true"><span class="stmt-bal-knob"></span></span>
+    </span>
+  </button>`;
+}
+
+function renderInstantBalanceOptionsBar() {
+  const recentDefs = [
+    [0, 'بدون معامله'],
+    [5, '۵ معامله آخر'],
+    [10, '۱۰ معامله آخر'],
+    [20, '۲۰ معامله آخر']
+  ];
+  return `<div class="inst-opts-bar">
+    <div class="inst-opts-row">
+      <button type="button" class="inst-nz-btn${INSTANT_BAL_ONLY_NONZERO ? ' on' : ''}" role="switch" aria-checked="${INSTANT_BAL_ONLY_NONZERO ? 'true' : 'false'}" onclick="toggleInstantBalNonZero()">
+        <span>فقط نمایش موارد دارای مانده (بدهکار / بستانکار)</span>
+        <span class="inst-nz-pill">${INSTANT_BAL_ONLY_NONZERO ? '● فعال — بدون تسویه‌شده‌ها' : 'خاموش — همه کالاها'}</span>
+      </button>
+    </div>
+    <div class="inst-opts-recent">
+      <span class="inst-opts-lbl">افزودن معاملات آخر با جزئیات به خروجی:</span>
+      <div class="inst-recent-chips">${recentDefs.map(([n, lbl]) => `<button type="button" class="chip${INSTANT_BAL_RECENT_COUNT === n ? ' on' : ''}" onclick="setInstantBalRecentCount(${n})">${lbl}</button>`).join('')}</div>
+    </div>
+  </div>`;
+}
+
 function selectStatementPerson(pid) {
   STMT_SELECTED_PID = pid;
   STMT_PERSON_QUERY = '';
   renderApp();
-}
-
-function renderInstantBalanceToggleHtml(isOn, onclickExpr, ctx) {
-  const on = !!isOn;
-  const sub = ctx === 'pst'
-    ? (on ? 'روشن — نمایش خلاصه مانده لحظه‌ای کالاها و ارزها (بدون ریز تراکنش‌ها)' : 'غیرفعال — در حال نمایش صورتحساب کامل بازه')
-    : (on ? 'روشن — در حال نمایش مانده لحظه‌ای شخص انتخابی' : 'غیرفعال — در حال نمایش لیست بدهکاران و بستانکاران');
-  const statusTxt = on ? '✓ فعال' : 'غیرفعال';
-  return `<button type="button" class="stmt-bal-tog${on ? ' on' : ''}" aria-pressed="${on ? 'true' : 'false'}" onclick="${onclickExpr}">
-    <span class="stmt-bal-main">
-      <span class="stmt-bal-title">نمایش مانده لحظه‌ای</span>
-      <small class="stmt-bal-sub">${sub}</small>
-    </span>
-    <span class="stmt-bal-ctrl">
-      <span class="stmt-bal-badge">${statusTxt}</span>
-      <span class="stmt-bal-sw" aria-hidden="true"><span class="stmt-bal-thumb"></span></span>
-    </span>
-  </button>`;
 }
 
 function filterStatementPeopleList() {
@@ -869,7 +930,7 @@ function renderStatementView() {
   if (STMT_TAB_BALANCE_ONLY) {
     const p = STMT_SELECTED_PID ? LEDGER_STATE.people.find(x => x.id === STMT_SELECTED_PID) : null;
     if (!p) STMT_SELECTED_PID = 0;
-    const togBtn = renderInstantBalanceToggleHtml(true, 'toggleStatementTabBalanceOnly()', 'stmt');
+    const togBtn = renderInstantBalToggleHtml(true, 'toggleStatementTabBalanceOnly()');
     if (!p) {
       ACTIVE_REPORT_DOC = null;
       const listHtml = buildCategorizedPeopleHtml({
@@ -887,11 +948,9 @@ function renderStatementView() {
         </div>
       </div>`;
     }
-    const nz = typeof EXPORT_NONZERO_ONLY !== 'undefined' && !!EXPORT_NONZERO_ONLY;
-    const m = buildPersonInstantBalanceReport(p.id, { nonZeroOnly: nz });
+    const m = buildPersonInstantBalanceReport(p.id);
     ACTIVE_REPORT_DOC = {
-      supportsNonZeroFilter: true,
-      m: opts => buildPersonInstantBalanceReport(p.id, opts),
+      m: () => buildPersonInstantBalanceReport(p.id),
       name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
       meta: () => ({
         title: 'مانده حساب لحظه‌ای',
@@ -902,7 +961,8 @@ function renderStatementView() {
     return `<div class="mob-pane">
       <div class="top"><h2>مانده حساب — ${escapeHtml(p.name)}</h2><button type="button" class="sm" onclick="STMT_SELECTED_PID=0;renderApp()">تغییر شخص</button></div>
       ${togBtn}
-      ${renderExportToolbarHtml({ allowNonZeroFilter: true })}
+      ${renderInstantBalanceOptionsBar()}
+      ${renderExportToolbarHtml()}
       <div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div>
     </div>`;
   }
@@ -918,7 +978,7 @@ function renderStatementView() {
   };
   return `<div class="mob-pane">
     <div class="top"><h2>صورتحساب</h2>${renderLegendHtml()}</div>
-    ${renderInstantBalanceToggleHtml(false, 'toggleStatementTabBalanceOnly()', 'stmt')}
+    ${renderInstantBalToggleHtml(false, 'toggleStatementTabBalanceOnly()')}
     ${renderExportToolbarHtml()}
     <div class="subtabs">
       <button type="button" class="${STATEMENT_TAB === 'debtors' ? 'on' : ''}" onclick="STATEMENT_TAB='debtors';renderApp()">بدهکاران (طلب ما)</button>
@@ -944,14 +1004,12 @@ const formatDateRangeSuffix = (a, b) => (formatJalaliIso(a) + '_' + formatTimeHm
 function renderPersonStatementView() {
   const p = LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID);
   if (!p) return '<div class="card"><small>شخص مورد نظر پیدا نشد.</small></div>';
-  const togBtn = renderInstantBalanceToggleHtml(STATEMENT_BALANCE_ONLY, 'toggleStatementBalanceOnly()', 'pst');
-  const nz = typeof EXPORT_NONZERO_ONLY !== 'undefined' && !!EXPORT_NONZERO_ONLY;
+  const togBtn = renderInstantBalToggleHtml(STATEMENT_BALANCE_ONLY, 'toggleStatementBalanceOnly()');
 
   if (STATEMENT_BALANCE_ONLY) {
-    const m = buildPersonInstantBalanceReport(ACTIVE_PERSON_ID, { nonZeroOnly: nz });
+    const m = buildPersonInstantBalanceReport(ACTIVE_PERSON_ID);
     ACTIVE_REPORT_DOC = {
-      supportsNonZeroFilter: true,
-      m: opts => buildPersonInstantBalanceReport(ACTIVE_PERSON_ID, opts),
+      m: () => buildPersonInstantBalanceReport(ACTIVE_PERSON_ID),
       name: () => 'مانده-حساب-' + p.name + '_' + getTodayJalali().replace(/\//g, '-'),
       meta: () => ({
         title: 'مانده حساب لحظه‌ای',
@@ -959,13 +1017,12 @@ function renderPersonStatementView() {
         range: 'لحظه‌ای — ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))
       })
     };
-    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>مانده حساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderExportToolbarHtml({ allowNonZeroFilter: true })}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+    return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>مانده حساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderInstantBalanceOptionsBar()}${renderExportToolbarHtml(ACTIVE_PERSON_ID)}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
   }
 
-  const o = REPORT_PERIODS.pst, r = getPeriodRange(o), m = buildPersonStatementReport(ACTIVE_PERSON_ID, r[0], r[1], { nonZeroOnly: nz });
+  const o = REPORT_PERIODS.pst, r = getPeriodRange(o), m = buildPersonStatementReport(ACTIVE_PERSON_ID, r[0], r[1]);
   ACTIVE_REPORT_DOC = {
-    supportsNonZeroFilter: true,
-    m: opts => { const q = getPeriodRange(REPORT_PERIODS.pst); return buildPersonStatementReport(ACTIVE_PERSON_ID, q[0], q[1], opts); },
+    m: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return buildPersonStatementReport(ACTIVE_PERSON_ID, q[0], q[1]); },
     name: () => { const q = getPeriodRange(REPORT_PERIODS.pst); return 'صورتحساب-' + p.name + '_' + (o.k === 'all' ? 'همه-تراکنش‌ها_تا-' + getTodayJalali().replace(/\//g, '-') : formatDateRangeSuffix(q[0], q[1])); },
     meta: () => {
       const q = getPeriodRange(REPORT_PERIODS.pst);
@@ -984,7 +1041,7 @@ function renderPersonStatementView() {
       };
     }
   };
-  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>صورتحساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderPeriodSelectorBar('pst', true)}${renderExportToolbarHtml({ allowNonZeroFilter: true })}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
+  return `<div class="mob-pane"><div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>صورتحساب — ${escapeHtml(p.name)}</h2></div>${togBtn}${renderPeriodSelectorBar('pst', true)}${renderExportToolbarHtml(ACTIVE_PERSON_ID)}<div class="mob-scroll">${renderLegendHtml()}${renderReportHtml(m)}</div></div>`;
 }
 
 function renderPeriodSelectorBar(w, all) {
@@ -997,11 +1054,6 @@ function renderPeriodSelectorBar(w, all) {
 
 let REPORT_TAB = 'per';
 let TX_SEARCH_FILTER = { name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false };
-
-function openTransactionSearch() {
-  REPORT_TAB = 'search';
-  navigateTo('rep');
-}
 
 function matchJalaliDate(ts, queryStr) {
   const nd = toLatinDigits(queryStr).trim().replace(/[-.]/g, '/');
@@ -1202,7 +1254,8 @@ function renderSearchResults() {
             ? `<b class="num ${multiUnitSums[0].sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(multiUnitSums[0].sumSigned, multiUnitSums[0].u)}</b><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`
             : `<div class="tx-pair-vals">${multiUnitSums.map(us => `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`).join('<span class="tx-pair-sep">+</span>')}</div><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`)
         : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
-    const detLines = (leg2 || isMultiBatch) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? mLegs : null) : null;
+    const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
+    const detLines = (leg2 || isMultiBatch || hasMultiPieces) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? mLegs : null) : null;
     const detHtml = detLines
       ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
       : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
@@ -1218,6 +1271,7 @@ function renderSearchResults() {
           <span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
           ${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}
           <span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span>
+          <button type="button" class="sm" onclick="openViewTransactionModal(${t.id})">مشاهده</button>
           <button type="button" class="sm" onclick="navigateTo('person',${t.p})">${escapeHtml(getPersonName(t.p))}</button>
           <small>${formatJalaliDateTime(t.t)}</small>
         </div>
@@ -1848,7 +1902,7 @@ function renderFinancialAnalysisBody() {
   const chk = fin.upcomingChecks || { buckets: [], totalCount: 0, totalRecvIrr: 0, totalPayIrr: 0, netIrr: 0, overdueCount: 0 };
   const maxChkDir = chk.buckets.reduce((mx, b) => Math.max(mx, b.recvIrr || 0, b.payIrr || 0), 1);
   const totalMix = Object.values(fin.txMix).reduce((a, b) => a + b, 0) || 1;
-  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--tr)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
+  const mixList = [['buy', 'خرید', 'var(--buy)'], ['sell', 'فروش', 'var(--sell)'], ['recv', 'دریافت', 'var(--recv)'], ['pay', 'پرداخت', 'var(--pay)'], ['tr', 'حواله', 'var(--ac)'], ['cv', 'تبدیل / تسویه', 'var(--cv)']];
   if ((fin.txMix.open || 0) > 0) mixList.push(['open', 'مانده اول دوره', 'var(--mut)']);
 
   const renderPersonBarList = (list, maxVal, sideCls, emptyTxt) => {
@@ -2062,23 +2116,282 @@ function renderDailyReconciliationBody() {
   </div>`;
 }
 
+function renderPhysicalBookReconBody() {
+  const r = computePhysicalVsBookReconciliation();
+  const fmtG = v => (v > 0 ? '+' : v < 0 ? '−' : '') + formatNum(Math.abs(v)) + ' گرم';
+  const toneCls = v => Math.abs(v) < 1e-6 ? '' : (v > 0 ? 'd' : 'c');
+  const diffGHtml = r.diffGold750 === null
+    ? '<small>برای مشاهده مغایرت دقیق (تا سوت)، سرمایه اولیه مغازه را پایین وارد کنید.</small>'
+    : `<b class="num ${Math.abs(r.diffGold750) < 0.001 ? 'd' : 'c'}">${Math.abs(r.diffGold750) < 0.001 ? '✔ تراز کامل (مغایرت ۰ گرم)' : (r.diffGold750 > 0 ? `مازاد فیزیکی: ${fmtG(r.diffGold750)}` : `کسری فیزیکی: ${fmtG(r.diffGold750)}`)}</b>`;
+  const diffIrrHtml = r.diffIrr === null
+    ? '<small>—</small>'
+    : `<b class="num ${!isSignificantMoney(r.diffIrr) ? 'd' : 'c'}">${!isSignificantMoney(r.diffIrr) ? '✔ تراز کامل' : formatUnitAmount(r.diffIrr, 'irr')}</b>`;
+
+  return `<div class="card priv-blur">
+    <div class="lbl">تراز فیزیکی صندوق هوشمند در برابر دفتر کل</div>
+    <p class="hint">مقایسه لحظه‌ای موجودی فیزیکی داخل <b>صندوق هوشمند</b> با خالص تعهد دفتری اشخاص (طلب ما منهای بدهی ما) جهت کشف کسری یا مازاد.</p>
+    <div class="tbl-wrap recon-table-wrap">
+      <table class="rt">
+        <thead><tr><th>دارایی / واحد</th><th>موجودی فیزیکی صندوق</th><th>خالص دفتری اشخاص</th><th>خالص دارایی واقعی مغازه</th></tr></thead>
+        <tbody>
+          <tr>
+            <td data-label="دارایی / واحد"><b>طلای معادل ۷۵۰</b></td>
+            <td data-label="موجودی فیزیکی صندوق" class="num">${formatNum(r.safeGold750)} گرم</td>
+            <td data-label="خالص دفتری اشخاص" class="num ${toneCls(r.bookGold750)}">${fmtG(r.bookGold750)}</td>
+            <td data-label="خالص دارایی واقعی مغازه" class="num ${toneCls(r.equityGold750)}"><b>${fmtG(r.equityGold750)}</b></td>
+          </tr>
+          <tr>
+            <td data-label="دارایی / واحد"><b>نقره معادل ۹۹۹</b></td>
+            <td data-label="موجودی فیزیکی صندوق" class="num">${formatNum(r.safeSilver999)} گرم</td>
+            <td data-label="خالص دفتری اشخاص" class="num ${toneCls(r.bookSilver999)}">${fmtG(r.bookSilver999)}</td>
+            <td data-label="خالص دارایی واقعی مغازه" class="num ${toneCls(r.equitySilver999)}"><b>${fmtG(r.equitySilver999)}</b></td>
+          </tr>
+          <tr>
+            <td data-label="دارایی / واحد"><b>وجه نقد (${LEDGER_STATE.cur === 'irt' ? 'تومان' : 'ریال'})</b></td>
+            <td data-label="موجودی فیزیکی صندوق" class="num">${formatUnitAmount(r.safeIrr, 'irr')}</td>
+            <td data-label="خالص دفتری اشخاص" class="num ${r.bookIrr > 0 ? 'd' : r.bookIrr < 0 ? 'c' : ''}">${formatUnitAmount(r.bookIrr, 'irr')}</td>
+            <td data-label="خالص دارایی واقعی مغازه" class="num ${r.equityIrr > 0 ? 'd' : r.equityIrr < 0 ? 'c' : ''}"><b>${formatUnitAmount(r.equityIrr, 'irr')}</b></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="kpi2" style="margin-top:10px">
+      <div class="kpi2-box"><small>وضعیت مغایرت وزنی (طلای ۷۵۰)</small>${diffGHtml}</div>
+      <div class="kpi2-box"><small>وضعیت مغایرت نقدی</small>${diffIrrHtml}</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="lbl">تنظیم سرمایه اولیه مغازه (برای محاسبه دقیق کسری / مازاد)</div>
+    <p class="hint">سرمایه خالص ابتدای دوره خود را وارد کنید تا برنامه «سرمایه اولیه + سود خالص» را با «دارایی واقعی فعلی» مقایسه کند.</p>
+    <div class="duo">
+      ${renderTextFieldHtml('rc_init_g', 'سرمایه اولیه طلا (گرم ۷۵۰)', `value="${r.initCap.gold750 ? escapeHtml(String(r.initCap.gold750)) : ''}" inputmode="decimal" placeholder="مثلاً ۵۰۰"`, 'n')}
+      ${renderTextFieldHtml('rc_init_ag', 'سرمایه اولیه نقره (گرم ۹۹۹)', `value="${r.initCap.silver999 ? escapeHtml(String(r.initCap.silver999)) : ''}" inputmode="decimal" placeholder="مثلاً ۱۰۰۰"`, 'n')}
+    </div>
+    ${renderMoneyFieldHtml('rc_init_irr', 'سرمایه اولیه نقدی')}
+    <button type="button" class="pri wide" style="margin-top:8px" onclick="saveInitialCapitalFromRecon()">ذخیره سرمایه اولیه و محاسبه مغایرت</button>
+  </div>`;
+}
+
+let MELT_CALC_STATE = {
+  sent: [{ w: '', k: '' }],
+  recvW: '',
+  recvK: ''
+};
+
+function syncMeltCalcFromDom() {
+  if (!Array.isArray(MELT_CALC_STATE.sent) || !MELT_CALC_STATE.sent.length) {
+    MELT_CALC_STATE.sent = [{ w: '', k: '' }];
+  }
+  MELT_CALC_STATE.sent.forEach((it, idx) => {
+    const wEl = byId('mc_w_' + idx);
+    const kEl = byId('mc_k_' + idx);
+    if (wEl) it.w = wEl.value;
+    if (kEl) it.k = kEl.value;
+  });
+  const rwEl = byId('mc_rw');
+  const rkEl = byId('mc_rk');
+  if (rwEl) MELT_CALC_STATE.recvW = rwEl.value;
+  if (rkEl) MELT_CALC_STATE.recvK = rkEl.value;
+}
+
+function addMeltCalcRow() {
+  syncMeltCalcFromDom();
+  MELT_CALC_STATE.sent.push({ w: '', k: '' });
+  renderApp();
+  const el = byId('mc_w_' + (MELT_CALC_STATE.sent.length - 1));
+  if (el) { try { el.focus(); } catch (e) {} }
+}
+
+function removeMeltCalcRow(idx) {
+  syncMeltCalcFromDom();
+  if (MELT_CALC_STATE.sent.length <= 1) return;
+  MELT_CALC_STATE.sent.splice(idx, 1);
+  renderApp();
+}
+
+function clearMeltCalcForm() {
+  MELT_CALC_STATE = { sent: [{ w: '', k: '' }], recvW: '', recvK: '' };
+  renderApp();
+}
+
+function buildMeltCalcResultHtml() {
+  const sentData = (MELT_CALC_STATE.sent || []).map(it => ({ w: parseNumber(it.w), k: parseNumber(it.k) }));
+  const rw = parseNumber(MELT_CALC_STATE.recvW);
+  const rk = parseNumber(MELT_CALC_STATE.recvK);
+  const res = calculateMeltAssayAnalysis(sentData, rw, rk, DEFAULT_MELT_NORMAL_LOSS_RATE);
+  if (!(res.sentTotalW > 0)) {
+    return '<small class="hint">وزن و عیار قطعات ارسالی را وارد کنید تا عیار میانگین ارسالی، وزن مورد انتظار (با حد نرمال ۰٫۰۰۵ گرم در هر گرم) و کسری دقیق محاسبه شود.</small>';
+  }
+  const fmtG = v => formatNum(v) + ' گرم';
+  const fmtSignedG = v => (v > 0 ? '+' : v < 0 ? '−' : '') + formatNum(Math.abs(v)) + ' گرم';
+  const fmtSignedK = v => (v > 0 ? '+' : v < 0 ? '−' : '') + formatNum(Math.abs(v));
+
+  let recvHtml = '';
+  if (res.hasRecv) {
+    const scaleLbl = res.scaleLossW > 0 ? `کسری وزن ترازو: ${fmtG(res.scaleLossW)}` : res.scaleLossW < 0 ? `مازاد وزن ترازو: ${fmtG(Math.abs(res.scaleLossW))}` : 'بدون تغییر وزن ترازو';
+    const scaleNormNote = res.excessScaleLossW > 0.0005
+      ? `(${fmtG(res.excessScaleLossW)} بیشتر از حد نرمال)`
+      : (res.excessScaleLossW < -0.0005 ? `(${fmtG(Math.abs(res.excessScaleLossW))} بهتر از حد نرمال)` : '(دقیقاً در حد نرمال)');
+    const kTone = res.purityDiffK > 0 ? 'd' : res.purityDiffK < 0 ? 'c' : '';
+    const kLbl = res.purityDiffK > 0 ? `افزایش عیار (${fmtSignedK(res.purityDiffK)})` : res.purityDiffK < 0 ? `افت عیار (${fmtSignedK(res.purityDiffK)})` : 'بدون تغییر عیار';
+    const eqTone = res.eq750Loss > 0.0005 ? 'c' : res.eq750Loss < -0.0005 ? 'd' : '';
+    const eqLbl = res.eq750Loss > 0.0005
+      ? `کسری واقعی ۷۵۰: ${fmtG(res.eq750Loss)}`
+      : res.eq750Loss < -0.0005
+        ? `مازاد واقعی ۷۵۰: ${fmtG(Math.abs(res.eq750Loss))}`
+        : 'بدون کسری ۷۵۰ (تراز کامل)';
+    const eqNormNote = res.excessEq750Loss > 0.0005
+      ? `کسری غیرنرمال (مازاد بر ۰٫۰۰۵): ${fmtG(res.excessEq750Loss)}`
+      : `در محدوده نرمال / مطلوب (${fmtSignedG(-res.excessEq750Loss)} نسبت به حد نرمال)`;
+
+    recvHtml = `<div class="kpi2" style="margin-top:8px">
+      <div class="kpi2-box"><small>مقایسه وزنی (ترازو)</small><b class="num ${res.excessScaleLossW > 0.0005 ? 'c' : 'd'}">${scaleLbl}</b><small>${scaleNormNote}</small></div>
+      <div class="kpi2-box"><small>مقایسه عیاری (ارسالی ${formatNum(res.sentAvgK)} ← دریافتی ${formatNum(res.recvK)})</small><b class="num ${kTone}">${kLbl}</b><small>وزن مورد انتظار در عیار ${formatNum(res.recvK)}: ${fmtG(res.expectedWAtRecvK)}</small></div>
+      <div class="kpi2-box"><small>معادل ۷۵۰ دریافتی در برابر ارسالی</small><b class="num">${fmtG(res.recvEq750)} از ${fmtG(res.sentEq750)}</b><small>حداقل مورد انتظار (با حد نرمال): ${fmtG(res.expectedEq750)}</small></div>
+      <div class="kpi2-box"><small>نتیجه نهایی (کسری / مازاد واقعی طلای ۷۵۰)</small><b class="num ${eqTone}">${eqLbl}</b><small>${eqNormNote}</small></div>
+    </div>
+    ${res.eq750Loss > 0.0005 ? `<button type="button" class="pri wide" style="margin-top:8px" onclick="recordMeltLossToExpenses()">ثبت کسری واقعی (${fmtG(res.eq750Loss)} طلای ۷۵۰) در هزینه‌های مغازه</button>` : ''}`;
+  }
+
+  return `<div class="kpi2" style="margin-top:8px">
+    <div class="kpi2-box"><small>جمع وزن و عیار ارسالی (${formatNum(res.pieceCount)} قطعه)</small><b class="num">${fmtG(res.sentTotalW)} · عیار ${formatNum(res.sentAvgK)}</b><small>معادل ۷۵۰ ارسالی: ${fmtG(res.sentEq750)}</small></div>
+    <div class="kpi2-box"><small>وزن مورد انتظار پس از ذوب (حد نرمال ۰٫۰۰۵ گرم/گرم)</small><b class="num d">${fmtG(res.expectedWAtSentK)}</b><small>کسر نرمال مجاز: ${fmtG(res.normalLossW)} (${fmtG(res.normalLossEq750)} به ۷۵۰)</small></div>
+  </div>${recvHtml}`;
+}
+
+function updateMeltCalcLive() {
+  syncMeltCalcFromDom();
+  const box = byId('melt_calc_res');
+  if (box) box.innerHTML = buildMeltCalcResultHtml();
+}
+
+function recordMeltLossToExpenses() {
+  syncMeltCalcFromDom();
+  const sentData = (MELT_CALC_STATE.sent || []).map(it => ({ w: parseNumber(it.w), k: parseNumber(it.k) }));
+  const rw = parseNumber(MELT_CALC_STATE.recvW);
+  const rk = parseNumber(MELT_CALC_STATE.recvK);
+  const res = calculateMeltAssayAnalysis(sentData, rw, rk, DEFAULT_MELT_NORMAL_LOSS_RATE);
+  if (!(res.eq750Loss > 0)) {
+    return showAlert('کسری وزنی ۷۵۰ برای ثبت وجود ندارد.');
+  }
+  const note = `ذوب ${formatNum(res.sentTotalW)} گرم (عیار ${formatNum(res.sentAvgK)}) ← دریافت ${formatNum(res.recvW)} گرم (عیار ${formatNum(res.recvK)})`;
+  addShopExpense({ cat: 'melt_loss', g750: res.eq750Loss, irr: 0, note });
+  renderApp();
+  if (typeof toast === 'function') toast('✔ کسری ذوب در هزینه‌های مغازه ثبت شد', 'ok');
+}
+
+function renderExpensesAndMeltBody() {
+  const exp = computeShopExpensesSummary();
+  const pnl = typeof computeGoldFirstPnL === 'function' ? computeGoldFirstPnL({}) : null;
+  const grossG = pnl ? (pnl.totals.netGold750 || 0) : 0;
+  const grossIrr = pnl ? (pnl.totals.netIrr || 0) : 0;
+  const netG = Math.round((grossG - exp.totalGold750) * 1000) / 1000;
+  const netIrr = Math.round(grossIrr - exp.totalIrr);
+  const sentRows = (Array.isArray(MELT_CALC_STATE.sent) && MELT_CALC_STATE.sent.length) ? MELT_CALC_STATE.sent : [{ w: '', k: '' }];
+
+  return `<div class="card">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">محاسبه‌گر دقیق ذوب و ری‌گیری (کسری وزنی و عیاری)</div>
+      <button type="button" class="sm" onclick="clearMeltCalcForm()">پاک‌سازی</button>
+    </div>
+    <p class="hint">وزن و عیار هر قطعه ارسالی به آزمایشگاه را وارد کنید؛ برنامه عیار میانگین ارسالی، وزن مورد انتظار با حد نرمال <b>۰٫۰۰۵ گرم در هر گرم</b> و کسری دقیق وزنی و عیاری را محاسبه می‌کند.</p>
+    <div id="mc_sent_list">
+      ${sentRows.map((it, idx) => `<div class="mc-row">
+        <div class="mc-row-head"><b>قطعه ارسالی ${toPersianDigits(idx + 1)}</b>${sentRows.length > 1 ? `<button type="button" class="sm bad" onclick="removeMeltCalcRow(${idx})">حذف</button>` : ''}</div>
+        <div class="duo">
+          ${renderTextFieldHtml('mc_w_' + idx, 'وزن ارسالی (گرم)', `value="${escapeHtml(String(it.w || ''))}" inputmode="decimal" placeholder="مثلاً ۵۰" oninput="formatNumericInput(this);updateMeltCalcLive()"`, 'n')}
+          ${renderTextFieldHtml('mc_k_' + idx, 'عیار ارسالی', `value="${escapeHtml(String(it.k || ''))}" inputmode="decimal" placeholder="مثلاً ۷۸۰" oninput="updateMeltCalcLive()"`, 'n')}
+        </div>
+      </div>`).join('')}
+    </div>
+    <button type="button" class="sm" style="margin:4px 0 10px" onclick="addMeltCalcRow()">+ افزودن قطعه ارسالی</button>
+    <div class="duo" style="padding-top:8px;border-top:1px dashed var(--bd)">
+      ${renderTextFieldHtml('mc_rw', 'وزن دریافتی از آزمایشگاه (گرم)', `value="${escapeHtml(String(MELT_CALC_STATE.recvW || ''))}" inputmode="decimal" placeholder="مثلاً ۹۸" oninput="formatNumericInput(this);updateMeltCalcLive()"`, 'n')}
+      ${renderTextFieldHtml('mc_rk', 'عیار نهایی دریافتی', `value="${escapeHtml(String(MELT_CALC_STATE.recvK || ''))}" inputmode="decimal" placeholder="مثلاً ۸۲۰" oninput="updateMeltCalcLive()"`, 'n')}
+    </div>
+    <div id="melt_calc_res">${buildMeltCalcResultHtml()}</div>
+  </div>
+  <div class="card">
+    <div class="lbl">ثبت مستقیم اجرت، کارمزد و هزینه‌های مغازه</div>
+    <p class="hint">کسری ذوب وزنی و هزینه‌های آزمایشگاه/کارمزد به‌طور خودکار از سود خالص وزنی و ریالی مغازه کسر می‌شوند.</p>
+    <div class="f"><label for="exp_cat">نوع هزینه / کسری</label><select id="exp_cat">${Object.keys(SHOP_EXPENSE_LABELS).map(k => `<option value="${k}">${SHOP_EXPENSE_LABELS[k]}</option>`).join('')}</select></div>
+    <div class="duo">
+      ${renderTextFieldHtml('exp_g', 'کسری وزنی (گرم ۷۵۰ — اختیاری)', 'inputmode="decimal" placeholder="مثلاً ۰/۱۵۰"', 'n')}
+      ${renderMoneyFieldHtml('exp_irr', 'مبلغ هزینه (اختیاری)')}
+    </div>
+    ${renderTextFieldHtml('exp_note', 'شرح / بابت (اختیاری)', 'placeholder="مثلاً هزینه آزمایشگاه یا کارمزد حواله"', '')}
+    <button type="button" class="pri wide" style="margin-top:6px" onclick="submitShopExpenseForm()">+ ثبت هزینه / کسری ذوب</button>
+  </div>
+  <div class="card priv-blur">
+    <div class="top" style="margin-bottom:6px">
+      <div class="lbl" style="margin:0">خلاصه هزینه‌ها و اثر بر سود خالص (${formatNum(exp.items.length)} مورد)</div>
+    </div>
+    <div class="kpi2">
+      <div class="kpi2-box"><small>کل کسری وزنی ثبت‌شده</small><b class="num c">${formatNum(exp.totalGold750)} گرم ۷۵۰</b></div>
+      <div class="kpi2-box"><small>کل هزینه‌های نقدی ثبت‌شده</small><b class="num c">${formatUnitAmount(exp.totalIrr, 'irr')}</b></div>
+      <div class="kpi2-box"><small>سود خالص طلا (پس از کسر کسری)</small><b class="num ${netG >= 0 ? 'd' : 'c'}">${(netG > 0 ? '+' : netG < 0 ? '−' : '') + formatNum(Math.abs(netG))} گرم ۷۵۰</b></div>
+      <div class="kpi2-box"><small>سود خالص پولی (پس از کسر هزینه)</small><b class="num ${netIrr >= 0 ? 'd' : 'c'}">${formatUnitAmount(netIrr, 'irr')}</b></div>
+    </div>
+    ${exp.items.length
+      ? exp.items.slice(0, 30).map(it => `<div class="exp-row">
+          <span><b>${escapeHtml(SHOP_EXPENSE_LABELS[it.cat] || it.cat)}</b> · <small class="num">${toPersianDigits(formatJalaliIso(it.t))}</small>${it.note ? ' · ' + escapeHtml(it.note) : ''}</span>
+          <span class="row" style="margin:0;gap:6px">${it.g750 > 0 ? `<b class="num c">${formatNum(it.g750)} گرم</b>` : ''}${it.irr > 0 ? `<b class="num c">${formatUnitAmount(it.irr, 'irr')}</b>` : ''}<button type="button" class="sm bad" onclick="deleteShopExpense('${escapeHtml(it.id)}')">حذف</button></span>
+        </div>`).join('')
+      : '<small class="hint">هنوز هزینه یا کسری ذوبی ثبت نشده است.</small>'}
+  </div>`;
+}
+
+function renderPeriodCloseBody() {
+  const exp = computeShopExpensesSummary();
+  const pnl = typeof computeGoldFirstPnL === 'function' ? computeGoldFirstPnL({}) : null;
+  const rec = computePhysicalVsBookReconciliation();
+  const grossG = pnl ? (pnl.totals.netGold750 || 0) : 0;
+  const grossIrr = pnl ? (pnl.totals.netIrr || 0) : 0;
+  const netG = Math.round((grossG - exp.totalGold750) * 1000) / 1000;
+  const netIrr = Math.round(grossIrr - exp.totalIrr);
+  const periods = Array.isArray(LEDGER_STATE.periods) ? LEDGER_STATE.periods.slice().reverse() : [];
+
+  return `<div class="card priv-blur">
+    <div class="lbl">پیش‌نمایش ترازنامه دوره فعلی</div>
+    <div class="kpi2">
+      <div class="kpi2-box"><small>سود خالص طلا (پس از کسر هزینه‌ها)</small><b class="num ${netG >= 0 ? 'd' : 'c'}">${(netG > 0 ? '+' : netG < 0 ? '−' : '') + formatNum(Math.abs(netG))} گرم ۷۵۰</b></div>
+      <div class="kpi2-box"><small>سود خالص پولی (پس از کسر هزینه‌ها)</small><b class="num ${netIrr >= 0 ? 'd' : 'c'}">${formatUnitAmount(netIrr, 'irr')}</b></div>
+      <div class="kpi2-box"><small>موجودی فیزیکی طلا در صندوق</small><b class="num">${formatNum(rec.safeGold750)} گرم ۷۵۰</b></div>
+      <div class="kpi2-box"><small>خالص دفتری طلای اشخاص</small><b class="num ${rec.bookGold750 >= 0 ? 'd' : 'c'}">${(rec.bookGold750 > 0 ? '+' : rec.bookGold750 < 0 ? '−' : '') + formatNum(Math.abs(rec.bookGold750))} گرم ۷۵۰</b></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="lbl">بستن دوره مالی (ترازنامه ماهانه / سالانه)</div>
+    <p class="hint">یک ترازنامه قطعی از سود خالص وزنی و ریالی، موجودی صندوق و مانده دفتری ثبت می‌کند. تاریخچه معاملات شما کاملاً محفوظ می‌ماند.</p>
+    ${renderTextFieldHtml('pc_title', 'عنوان دوره مالی', `value="بستن دوره ${toPersianDigits(getTodayJalali())}" placeholder="مثلاً ترازنامه آذر ۱۴۰۵"`, '')}
+    <label class="row" style="margin:8px 0;cursor:pointer"><input type="checkbox" id="pc_lock" checked style="width:auto;min-height:auto"><span>قفل کردن حساب همه اشخاص فعال تا لحظه فعلی (جلوگیری از تغییر اسناد دوره بسته‌شده)</span></label>
+    <button type="button" class="pri wide" onclick="submitCloseFinancialPeriod()">ثبت ترازنامه و بستن دوره مالی</button>
+    ${periods.length
+      ? `<div style="margin-top:12px"><div class="lbl">تاریخچه دوره‌های بسته‌شده (${formatNum(periods.length)})</div>${periods.map(pr => `<div class="exp-row">
+          <span><b>${escapeHtml(pr.title)}</b> <small class="num">(${toPersianDigits(pr.closeJalali)})</small>${pr.lockedCount ? ` · <small>قفل ${formatNum(pr.lockedCount)} حساب</small>` : ''}</span>
+          <span class="num"><b>طلا: ${formatNum(pr.netGold750)} گرم</b> · <b>پولی: ${formatUnitAmount(pr.netIrr, 'irr')}</b></span>
+        </div>`).join('')}</div>`
+      : ''}
+  </div>`;
+}
+
 function renderReportsView() {
-  const tabs = [['per', 'دوره‌ای'], ['daily', 'تراز روزانه'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  const tabs = [['per', 'دوره‌ای'], ['daily', 'تراز روزانه'], ['recon', 'تراز فیزیکی/دفتری'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['exp', 'هزینه‌ها و ذوب'], ['close', 'بستن دوره'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
   if (!tabs.some(x => x[0] === REPORT_TAB)) REPORT_TAB = 'per';
   ACTIVE_REPORT_DOC = null;
   return `<div class="mob-pane">
     <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
     <div class="cards seg">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
-    <div class="mob-scroll">${({ per: renderPeriodReportBody, daily: renderDailyReconciliationBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
+    <div class="mob-scroll">${({ per: renderPeriodReportBody, daily: renderDailyReconciliationBody, recon: renderPhysicalBookReconBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, exp: renderExpensesAndMeltBody, close: renderPeriodCloseBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
   </div>`;
 }
 
-function renderBackupView() {
+function renderBackupContentHtml() {
   let lb = null;
   try { lb = JSON.parse(localStorage.getItem(getShopBackupKey()) || 'null'); } catch (e) {}
   const last = getMinMaxTimestamps(LEDGER_STATE.tx).last, kb = Math.round(JSON.stringify(LEDGER_STATE).length * 2 / 1024);
 
-  const tabs = `<div class="subtabs">
+  const tabs = `<div class="safe-subnav" style="margin-bottom:8px">
     <button type="button" class="${BACKUP_TAB === 'save' ? 'on' : ''}" onclick="BACKUP_TAB='save';renderApp()">پشتیبان و خروجی</button>
     <button type="button" class="${BACKUP_TAB === 'restore' ? 'on' : ''}" onclick="BACKUP_TAB='restore';renderApp()">بازیابی و ادغام</button>
     <button type="button" class="${BACKUP_TAB === 'storage' ? 'on' : ''}" onclick="BACKUP_TAB='storage';renderApp()">حافظه و ایمنی</button>
@@ -2086,8 +2399,7 @@ function renderBackupView() {
 
   let body = '';
   if (BACKUP_TAB === 'save') {
-    body = `<div class="mob-scroll">
-      <div class="kpi2 kpi4">
+    body = `<div class="kpi2 kpi4">
         <div class="kpi2-box"><small>اشخاص مغازه</small><b class="num">${formatNum(LEDGER_STATE.people.length)} نفر</b></div>
         <div class="kpi2-box"><small>تراکنش‌ها</small><b class="num">${formatNum(LEDGER_STATE.tx.length)} ردیف</b></div>
         <div class="kpi2-box"><small>آخرین تراکنش</small><b class="num">${last ? toPersianDigits(formatJalaliTimestamp(last)) : '—'}</b></div>
@@ -2097,27 +2409,26 @@ function renderBackupView() {
         <div class="card"><div class="lbl">دانلود پشتیبان کامل مغازه (JSON)</div><p class="hint">همه اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» با کد کنترل SHA-256 ذخیره می‌شود.</p><button class="pri wide" onclick="downloadShopBackup()">دانلود فایل پشتیبان (JSON)</button></div>
         <div class="card"><div class="lbl">خروجی اکسل و جدول مالی (CSV)</div><p class="hint">خروجی استاندارد اکسل و مهاجرت تراکنش‌ها و مانده حساب‌های مغازه فعلی با فرمت CSV.</p><div class="duo"><button onclick="exportAllTransactionsCsv()">خروجی تراکنش‌ها (CSV)</button><button onclick="exportAllBalancesCsv()">خروجی مانده اشخاص (CSV)</button></div></div>
         <div class="card"><div class="lbl">مهاجرت یکپارچه همه مغازه‌ها (JSON)</div><p class="hint">تمامی ${formatNum(SHOPS_REGISTRY.shops.length)} مغازه و اطلاعات آن‌ها را در یک فایل پشتیبان برای انتقال به دستگاه جدید خروجی می‌گیرد.</p><button class="wide" onclick="downloadAllShopsBackup()">دانلود بسته مهاجرت کل مغازه‌ها (JSON)</button></div>
-      </div>
-    </div>`;
+      </div>`;
   } else if (BACKUP_TAB === 'restore') {
-    body = `<div class="mob-scroll">
-      <div class="cards-grid">
+    body = `<div class="cards-grid">
         <div class="card"><div class="lbl">بررسی سلامت فایل پشتیبان</div><p class="hint">بدون تغییر اطلاعات، کد کنترل و تعداد رکوردها را بررسی می‌کند.</p><label class="btn">انتخاب فایل برای بررسی (JSON)<input type="file" accept=".json" onchange="verifyBackupFile(event)" hidden></label></div>
         <div class="card"><div class="lbl">بازیابی و مهاجرت کامل (JSON)</div><p class="hint">پشتیبان تک‌مغازه فقط «${escapeHtml(getActiveShop().name)}» و بسته مهاجرت همه مغازه‌ها را جایگزین می‌کند.</p><label class="btn">بازیابی از فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importRestoreBackup(event)" hidden></label></div>
         <div class="card"><div class="lbl">ادغام با دستگاه دیگر (JSON)</div><p class="hint">تراکنش‌های جدید را اضافه می‌کند و چیزی پاک نمی‌شود.</p><label class="btn">ادغام فایل پشتیبان (JSON)<input type="file" accept=".json" onchange="importMergeBackup(event)" hidden></label></div>
         <div class="card"><div class="lbl">درون‌ریزی و مهاجرت از فایل CSV</div><p class="hint">فایل CSV خروجی دفتر حساب یا اکسل را خوانده و اشخاص و تراکنش‌ها را به مغازه «${escapeHtml(getActiveShop().name)}» اضافه می‌کند.</p><label class="btn">انتخاب و درون‌ریزی فایل CSV<input type="file" accept=".csv,text/csv" onchange="importCsvBackupFile(event)" hidden></label></div>
-      </div>
-    </div>`;
+      </div>`;
   } else {
-    body = `<div class="mob-scroll">
-      <div class="cards-grid">
+    body = `<div class="cards-grid">
         <div class="card"><div class="lbl">محل و حجم ذخیره‌سازی</div><p class="hint">اطلاعات مغازه «${escapeHtml(getActiveShop().name)}» به‌صورت محلی و آفلاین ذخیره می‌شود (${ACTIVE_IDB ? 'IndexedDB: ' + escapeHtml(getShopDbName()) : 'حافظه مرورگر'}).</p><div class="b"><span>حجم مصرفی فعلی</span><b class="num">${formatNum(kb)} کیلوبایت${ACTIVE_IDB ? '' : ' (' + formatNum(Math.round(kb / 50)) + '٪)'}</b></div></div>
         ${getLegacySafetyKeys().length ? `<div class="card"><div class="lbl">نسخه‌های ایمنی قدیمی (${formatNum(getLegacySafetyKeys().length)} مورد)</div><p class="hint">نسخه‌های اضطراری بازمانده از ارتقا که در صورت نیاز قابل پاک‌سازی هستند.</p><button class="bad wide" onclick="clearLegacySafetyKeys()">پاک کردن نسخه‌های ایمنی قدیمی</button></div>` : '<div class="card"><small>هیچ نسخه ایمنی اضافی یا قدیمی در حافظه وجود ندارد.</small></div>'}
-      </div>
-    </div>`;
+      </div>`;
   }
 
-  return `<div class="mob-pane"><div class="top"><h2>پشتیبان‌گیری <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2></div>${tabs}${body}</div>`;
+  return `<div class="mob-scroll">${tabs}${body}</div>`;
+}
+
+function renderBackupView() {
+  return `<div class="mob-pane"><div class="top"><h2>پشتیبان‌گیری <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2></div>${renderBackupContentHtml()}</div>`;
 }
 
 let SETTINGS_EDIT_LOCK = { dv: false, cw: false };
@@ -2249,6 +2560,7 @@ function renderSettingsView() {
     <button type="button" class="${SETTINGS_TAB === 'general' ? 'on' : ''}" onclick="SETTINGS_TAB='general';renderApp()">ظاهر و نمایش</button>
     <button type="button" class="${SETTINGS_TAB === 'shops' ? 'on' : ''}" onclick="SETTINGS_TAB='shops';renderApp()">مغازه‌ها (${formatNum(SHOPS_REGISTRY.shops.length)})</button>
     <button type="button" class="${SETTINGS_TAB === 'rates' ? 'on' : ''}" onclick="SETTINGS_TAB='rates';renderApp()">محاسبات</button>
+    <button type="button" class="${SETTINGS_TAB === 'bak' ? 'on' : ''}" onclick="SETTINGS_TAB='bak';renderApp()">پشتیبان‌گیری</button>
     <button type="button" class="${SETTINGS_TAB === 'update' ? 'on' : ''}" onclick="SETTINGS_TAB='update';renderApp()">بروزرسانی</button>
   </div>`;
 
@@ -2276,6 +2588,7 @@ function renderSettingsView() {
       </div>
     </div>`;
   } else if (SETTINGS_TAB === 'shops') {
+    const br = typeof getShopBrand === 'function' ? getShopBrand() : { title: '', phone: '', address: '', footerNote: '', logoDataUrl: '' };
     body = `<div class="mob-scroll">
       <div class="card">
         <div class="top" style="margin-bottom:4px">
@@ -2284,6 +2597,21 @@ function renderSettingsView() {
         </div>
         <p class="hint">حساب، اشخاص، معاملات، چک‌ها و سود هر مغازه کاملاً مستقل ذخیره می‌شود.</p>
         <button type="button" class="pri wide" style="margin:8px 0 4px" onclick="openShopForm(null,'set')">+ افزودن مغازه جدید</button>
+      </div>
+      <div class="card">
+        <div class="lbl">سربرگ، مهر و اطلاعات فاکتور (PDF / PNG / رسید)</div>
+        <p class="hint">این مشخصات در بالای خروجی‌های PDF، تصویر (PNG) و متن رسید مشتری درج می‌شوند.</p>
+        <div class="duo">
+          ${renderTextFieldHtml('sb_title', 'عنوان سربرگ مغازه (اختیاری)', `value="${escapeHtml(br.title)}" placeholder="${escapeHtml(getActiveShop().name)}"`, '')}
+          ${renderTextFieldHtml('sb_phone', 'شماره تماس مغازه', `value="${escapeHtml(br.phone)}" placeholder="مثلاً ۰۲۱-۵۵۵۵۵۵۵۵"`, '')}
+        </div>
+        ${renderTextFieldHtml('sb_addr', 'آدرس مغازه', `value="${escapeHtml(br.address)}" placeholder="بازار بزرگ، پاساژ..."`, '')}
+        ${renderTextFieldHtml('sb_foot', 'جمله پایین فاکتور', `value="${escapeHtml(br.footerNote)}" placeholder="مثلاً: تحویل کالا به منزله تأیید وزن و عیار است"`, '')}
+        <div class="row" style="margin-top:8px">
+          <label class="btn sm" style="min-height:38px;padding:6px 12px">آپلود لوگو / مهر مغازه<input type="file" accept="image/*" style="display:none" onchange="onShopBrandLogoUpload(event)"></label>
+          ${br.logoDataUrl ? `<img src="${br.logoDataUrl}" alt="لوگوی مغازه" style="height:40px;border-radius:6px;border:1px solid var(--bd);background:#fff;padding:2px"><button type="button" class="sm bad" onclick="clearShopBrandLogo()">حذف لوگو</button>` : ''}
+          <button type="button" class="pri sm" onclick="saveShopBrandFromSettings()">ذخیره سربرگ</button>
+        </div>
       </div>
       <div class="cards-grid">${SHOPS_REGISTRY.shops.map(s => buildShopCardHtml(s, false)).join('')}</div>
     </div>`;
@@ -2354,6 +2682,8 @@ function renderSettingsView() {
         <div class="calc-body">${archList.map(p => `<div class="r"><span>${escapeHtml(p.name)}</span><button type="button" class="sm" onclick="unarchivePerson(${p.id})">بازگردانی</button></div>`).join('')}</div>
       </details>` : '') +
     `</div>`;
+  } else if (SETTINGS_TAB === 'bak') {
+    body = renderBackupContentHtml();
   } else {
     body = `<div class="mob-scroll">
       ${window.parent && window.parent !== window

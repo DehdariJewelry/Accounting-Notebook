@@ -170,6 +170,8 @@ function resetShopSessionState(targetView) {
   if (typeof STATEMENT_TAB !== 'undefined') STATEMENT_TAB = 'debtors';
   if (typeof STMT_SELECTED_PID !== 'undefined') STMT_SELECTED_PID = 0;
   if (typeof STMT_PERSON_QUERY !== 'undefined') STMT_PERSON_QUERY = '';
+  if (typeof INSTANT_BAL_ONLY_NONZERO !== 'undefined') INSTANT_BAL_ONLY_NONZERO = false;
+  if (typeof INSTANT_BAL_RECENT_COUNT !== 'undefined') INSTANT_BAL_RECENT_COUNT = 0;
   if (typeof BACKUP_TAB !== 'undefined') BACKUP_TAB = 'save';
   if (typeof FIN_REPORT_SCOPE !== 'undefined') FIN_REPORT_SCOPE = 'all';
   ACTIVE_REPORT_DOC = null;
@@ -193,7 +195,6 @@ function resetShopSessionState(targetView) {
   if (typeof DAILY_RECON_DATE !== 'undefined') DAILY_RECON_DATE = '';
   if (typeof STATEMENT_BALANCE_ONLY !== 'undefined') STATEMENT_BALANCE_ONLY = false;
   if (typeof STMT_TAB_BALANCE_ONLY !== 'undefined') STMT_TAB_BALANCE_ONLY = false;
-  if (typeof EXPORT_NONZERO_ONLY !== 'undefined') EXPORT_NONZERO_ONLY = false;
   if (typeof CALC_ACCORDION !== 'undefined') CALC_ACCORDION = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
 }
 
@@ -224,32 +225,6 @@ async function switchActiveShop(id, targetView) {
   } finally {
     SHOP_SWITCH_LOCK = 0;
   }
-}
-
-async function createShop(rawName) {
-  const name = sanitizeShopText(rawName, 50);
-  if (!name) return showAlert('نام مغازه را وارد کنید.');
-  if (SHOPS_REGISTRY.shops.some(s => normalizeSearchText(s.name) === normalizeSearchText(name))) {
-    return showAlert('مغازه‌ای با این نام از قبل وجود دارد.');
-  }
-  const id = 's_' + generateUid();
-  SHOPS_REGISTRY.shops.push({ id, name, created: Date.now() });
-  saveShopsRegistry();
-  await switchActiveShop(id);
-}
-
-async function renameShop(id, rawName) {
-  const s = SHOPS_REGISTRY.shops.find(x => x.id === id);
-  if (!s) return;
-  const name = sanitizeShopText(rawName, 50);
-  if (!name || name === s.name) return;
-  if (SHOPS_REGISTRY.shops.some(x => x.id !== id && normalizeSearchText(x.name) === normalizeSearchText(name))) {
-    return showAlert('مغازه دیگری با این نام وجود دارد.');
-  }
-  s.name = name;
-  saveShopsRegistry();
-  updateHeaderShopLabel();
-  renderApp();
 }
 
 let SHOP_DELETE_LOCK = 0;

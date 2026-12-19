@@ -56,6 +56,10 @@ function restoreNavSnapshot(entry) {
 
 function navigateTo(view, personId, opts) {
   opts = opts || {};
+  if (view === 'bak') {
+    SETTINGS_TAB = 'bak';
+    view = 'set';
+  }
   if (view !== 'set') SETTINGS_EDIT_LOCK = { dv: false, cw: false };
   const resolvedPid = personId || ACTIVE_PERSON_ID;
 
@@ -1578,6 +1582,12 @@ function onMultiMoneyInput(el) {
   updateMultiMoneySummary();
 }
 
+function onMultiMoneyBabatInput(idx, el) {
+  const items = ensureMultiMoneyItems();
+  if (items[idx] && el) items[idx].b = el.value;
+  updateMultiMoneySummary();
+}
+
 function updateMultiMoneySummary() {
   const box = byId('multi_irr_sum');
   if (!box) return;
@@ -1589,6 +1599,8 @@ function updateMultiMoneySummary() {
   let pendCount = 0;
   let filledCount = 0;
   let hasOverMax = false;
+  const peopleOrder = [];
+  const peopleMap = {};
 
   items.forEach((it, idx) => {
     const qEl = byId('mi_q_' + idx);
@@ -1604,6 +1616,16 @@ function updateMultiMoneySummary() {
       } else {
         effR += amt;
       }
+      const bEl = byId('mi_b_' + idx);
+      const rawB = String(bEl ? bEl.value : (it.b || '')).trim().replace(/\s+/g, ' ');
+      const bKey = rawB || '__unnamed__';
+      if (!peopleMap[bKey]) {
+        peopleMap[bKey] = { label: rawB || 'بدون نام (عمومی)', named: !!rawB, count: 0, total: 0, values: [] };
+        peopleOrder.push(bKey);
+      }
+      peopleMap[bKey].count += 1;
+      peopleMap[bKey].total += amt;
+      peopleMap[bKey].values.push(amt);
     }
   });
 
@@ -1616,6 +1638,13 @@ function updateMultiMoneySummary() {
   const pendLine = pendCount > 0
     ? `<div class="mi-sum-sub"><small>مؤثر در حساب همین الان: <b class="num">${formatUnitAmount(effR, 'irr')}</b> · چک معلق (${toPersianDigits(pendCount)} فقره): <b class="num w">${formatUnitAmount(pendR, 'irr')}</b></small></div>`
     : '';
+  const peopleGroups = peopleOrder.map(k => peopleMap[k]);
+  const peopleHtml = peopleGroups.some(g => g.named)
+    ? `<div class="mi-sum-sub mi-sum-people"><small class="mi-sum-people-ttl">تفکیک به نام اشخاص (${toPersianDigits(peopleGroups.length)} گروه):</small>${peopleGroups.map(g => {
+        const itemsTxt = g.values.length > 1 ? ` <span class="mut">(${g.values.map(v => formatUnitAmount(v, 'irr')).join(' + ')})</span>` : '';
+        return `<div class="mi-sum-person"><span><b>${escapeHtml(g.label)}</b> <small class="num">(${toPersianDigits(g.count)} مورد)</small></span><b class="num ${totalCls}">${formatUnitAmount(g.total, 'irr')}${itemsTxt}</b></div>`;
+      }).join('')}</div>`
+    : '';
   const warnLine = hasOverMax || totalR > MAX_SAFE_MONEY_RIAL
     ? `<div class="mi-sum-sub"><small class="c">مجموع یا یکی از ردیف‌ها از سقف مجاز محاسبات ایمن بیشتر است.</small></div>`
     : '';
@@ -1625,7 +1654,7 @@ function updateMultiMoneySummary() {
       <b class="mi-sum-val num ${totalR > 0 ? totalCls : ''}">${formatUnitAmount(totalR, 'irr')}</b>
     </div>
     <small class="wd" style="min-height:1.5em;margin-top:2px">${escapeHtml(wordsTxt)}</small>
-    ${pendLine}${warnLine}`;
+    ${pendLine}${peopleHtml}${warnLine}`;
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
@@ -1658,7 +1687,7 @@ function buildMultiMoneyListHtml() {
         ${PAYMENT_METHODS.map(pm => `<button type="button" class="chip${activePm === pm ? ' on' : ''}" onclick="setMultiItemPm(${idx},'${pm}')">${pm}</button>`).join('')}
       </div>
       ${checkHtml}
-      ${renderTextFieldHtml('mi_b_' + idx, bLbl, `list="dl_babat_people" value="${escapeHtml(it.b || '')}" placeholder="${bPh}"`, '')}
+      ${renderTextFieldHtml('mi_b_' + idx, bLbl, `list="dl_babat_people" value="${escapeHtml(it.b || '')}" placeholder="${bPh}" oninput="onMultiMoneyBabatInput(${idx},this)"`, '')}
     </div>`;
   }).join('');
 }
@@ -1955,15 +1984,41 @@ function onMultiTrQtyInput(idx, el) {
   updateMultiTrSummary();
 }
 
+function onMultiTrBabatInput(idx, el) {
+  const items = ensureMultiTrItems();
+  if (items[idx] && el) items[idx].b = el.value;
+  updateMultiTrSummary();
+}
+
 function updateMultiTrSummary() {
   const box = byId('mtr_sum');
   if (!box) return;
   const items = ensureMultiTrItems();
   const order = [];
   const totalsByUnit = {};
+  const peopleOrder = [];
+  const peopleMap = {};
   let filledCount = 0;
   let hasOverMax = false;
   let hasBadCoin = false;
+
+  const pushPersonRow = (idx, it, u, scaledVal) => {
+    const bEl = byId('mtr_b_' + idx);
+    const rawB = String(bEl ? bEl.value : (it.b || '')).trim().replace(/\s+/g, ' ');
+    const bKey = rawB || '__unnamed__';
+    if (!peopleMap[bKey]) {
+      peopleMap[bKey] = { label: rawB || 'بدون نام (عمومی)', named: !!rawB, count: 0, unitOrder: [], byUnit: {} };
+      peopleOrder.push(bKey);
+    }
+    const grp = peopleMap[bKey];
+    grp.count += 1;
+    if (!grp.byUnit[u]) {
+      grp.byUnit[u] = { u, total: 0, values: [] };
+      grp.unitOrder.push(u);
+    }
+    grp.byUnit[u].total += scaledVal;
+    grp.byUnit[u].values.push(scaledVal);
+  };
 
   items.forEach((it, idx) => {
     const u = it.u || 'irr';
@@ -1977,6 +2032,7 @@ function updateMultiTrSummary() {
         if (!totalsByUnit[u]) { totalsByUnit[u] = { u, val: 0, count: 0 }; order.push(u); }
         totalsByUnit[u].val += amt;
         totalsByUnit[u].count += 1;
+        pushPersonRow(idx, it, u, amt);
       }
     } else {
       const qEl = byId('mtr_q_' + idx);
@@ -1990,6 +2046,7 @@ function updateMultiTrSummary() {
           if (!totalsByUnit[u]) { totalsByUnit[u] = { u, val: 0, count: 0 }; order.push(u); }
           totalsByUnit[u].val += scaled;
           totalsByUnit[u].count += 1;
+          pushPersonRow(idx, it, u, scaled);
         } else {
           hasOverMax = true;
         }
@@ -2013,6 +2070,19 @@ function updateMultiTrSummary() {
     return `<div class="mtr-sum-item"><span class="num">${escapeHtml(getMultiTrUnitLabel(u))} (${toPersianDigits(slot.count)} مورد)</span><b class="num" style="color:var(--ac)">${formatUnitAmount(slot.val, u)}</b></div>`;
   }).join('');
 
+  const peopleGroups = peopleOrder.map(k => peopleMap[k]);
+  const peopleHtml = peopleGroups.some(g => g.named)
+    ? `<div class="mi-sum-sub mi-sum-people"><small class="mi-sum-people-ttl">تفکیک به نام اشخاص (${toPersianDigits(peopleGroups.length)} گروه):</small>${peopleGroups.map(g => {
+        const unitParts = g.unitOrder.map(uk => {
+          const us = g.byUnit[uk];
+          const tot = formatUnitAmount(us.total, uk);
+          const sub = us.values.length > 1 ? ` <span class="mut">(${us.values.map(v => formatUnitAmount(v, uk)).join(' + ')})</span>` : '';
+          return tot + sub;
+        }).join(' + ');
+        return `<div class="mi-sum-person"><span><b>${escapeHtml(g.label)}</b> <small class="num">(${toPersianDigits(g.count)} مورد)</small></span><b class="num" style="color:var(--ac)">${unitParts}</b></div>`;
+      }).join('')}</div>`
+    : '';
+
   const warnHtml = [
     hasOverMax ? '<div class="mi-sum-sub"><small class="c">مجموع یا یکی از مبالغ پولی از سقف مجاز محاسبات ایمن بیشتر است.</small></div>' : '',
     hasBadCoin ? '<div class="mi-sum-sub"><small class="c">تعداد سکه در یکی از ردیف‌ها باید عدد صحیح باشد.</small></div>' : ''
@@ -2024,7 +2094,7 @@ function updateMultiTrSummary() {
     </div>
     ${unitBadges ? `<div class="mtr-sum-grid">${unitBadges}</div>` : '<small style="display:block;margin-top:6px">مبالغ یا وزن/تعداد موارد را وارد کنید تا جمع کل نمایش داده شود.</small>'}
     <small class="wd" style="min-height:1.5em;margin-top:4px">${escapeHtml(wordsTxt)}</small>
-    ${warnHtml}`;
+    ${peopleHtml}${warnHtml}`;
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
@@ -2255,7 +2325,7 @@ function buildMultiTrListHtml() {
       </div>
       <div class="duo mtr-row-fields">${unitSel}<div>${valHtml}</div></div>
       ${pmHtml}
-      ${renderTextFieldHtml('mtr_b_' + idx, 'بابت / شرح (اختیاری)', `value="${escapeHtml(it.b || '')}" placeholder="مثلاً حواله یا تحویل از شخص اول بابت شخص دوم"`, '')}
+      ${renderTextFieldHtml('mtr_b_' + idx, 'بابت / شرح (اختیاری)', `value="${escapeHtml(it.b || '')}" placeholder="مثلاً حواله یا تحویل از شخص اول بابت شخص دوم" oninput="onMultiTrBabatInput(${idx},this)"`, '')}
     </div>`;
   }).join('');
 }

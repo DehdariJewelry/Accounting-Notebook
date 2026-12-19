@@ -1222,40 +1222,6 @@ function upsertSafeGoodEntry(opts) {
   return true;
 }
 
-function addSafeGoodItem() {
-  const u = byId('sg_u') ? byId('sg_u').value : '';
-  const qEl = byId('sg_q');
-  const note = String(byId('sg_note') ? byId('sg_note').value : '').replace(/[<>&"`']/g, '').trim().slice(0, 80);
-  if (!u || u === 'g') return showAlert('واحد کالا را انتخاب کنید.');
-  let cleanQty = 0;
-
-  if (u === 'irr') {
-    if (qEl && qEl.dataset && qEl.dataset.overMax === '1') {
-      return showAlert('مبلغ واردشده از سقف مجاز محاسبات ایمن بیشتر است.');
-    }
-    const rFromDataset = qEl && qEl.dataset ? Math.round(+qEl.dataset.r || 0) : 0;
-    if (rFromDataset > 0) {
-      cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rFromDataset) : rFromDataset;
-    } else {
-      const rawNum = parseNumber(qEl ? qEl.value : '');
-      const rawR = rawNum > 0 ? Math.round(rawNum * getCurrencyFactor()) : 0;
-      cleanQty = typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rawR) : rawR;
-    }
-    if (!Number.isSafeInteger(cleanQty) || cleanQty <= 0 || cleanQty > MAX_SAFE_MONEY_RIAL) {
-      return showAlert('مبلغ نقد معتبر بیشتر از صفر و در محدوده مجاز وارد کنید.');
-    }
-  } else {
-    const qty = parseNumber(qEl ? qEl.value : '');
-    if (!(qty > 0)) return showAlert('مقدار یا تعداد معتبر بیشتر از صفر وارد کنید.');
-    if (isCoinUnit(u) && Math.abs(qty - Math.round(qty)) > 1e-9) {
-      return showAlert('تعداد سکه باید عدد صحیح باشد.');
-    }
-    cleanQty = isCoinUnit(u) ? Math.round(qty) : Math.round(qty * 1000) / 1000;
-  }
-
-  upsertSafeGoodEntry({ u, qty: cleanQty, note });
-}
-
 function onSafeCoinUnitChange() {
   const sel = byId('sc_u');
   const u = sel ? sel.value : 'cb1';
@@ -1711,7 +1677,8 @@ function buildSafeMeltedLotsHtml(inv) {
   const dp = getDisplayDecimals();
   const qNorm = typeof normalizeSearchText === 'function' ? normalizeSearchText(SAFE_SEARCH_Q) : SAFE_SEARCH_Q.trim().toLowerCase();
   const filteredLots = inv.lots.filter(lot => {
-    if (SAFE_ONLY_IN_STOCK && lot.remCount <= 0 && !(lot.unmatchedOutW > 0)) return false;
+    // در بخش «قطعه‌های موجود» فقط قطعاتی نمایش داده می‌شوند که هم‌اکنون در صندوق موجود هستند
+    if (lot.remCount <= 0) return false;
     if (!qNorm) return true;
     const hay = normalizeSearchText([
       lot.st,
@@ -1921,44 +1888,6 @@ function clearSafeSearch() {
   onSafeMeltedSearchInput('');
 }
 
-function buildSafeGoodQtyFieldHtml(u) {
-  if (u === 'irr') {
-    return renderMoneyFieldHtml('sg_q', 'مبلغ نقد *', 'placeholder="مثال: ۵۰۰۰۰۰۰۰"');
-  }
-  const meta = getUnitMeta(u);
-  const isCoin = isCoinUnit(u);
-  const lbl = isCoin ? 'تعداد *' : (meta[3] === 3 ? 'وزن (گرم) *' : (meta[3] === 2 ? 'مبلغ / مقدار *' : 'مقدار *'));
-  const ph = isCoin ? 'مثلاً ۱۰' : (meta[3] === 3 ? 'مثلاً ۲۰۰' : 'مقدار');
-  return renderTextFieldHtml('sg_q', lbl, `inputmode="${isCoin ? 'numeric' : 'decimal'}" placeholder="${ph}" oninput="formatNumericInput(this)"`);
-}
-
-function onSafeGoodUnitChange() {
-  const sel = byId('sg_u');
-  const u = sel ? sel.value : '';
-  const wrap = byId('sg_q_wrap');
-  if (wrap) {
-    wrap.innerHTML = buildSafeGoodQtyFieldHtml(u);
-    return;
-  }
-  const qEl = byId('sg_q');
-  if (qEl) {
-    if (u === 'irr') {
-      qEl.className = 'n mny';
-      qEl.setAttribute('inputmode', 'numeric');
-      qEl.oninput = function() { onMoneyInput(this); };
-      qEl.dataset.r = '0';
-      delete qEl.dataset.overMax;
-    } else {
-      qEl.className = 'n';
-      qEl.setAttribute('inputmode', isCoinUnit(u) ? 'numeric' : 'decimal');
-      qEl.oninput = function() { formatNumericInput(this); };
-      delete qEl.dataset.r;
-      delete qEl.dataset.overMax;
-    }
-    qEl.value = '';
-  }
-}
-
 // ================= رندر تب‌های ۸گانه صندوق هوشمند =================
 function renderSafeOverviewTab(sum) {
   const dp = getDisplayDecimals();
@@ -2092,9 +2021,6 @@ function renderSafeMeltedTab(inv) {
   const searchBarHtml = `<div class="card safe-search-bar" style="padding:10px 12px">
     <input id="sf_search" style="flex:1 1 160px;min-width:0" placeholder="جستجو بر اساس شماره انگ، آزمایشگاه، عیار یا شخص..." value="${escapeHtml(SAFE_SEARCH_Q)}" oninput="onSafeMeltedSearchInput(this.value)">
     <button type="button" class="sm" id="sf_search_clr" style="${SAFE_SEARCH_Q ? '' : 'display:none'}" onclick="clearSafeSearch()">پاک کردن</button>
-    ${SAFE_MELTED_SECTION === 'stock'
-      ? `<button type="button" class="chip${SAFE_ONLY_IN_STOCK ? ' on' : ''}" onclick="SAFE_ONLY_IN_STOCK=!SAFE_ONLY_IN_STOCK;renderApp()">${SAFE_ONLY_IN_STOCK ? 'فقط موجودها' : 'همه (با تسویه‌شده)'}</button>`
-      : ''}
   </div>`;
 
   let sectionHtml = '';

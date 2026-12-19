@@ -1102,16 +1102,276 @@ function clearHostApplyTimer() {
   }
 }
 
-function formatReleaseNotesText(notes) {
-  if (!notes || typeof notes !== 'object') return '';
-  const parts = [];
-  if (notes.added && notes.added.length) {
-    parts.push('امکانات جدید:\n• ' + notes.added.join('\n• '));
+const SHOP_EXPENSE_LABELS = {
+  melt_loss: 'کسری ذوب / ری‌گیری (وزنی)',
+  assay_fee: 'هزینه آزمایشگاه / ری‌گیری',
+  wage_fee: 'اجرت ساخت / کارمزد معامله',
+  bank_fee: 'کارمزد حواله بانکی',
+  other: 'سایر هزینه‌های مغازه'
+};
+
+function computeShopExpensesSummary(fromTs, toTs) {
+  const list = Array.isArray(LEDGER_STATE && LEDGER_STATE.expenses) ? LEDGER_STATE.expenses : [];
+  const hasFrom = Number.isFinite(fromTs) && fromTs > 0;
+  const hasTo = Number.isFinite(toTs) && toTs > 0 && toTs < Infinity;
+  let totalGold750 = 0;
+  let totalIrr = 0;
+  const filtered = [];
+  list.forEach(e => {
+    if (!e) return;
+    if (hasFrom && e.t < fromTs) return;
+    if (hasTo && e.t > toTs) return;
+    filtered.push(e);
+    totalGold750 += (+e.g750 || 0);
+    totalIrr += (+e.irr || 0);
+  });
+  return {
+    items: filtered.sort((a, b) => b.t - a.t),
+    totalGold750: Math.round(totalGold750 * 1000) / 1000,
+    totalIrr: Math.round(totalIrr)
+  };
+}
+
+function addShopExpense(payload) {
+  const p = payload || {};
+  const cat = SHOP_EXPENSE_LABELS[p.cat] ? p.cat : 'other';
+  const g750 = Number.isFinite(+p.g750) && +p.g750 > 0 ? Math.round(+p.g750 * 1000) / 1000 : 0;
+  const rawIrr = Number.isFinite(+p.irr) && +p.irr > 0 ? Math.round(+p.irr) : 0;
+  const irr = rawIrr > 0 ? (typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(rawIrr) : rawIrr) : 0;
+  if (!(g750 > 0 || irr > 0)) return false;
+  const note = String(p.note || '').replace(/[<>&"`]/g, '').trim().slice(0, 120);
+  const t = Number.isFinite(+p.t) && +p.t > 0 ? Math.round(+p.t) : Date.now();
+  if (!Array.isArray(LEDGER_STATE.expenses)) LEDGER_STATE.expenses = [];
+  const rec = {
+    id: 'exp_' + t + '_' + Math.random().toString(36).slice(2, 6),
+    t,
+    cat,
+    g750,
+    irr,
+    note
+  };
+  LEDGER_STATE.expenses.push(rec);
+  appendAuditLog(`ثبت ${SHOP_EXPENSE_LABELS[cat]}${g750 > 0 ? ' · ' + formatNum(g750) + ' گرم ۷۵۰' : ''}${irr > 0 ? ' · ' + formatUnitAmount(irr, 'irr') : ''}${note ? ' — ' + note : ''}`);
+  saveLedger();
+  return rec;
+}
+
+async function deleteShopExpense(id) {
+  if (!Array.isArray(LEDGER_STATE.expenses)) return;
+  const idx = LEDGER_STATE.expenses.findIndex(x => x.id === id);
+  if (idx < 0) return;
+  if (!await showConfirm('این ردیف هزینه / کسری ذوب حذف شود؟')) return;
+  const removed = LEDGER_STATE.expenses.splice(idx, 1)[0];
+  appendAuditLog('حذف هزینه: ' + (SHOP_EXPENSE_LABELS[removed.cat] || removed.cat));
+  saveLedger();
+  renderApp();
+}
+
+const DEFAULT_MELT_NORMAL_LOSS_RATE = 0.005;
+
+function calculateMeltAssayAnalysis(sentPieces, recvW, recvK, normalLossRate) {
+  const rate = (Number.isFinite(+normalLossRate) && +normalLossRate >= 0 && +normalLossRate <= 0.1)
+    ? +normalLossRate
+    : DEFAULT_MELT_NORMAL_LOSS_RATE;
+  const cleanSent = (Array.isArray(sentPieces) ? sentPieces : [])
+    .map(p => ({ w: +p.w || 0, k: +p.k || 0 }))
+    .filter(p => p.w > 0 && p.k > 0);
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const r2 = v => Math.round(v * 100) / 100;
+
+  const sentTotalW = r3(cleanSent.reduce((s, p) => s + p.w, 0));
+  const sentPure1000 = r3(cleanSent.reduce((s, p) => s + (p.w * p.k / 1000), 0));
+  const sentEq750 = r3(cleanSent.reduce((s, p) => s + (p.w * p.k / 750), 0));
+  const sentAvgK = sentTotalW > 0 ? r2((sentPure1000 * 1000) / sentTotalW) : 0;
+
+  const normalLossW = r3(sentTotalW * rate);
+  const normalLossEq750 = r3(sentEq750 * rate);
+  const expectedWAtSentK = r3(sentTotalW - normalLossW);
+  const expectedEq750 = r3(sentEq750 - normalLossEq750);
+
+  const rw = (+recvW > 0) ? r3(+recvW) : 0;
+  const rk = (+recvK > 0) ? r2(+recvK) : 0;
+  const hasRecv = rw > 0 && rk > 0;
+  const recvPure1000 = hasRecv ? r3(rw * rk / 1000) : 0;
+  const recvEq750 = hasRecv ? r3(rw * rk / 750) : 0;
+  const expectedWAtRecvK = (hasRecv && sentPure1000 > 0) ? r3((sentPure1000 * (1 - rate) * 1000) / rk) : 0;
+
+  // مثبت = کسری، منفی = مازاد
+  const scaleLossW = hasRecv ? r3(sentTotalW - rw) : 0;
+  const excessScaleLossW = hasRecv ? r3(scaleLossW - normalLossW) : 0;
+  const purityDiffK = hasRecv ? r2(rk - sentAvgK) : 0;
+  const eq750Loss = hasRecv ? r3(sentEq750 - recvEq750) : 0;
+  const excessEq750Loss = hasRecv ? r3(eq750Loss - normalLossEq750) : 0;
+
+  return {
+    rate,
+    pieceCount: cleanSent.length,
+    sentTotalW,
+    sentAvgK,
+    sentPure1000,
+    sentEq750,
+    normalLossW,
+    normalLossEq750,
+    expectedWAtSentK,
+    expectedEq750,
+    hasRecv,
+    recvW: rw,
+    recvK: rk,
+    recvPure1000,
+    recvEq750,
+    expectedWAtRecvK,
+    scaleLossW,
+    excessScaleLossW,
+    purityDiffK,
+    eq750Loss,
+    excessEq750Loss
+  };
+}
+
+function submitShopExpenseForm() {
+  const cat = byId('exp_cat') ? byId('exp_cat').value : 'melt_loss';
+  const g750 = parseNumber(byId('exp_g') ? byId('exp_g').value : '');
+  const irrEl = byId('exp_irr');
+  const irr = irrEl && irrEl.dataset ? Math.round(+irrEl.dataset.r || 0) : 0;
+  const note = byId('exp_note') ? byId('exp_note').value : '';
+  if (!(g750 > 0 || irr > 0)) {
+    return showAlert('حداقل یکی از فیلدهای کسری وزنی (گرم ۷۵۰) یا مبلغ هزینه را وارد کنید.');
   }
-  if (notes.changed && notes.changed.length) {
-    parts.push('تغییرات:\n• ' + notes.changed.join('\n• '));
+  addShopExpense({ cat, g750, irr, note });
+  renderApp();
+  if (typeof toast === 'function') toast('✔ هزینه / کسری ذوب با موفقیت ثبت شد', 'ok');
+}
+
+function computePhysicalVsBookReconciliation() {
+  const safeSum = typeof computeSafeInventorySummary === 'function' ? computeSafeInventorySummary() : null;
+  const safeGold750 = safeSum && safeSum.totals ? Math.round((safeSum.totals.totalGoldEq750 || 0) * 1000) / 1000 : 0;
+  const safeSilver999 = safeSum && safeSum.totals ? Math.round((safeSum.totals.totalSilverEq999 || 0) * 1000) / 1000 : 0;
+  const safeIrr = safeSum && safeSum.totals ? Math.round(safeSum.totals.totalCashRial || 0) : 0;
+
+  let bookGold750 = 0;
+  let bookSilver999 = 0;
+  let bookIrr = 0;
+  (LEDGER_STATE.people || []).forEach(p => {
+    const b = getPersonBalance(p.id);
+    const gw = computeGoldWeightSummary(b);
+    bookGold750 += (gw.e || 0);
+    if (typeof computeSilverWeightSummary === 'function') {
+      const sw = computeSilverWeightSummary(b);
+      bookSilver999 += (sw.e || 0);
+    }
+    bookIrr += (b.irr || 0);
+  });
+  bookGold750 = Math.round(bookGold750 * 1000) / 1000;
+  bookSilver999 = Math.round(bookSilver999 * 1000) / 1000;
+  bookIrr = Math.round(bookIrr);
+
+  const equityGold750 = Math.round((safeGold750 + bookGold750) * 1000) / 1000;
+  const equitySilver999 = Math.round((safeSilver999 + bookSilver999) * 1000) / 1000;
+  const equityIrr = Math.round(safeIrr + bookIrr);
+
+  const initCap = (LEDGER_STATE.meta && LEDGER_STATE.meta.initCap) ? LEDGER_STATE.meta.initCap : { gold750: 0, silver999: 0, irr: 0 };
+  const pnl = typeof computeGoldFirstPnL === 'function' ? computeGoldFirstPnL({}) : null;
+  const exp = computeShopExpensesSummary();
+  const netGoldPnl = Math.round(((pnl ? pnl.totals.netGold750 : 0) - exp.totalGold750) * 1000) / 1000;
+  const netIrrPnl = Math.round((pnl ? pnl.totals.netIrr : 0) - exp.totalIrr);
+
+  const hasInitGold = Math.abs(initCap.gold750 || 0) > 1e-6;
+  const hasInitIrr = Math.abs(initCap.irr || 0) >= 1;
+  const expectedGold750 = Math.round(((initCap.gold750 || 0) + netGoldPnl) * 1000) / 1000;
+  const expectedIrr = Math.round((initCap.irr || 0) + netIrrPnl);
+  const diffGold750 = hasInitGold ? Math.round((equityGold750 - expectedGold750) * 1000) / 1000 : null;
+  const diffIrr = hasInitIrr ? Math.round(equityIrr - expectedIrr) : null;
+
+  return {
+    safeGold750,
+    safeSilver999,
+    safeIrr,
+    bookGold750,
+    bookSilver999,
+    bookIrr,
+    equityGold750,
+    equitySilver999,
+    equityIrr,
+    initCap,
+    netGoldPnl,
+    netIrrPnl,
+    expectedGold750,
+    expectedIrr,
+    diffGold750,
+    diffIrr
+  };
+}
+
+function saveInitialCapitalFromRecon() {
+  LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+  const g750 = parseNumber(byId('rc_init_g') ? byId('rc_init_g').value : '');
+  const s999 = parseNumber(byId('rc_init_ag') ? byId('rc_init_ag').value : '');
+  const irrEl = byId('rc_init_irr');
+  const irr = irrEl && irrEl.dataset ? Math.round(+irrEl.dataset.r || 0) : 0;
+  LEDGER_STATE.meta.initCap = {
+    gold750: g750 > 0 ? Math.round(g750 * 1000) / 1000 : 0,
+    silver999: s999 > 0 ? Math.round(s999 * 1000) / 1000 : 0,
+    irr: irr > 0 ? (typeof roundMoneyByCurrency === 'function' ? roundMoneyByCurrency(irr) : irr) : 0
+  };
+  saveLedger();
+  renderApp();
+  if (typeof toast === 'function') toast('✔ سرمایه اولیه مغازه ذخیره و تراز مغایرت محاسبه شد', 'ok');
+}
+
+function closeFinancialPeriod(opts) {
+  const o = opts || {};
+  const closeTs = Number.isFinite(+o.closeTs) && +o.closeTs > 0 ? Math.round(+o.closeTs) : Date.now();
+  const title = String(o.title || ('بستن دوره ' + toPersianDigits(formatJalaliIso(closeTs)))).replace(/[<>&"`]/g, '').trim().slice(0, 80);
+  const pnl = typeof computeGoldFirstPnL === 'function' ? computeGoldFirstPnL({ toTs: closeTs }) : null;
+  const exp = computeShopExpensesSummary(0, closeTs);
+  const rec = computePhysicalVsBookReconciliation();
+  const goldPnl750 = pnl ? Math.round((pnl.totals.netGold750 || 0) * 1000) / 1000 : 0;
+  const irrPnl = pnl ? Math.round(pnl.totals.netIrr || 0) : 0;
+  const netGold750 = Math.round((goldPnl750 - exp.totalGold750) * 1000) / 1000;
+  const netIrr = Math.round(irrPnl - exp.totalIrr);
+  let lockedCount = 0;
+  if (o.lockPeople) {
+    (LEDGER_STATE.people || []).forEach(p => {
+      if (!p.arch) {
+        p.lockTs = Math.max(p.lockTs || 0, closeTs);
+        lockedCount += 1;
+      }
+    });
   }
-  return parts.join('\n\n');
+  if (!Array.isArray(LEDGER_STATE.periods)) LEDGER_STATE.periods = [];
+  const snap = {
+    id: 'per_' + closeTs,
+    title,
+    closeTs,
+    closeJalali: formatJalaliIso(closeTs),
+    goldPnl750,
+    irrPnl,
+    expGold750: exp.totalGold750,
+    expIrr: exp.totalIrr,
+    netGold750,
+    netIrr,
+    safeGold750: rec.safeGold750,
+    bookGold750: rec.bookGold750,
+    safeIrr: rec.safeIrr,
+    bookIrr: rec.bookIrr,
+    lockedCount
+  };
+  LEDGER_STATE.periods.push(snap);
+  appendAuditLog(`بستن دوره مالی «${title}» · سود خالص طلا: ${formatNum(netGold750)} گرم ۷۵۰ · سود خالص پولی: ${formatUnitAmount(netIrr, 'irr')}${lockedCount ? ` (قفل ${formatNum(lockedCount)} حساب)` : ''}`);
+  saveLedger();
+  return snap;
+}
+
+async function submitCloseFinancialPeriod() {
+  const title = byId('pc_title') ? byId('pc_title').value.trim() : '';
+  const lockPeople = !!(byId('pc_lock') && byId('pc_lock').checked);
+  const msg = lockPeople
+    ? 'ترازنامه دوره مالی ثبت شده و حساب همه اشخاص فعال تا لحظه فعلی قفل شود؟ (تاریخچه اسناد محفوظ می‌ماند و قابل مشاهده است.)'
+    : 'ترازنامه دوره مالی بدون قفل کردن حساب‌ها ثبت شود؟';
+  if (!await showConfirm(msg)) return;
+  closeFinancialPeriod({ title: title || undefined, lockPeople });
+  renderApp();
+  if (typeof toast === 'function') toast('✔ ترازنامه دوره مالی با موفقیت ثبت شد', 'ok');
 }
 
 function formatReleaseNotesHtml(notes) {

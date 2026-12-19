@@ -5,12 +5,12 @@ function renderApp() {
   if ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && !LEDGER_STATE.people.find(x => x.id === ACTIVE_PERSON_ID)) {
     ACTIVE_VIEW = 'people';
   }
-  ['home', 'people', 'safe', 'stmt', 'rep', 'bak', 'set'].forEach(k => {
+  ['home', 'people', 'safe', 'stmt', 'rep', 'set'].forEach(k => {
     const tabEl = byId('t-' + k);
     if (!tabEl) return;
     const isPplForm = (ACTIVE_VIEW === 'form' && (FORM_STATE.mode === 'open' || FORM_STATE.ret === 'people' || FORM_STATE.ret === 'person')) || ACTIVE_VIEW === 'openbal' || ACTIVE_VIEW === 'newperson';
     const isSafeForm = ACTIVE_VIEW === 'form' && FORM_STATE.ret === 'safe';
-    const isShopSet = ACTIVE_VIEW === 'newshop';
+    const isShopSet = ACTIVE_VIEW === 'newshop' || ACTIVE_VIEW === 'bak';
     tabEl.className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isSafeForm && k === 'safe') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && !isSafeForm && k === 'home')) ? 'on' : '';
   });
 
@@ -72,6 +72,10 @@ function renderApp() {
   }
   if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'search') {
     renderSearchResults();
+  }
+  if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'recon') {
+    const icIrr = LEDGER_STATE.meta && LEDGER_STATE.meta.initCap ? LEDGER_STATE.meta.initCap.irr : 0;
+    if (icIrr > 0 && byId('rc_init_irr')) setMoneyInputRial(byId('rc_init_irr'), icIrr);
   }
   if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'rates') {
     LEDGER_STATE.units.forEach(u => {
@@ -190,7 +194,7 @@ function initTouchGestures() {
     if (ACTIVE_VIEW === 'person') return { list: ['ops', 'ob', 'tx', 'tools'], get: () => PERSON_TAB, set: v => { PERSON_TAB = v; } };
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
-    if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
+    if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'bak', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
     if (ACTIVE_VIEW === 'rep') return { list: ['per', 'daily', 'fin', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
     return null;
   };
@@ -354,6 +358,108 @@ window.addEventListener('beforeunload', e => {
   }
 });
 
+let syncMobileKeyboardViewport = () => {};
+function initMobileKeyboardAwareLayout() {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) return;
+  const isEditable = el => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'TEXTAREA') return !el.readOnly && !el.disabled;
+    if (tag === 'INPUT') {
+      const tp = String(el.type || 'text').toLowerCase();
+      if (['checkbox', 'radio', 'button', 'submit', 'file', 'range', 'color', 'hidden'].includes(tp)) return false;
+      return !el.readOnly && !el.disabled;
+    }
+    return false;
+  };
+  let blurTimer = 0;
+  let tapGuardUntil = 0;
+
+  const syncViewport = force => {
+    const vv = window.visualViewport;
+    const activeEditable = isEditable(document.activeElement);
+    const vvHeight = vv && vv.height ? Math.round(vv.height) : window.innerHeight;
+    const vvTop = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    const shrunk = vv && window.innerHeight > 0 && vv.height < window.innerHeight * 0.85;
+    const narrow = window.innerWidth <= 900;
+    const kbdOpen = shrunk || (narrow && activeEditable);
+
+    // جلوگیری از پرش دکمه‌ها زیر انگشت کاربر هنگام زدن دکمه ثبت/افزودن بلافاصله بعد از تایپ
+    if (!force && !kbdOpen && document.body.classList.contains('kbd-open') && Date.now() < tapGuardUntil) {
+      clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => syncViewport(true), Math.max(80, tapGuardUntil - Date.now() + 20));
+      return;
+    }
+
+    document.body.classList.toggle('kbd-open', !!kbdOpen);
+    if (kbdOpen && vvHeight > 160) {
+      document.documentElement.style.setProperty('--vvh', vvHeight + 'px');
+      document.documentElement.style.setProperty('--vv-top', vvTop + 'px');
+    } else {
+      document.documentElement.style.removeProperty('--vvh');
+      document.documentElement.style.removeProperty('--vv-top');
+    }
+  };
+  syncMobileKeyboardViewport = () => syncViewport(true);
+
+  const armTapGuard = e => {
+    const t = e && e.target;
+    if (!t || typeof t.closest !== 'function') return;
+    if (t.closest('button, label.btn, [role="button"], a')) {
+      tapGuardUntil = Date.now() + 380;
+    }
+  };
+  document.addEventListener('pointerdown', armTapGuard, true);
+  document.addEventListener('touchstart', armTapGuard, { capture: true, passive: true });
+
+  document.addEventListener('focusin', e => {
+    clearTimeout(blurTimer);
+    syncViewport(true);
+    if (isEditable(e.target)) {
+      setTimeout(() => {
+        syncViewport(true);
+        try { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (x) {}
+      }, 140);
+    }
+  }, true);
+  document.addEventListener('focusout', () => {
+    clearTimeout(blurTimer);
+    const delay = Date.now() < tapGuardUntil ? Math.max(220, tapGuardUntil - Date.now() + 30) : 140;
+    blurTimer = setTimeout(() => syncViewport(false), delay);
+  }, true);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => syncViewport(false));
+    window.visualViewport.addEventListener('scroll', () => syncViewport(false));
+  }
+  window.addEventListener('resize', () => syncViewport(false));
+}
+
+let PRIVACY_MODE = false;
+function applyPrivacyModeUi() {
+  if (typeof document === 'undefined' || !document.body) return;
+  document.body.classList.toggle('privacy-mode', !!PRIVACY_MODE);
+  const btn = byId('privacy-btn');
+  if (btn) {
+    btn.classList.toggle('on', !!PRIVACY_MODE);
+    btn.setAttribute('aria-pressed', PRIVACY_MODE ? 'true' : 'false');
+    btn.setAttribute('title', PRIVACY_MODE ? 'حالت حریم خصوصی فعال است (برای نمایش اعداد لمس کنید)' : 'حالت حریم خصوصی (مخفی‌سازی اعداد مغازه در حضور مشتری)');
+  }
+}
+function togglePrivacyMode(forceVal) {
+  PRIVACY_MODE = typeof forceVal === 'boolean' ? forceVal : !PRIVACY_MODE;
+  try { sessionStorage.setItem('goldledger.privacy', PRIVACY_MODE ? '1' : '0'); } catch (e) {}
+  applyPrivacyModeUi();
+  if (typeof toast === 'function') {
+    toast(PRIVACY_MODE ? 'حالت حریم خصوصی فعال شد (اعداد داخلی مغازه مخفی شدند)' : 'حالت حریم خصوصی غیرفعال شد', PRIVACY_MODE ? 'w' : '');
+  }
+}
+function initPrivacyMode() {
+  try { PRIVACY_MODE = sessionStorage.getItem('goldledger.privacy') === '1'; } catch (e) { PRIVACY_MODE = false; }
+  applyPrivacyModeUi();
+}
+
 registerStandaloneNavListener();
 initTouchGestures();
+initMobileKeyboardAwareLayout();
+initPrivacyMode();
 Promise.resolve(bootApp()).catch(() => { try { startLocalStorageMode(); } catch (e) {} });

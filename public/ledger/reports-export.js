@@ -218,9 +218,13 @@ function buildStatementTableRowCells(r, withPerson, n) {
   const isMultiIrr = !!(legs && !leg2);
   const hasAnyBn = isMultiIrr ? legs.some(x => x.d && x.d.bn) : !!(t.d && t.d.bn);
   const pendNote = isMultiIrr
-    ? (r.partialEf ? 'بخشی از این سند (چک در انتظار وصول / برگشتی) هنوز در حساب نیامده' : (hasAnyBn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده'))
-    : (t.d && t.d.bn ? 'برگشت خورد؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده');
-  const detText = (leg2 || isMultiIrr) ? buildUnifiedDocDetailLines(t, leg2, legs).join('\n') : formatTxDescription(t);
+    ? (r.partialEf ? 'بخشی از این سند (چک در انتظار وصول یا برگشت‌خورده) هنوز در مانده لحاظ نشده است' : (hasAnyBn ? 'برگشت‌خورده؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده'))
+    : (t.d && t.d.bn ? 'برگشت‌خورده؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده');
+  const descOpts = { customerSafe: !withPerson };
+  const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
+  const detText = (leg2 || isMultiIrr || hasMultiPieces)
+    ? buildUnifiedDocDetailLines(t, leg2, legs, descOpts).join('\n')
+    : formatTxDescription(t, null, null, descOpts);
   const det = detText + (r.ef ? '' : (detText ? '\n' : '') + pendNote);
   const docTag = 'سند ' + formatTxDocNumber(t);
   const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
@@ -324,7 +328,7 @@ function buildPeriodReport(a, b, title) {
       { t: 'h', x: 'گردش دریافت و پرداخت (دریافتی‌ها و پرداختی‌های واقعی)' },
       {
         t: 'tbl',
-        cols: [{ h: 'واحد', w: 1.4 }, { h: 'دریافت شده', w: 2 }, { h: 'پرداخت شده', w: 2 }, { h: 'خالص (دریافتی − پرداختی)', w: 2.2 }],
+        cols: [{ h: 'واحد', w: 1.4 }, { h: 'دریافت‌شده', w: 2 }, { h: 'پرداخت‌شده', w: 2 }, { h: 'خالص (دریافتی − پرداختی)', w: 2.2 }],
         rows: fk.map(k => {
           const o = fl[k], n = o.i - o.o;
           return [
@@ -489,17 +493,13 @@ function buildPeriodReport(a, b, title) {
   return M;
 }
 
-function buildPersonStatementReport(pid, a, b, opts) {
-  opts = opts || {};
-  const nonZeroOnly = !!opts.nonZeroOnly;
+function buildPersonStatementReport(pid, a, b) {
   const L = buildChronologicalLedger(a, b, pid), p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' }, R = L.rows, R_DISP = R.slice().reverse(), R_DOC_DISP = groupChronologicalLedgerDocs(R).reverse();
   const open = cloneNonZeroMap(L.open[pid] !== undefined ? L.open[pid] : (L.cur[pid] || {}));
   const close = cloneNonZeroMap(L.cur[pid] || {});
   const span = buildExportSpanDates(a, b, R);
   const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
-  const subLines = ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))];
-  if (nonZeroOnly) subLines.push('فیلتر خروجی: فقط کالاهای دارای مانده پایان (موارد تسویه‌شده حذف شده‌اند)');
-  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: subLines, blocks: [] };
+  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
   const B = M.blocks;
 
   B.push({ t: 'h', x: 'مانده ابتدای بازه' });
@@ -530,7 +530,7 @@ function buildPersonStatementReport(pid, a, b, opts) {
       z[r.t.v > 0 ? 0 : 1] += r.t.v;
     }
   });
-  const sk = LEDGER_STATE.units.map(u => u[0]).filter(k => sm[k] && (!nonZeroOnly || close[k]));
+  const sk = LEDGER_STATE.units.map(u => u[0]).filter(k => sm[k]);
   if (sk.length) {
     B.push(
       { t: 'h', x: `جمع گردش بازه (${span.startShort} تا ${span.endShort})` },
@@ -610,7 +610,7 @@ function buildPersonStatementReport(pid, a, b, opts) {
       const t = r.t, signedVal = csvFormatValue(t.v, t.u), absVal = Math.abs(signedVal);
       const afUnit = r.after[t.u] || 0;
       const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
-      const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
+      const det = csvCleanValue(formatTxDescription(t, null, null, { customerSafe: true })) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
       cr.push([
         idx, shop, p.name, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.doc || String(t.g || t.id),
         TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'),
@@ -623,7 +623,7 @@ function buildPersonStatementReport(pid, a, b, opts) {
       ]);
     });
 
-    const trialKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => nonZeroOnly ? !!close[k] : (open[k] || sm[k] || close[k]));
+    const trialKeys = LEDGER_STATE.units.map(u => u[0]).filter(k => open[k] || sm[k] || close[k]);
     trialKeys.forEach(k => {
       idx++;
       const z = sm[k] || [0, 0], cV = close[k] || 0;
@@ -647,8 +647,15 @@ function buildPersonStatementReport(pid, a, b, opts) {
 }
 
 function buildPersonInstantBalanceReport(pid, opts) {
-  opts = opts || {};
-  const nonZeroOnly = !!opts.nonZeroOnly;
+  const options = (opts && typeof opts === 'object') ? opts : {};
+  const onlyNonZero = options.onlyNonZero !== undefined
+    ? !!options.onlyNonZero
+    : (typeof INSTANT_BAL_ONLY_NONZERO !== 'undefined' && !!INSTANT_BAL_ONLY_NONZERO);
+  const rawRecent = options.recentCount !== undefined
+    ? +options.recentCount
+    : (typeof INSTANT_BAL_RECENT_COUNT !== 'undefined' ? +INSTANT_BAL_RECENT_COUNT : 0);
+  const recentCount = [5, 10, 20].includes(rawRecent) ? rawRecent : 0;
+
   const now = Date.now();
   const p = LEDGER_STATE.people.find(x => x.id === pid) || { name: '؟' };
   const b = getPersonBalance(pid);
@@ -658,18 +665,13 @@ function buildPersonInstantBalanceReport(pid, opts) {
   const timeHm = formatTimeHm(now);
   const dateLine = `${dateFull} (${toPersianDigits(dateIso)}) · ساعت ${toPersianDigits(timeHm)}`;
 
-  const subLines = [
-    'نام شخص: ' + pTitle,
-    'مغازه: ' + getActiveShop().name,
-    'تاریخ و زمان لحظه‌ای: ' + dateLine
-  ];
-  if (nonZeroOnly) {
-    subLines.push('فیلتر خروجی: فقط کالاها و ارزهای دارای مانده (بدهکار/بستانکار) — بدون موارد تسویه‌شده');
-  }
-
   const M = {
     title: 'مانده حساب لحظه‌ای — ' + p.name,
-    sub: subLines,
+    sub: [
+      'نام شخص: ' + pTitle,
+      'مغازه: ' + getActiveShop().name,
+      'تاریخ و زمان لحظه‌ای: ' + dateLine
+    ],
     blocks: []
   };
   const B = M.blocks;
@@ -695,70 +697,141 @@ function buildPersonInstantBalanceReport(pid, opts) {
   };
 
   const zeroUnitLabel = u => '۰ ' + (u[0] === 'irr' ? getCurrencyName() : (u[2] || u[1] || ''));
-  const allUnits = Array.isArray(LEDGER_STATE.units) ? LEDGER_STATE.units : [];
-  const unitsToShow = nonZeroOnly ? allUnits.filter(u => (b[u[0]] || 0) !== 0) : allUnits;
+  const unitsToShow = onlyNonZero
+    ? LEDGER_STATE.units.filter(u => !!(b[u[0]] || 0))
+    : LEDGER_STATE.units;
 
-  const tableRows = unitsToShow.map((u, idx) => {
-    const code = u[0], val = b[code] || 0;
-    const tone = val > 0 ? 'd' : val < 0 ? 'c' : 'm';
-    const amtTxt = val ? formatUnitAmount(val, code) : zeroUnitLabel(u);
-    const statusTxt = val > 0
-      ? 'طلب ما (او به ما بدهکار است)'
-      : val < 0
-        ? 'بدهی ما (ما به او بدهکاریم)'
-        : 'تسویه (۰)';
-    return [
-      { x: toPersianDigits(idx + 1) },
-      { x: unitDisplayName(u), b: 1 },
-      { x: amtTxt, c: tone, b: val !== 0 ? 1 : 0 },
-      { x: statusTxt, c: tone }
-    ];
-  });
+  const tableRows = unitsToShow.length
+    ? unitsToShow.map((u, idx) => {
+        const code = u[0], val = b[code] || 0;
+        const tone = val > 0 ? 'd' : val < 0 ? 'c' : 'm';
+        const amtTxt = val ? formatUnitAmount(val, code) : zeroUnitLabel(u);
+        const statusTxt = val > 0
+          ? 'طلب ما (او به ما بدهکار است)'
+          : val < 0
+            ? 'بدهی ما (ما به او بدهکاریم)'
+            : 'تسویه (۰)';
+        return [
+          { x: toPersianDigits(idx + 1) },
+          { x: unitDisplayName(u), b: 1 },
+          { x: amtTxt, c: tone, b: val !== 0 ? 1 : 0 },
+          { x: statusTxt, c: tone }
+        ];
+      })
+    : [[
+        { x: '—', c: 'm' },
+        { x: 'همه حساب‌ها تسویه هستند', c: 'd', b: 1 },
+        { x: '۰', c: 'd' },
+        { x: 'بدون بدهی و طلب', c: 'd' }
+      ]];
 
-  if (tableRows.length) {
+  B.push(
+    { t: 'h', x: onlyNonZero ? 'جدول مانده حساب لحظه‌ای اقلام دارای مانده (بدهکار / بستانکار)' : 'جدول مانده حساب لحظه‌ای تمام کالاها و ارزها' },
+    {
+      t: 'tbl',
+      cols: [
+        { h: 'ردیف', w: 0.65 },
+        { h: 'کالا / ارز', w: 2.3 },
+        { h: 'مانده لحظه‌ای', w: 2.5 },
+        { h: 'وضعیت حساب', w: 2.35 }
+      ],
+      rows: tableRows
+    }
+  );
+
+  // بخش اختیاری: نمایش ۵، ۱۰ یا ۲۰ معامله آخر با جزئیات کامل
+  let recentDocs = [];
+  if (recentCount > 0) {
+    const activeRows = LEDGER_STATE.tx
+      .filter(t => t.p === pid && !t.void)
+      .sort((a, b2) => b2.t - a.t || b2.id - a.id);
+    const allDocs = typeof groupUnifiedDocuments === 'function'
+      ? groupUnifiedDocuments(activeRows)
+      : activeRows.map(t => ({ primary: t, legs: [t], isUnified: false, isMultiBatch: false }));
+    recentDocs = allDocs.slice(0, recentCount);
+
+    const afMap = typeof buildTxAfterBalanceMap === 'function' ? buildTxAfterBalanceMap(pid) : {};
+    const recentRows = recentDocs.length
+      ? recentDocs.map((doc, idx) => {
+          const t = doc.main || (doc.legs && doc.legs[0]) || doc;
+          const docCode = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(t) : String(t.doc || t.id);
+          const dateCol = `${toPersianDigits(formatJalaliIso(t.t))} ${toPersianDigits(formatTimeHm(t.t))} · سند ${docCode}`;
+          const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+          let detailTxt = '';
+          let amtTxt = '';
+          let tone = 'm';
+          if (doc.leg2) {
+            const itemTxt = formatUnitAmount(Math.abs(doc.leg2.v), doc.leg2.u);
+            const moneyTxt = formatUnitAmount(Math.abs(t.v), t.u);
+            const desc = typeof buildUnifiedDocDetailLines === 'function'
+              ? buildUnifiedDocDetailLines(t, doc.leg2, null, { customerSafe: true }).join('\n')
+              : (typeof formatTxDescription === 'function' ? formatTxDescription(t, doc.leg2, null, { customerSafe: true }) : (t.n || ''));
+            detailTxt = desc || `${getUnitMeta(doc.leg2.u)[1]} (${itemTxt})`;
+            amtTxt = `${itemTxt} ⇄ ${moneyTxt}`;
+            tone = t.v > 0 ? 'd' : t.v < 0 ? 'c' : 'm';
+          } else if (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1) {
+            const byU = {};
+            doc.legs.forEach(lg => { byU[lg.u] = (byU[lg.u] || 0) + lg.v; });
+            const sumParts = Object.keys(byU).map(uk => formatUnitAmount(byU[uk], uk));
+            detailTxt = typeof buildUnifiedDocDetailLines === 'function'
+              ? buildUnifiedDocDetailLines(t, null, doc.legs, { customerSafe: true }).join('\n')
+              : `${toPersianDigits(doc.legs.length)} مورد`;
+            amtTxt = sumParts.join(' + ');
+            const firstV = byU[Object.keys(byU)[0]] || 0;
+            tone = firstV > 0 ? 'd' : firstV < 0 ? 'c' : 'm';
+          } else {
+            const hasGp = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
+            const desc = hasGp && typeof buildUnifiedDocDetailLines === 'function'
+              ? buildUnifiedDocDetailLines(t, null, null, { customerSafe: true }).join('\n')
+              : (typeof formatTxDescription === 'function' ? formatTxDescription(t, null, null, { customerSafe: true }) : (t.n || ''));
+            detailTxt = hasGp ? desc : `${getUnitMeta(t.u)[1]}${desc ? ' · ' + desc : ''}`;
+            const eff = isEffectiveTx(t);
+            amtTxt = formatUnitAmount(t.v, t.u) + (!eff ? ' (بدون اثر)' : '');
+            tone = !eff ? 'w' : (t.v > 0 ? 'd' : t.v < 0 ? 'c' : 'm');
+          }
+          const afterKey = (doc.lastLeg && doc.lastLeg.id) || (doc.legs && doc.legs.length ? doc.legs[doc.legs.length - 1].id : t.id);
+          const afEntry = afMap[afterKey];
+          const afterCell = makeBalanceCell((afEntry && afEntry.after) ? afEntry.after : {});
+          return [
+            { x: toPersianDigits(idx + 1) },
+            { x: dateCol },
+            { x: kindLbl, b: 1 },
+            { x: detailTxt || '—' },
+            { x: amtTxt, c: tone, b: 1 },
+            afterCell
+          ];
+        })
+      : [[
+          { x: '—', c: 'm' },
+          { x: '—', c: 'm' },
+          { x: '—', c: 'm' },
+          { x: 'معامله‌ای برای این شخص ثبت نشده است.', c: 'm' },
+          { x: '—', c: 'm' },
+          { x: '—', c: 'm' }
+        ]];
+
     B.push(
-      { t: 'h', x: nonZeroOnly ? 'جدول مانده حساب لحظه‌ای (فقط کالاها و ارزهای دارای مانده)' : 'جدول مانده حساب لحظه‌ای تمام کالاها و ارزها' },
+      { t: 'h', x: `جزئیات ${toPersianDigits(recentDocs.length || recentCount)} معامله آخر` },
       {
         t: 'tbl',
         cols: [
-          { h: 'ردیف', w: 0.65 },
-          { h: 'کالا / ارز', w: 2.3 },
-          { h: 'مانده لحظه‌ای', w: 2.5 },
-          { h: 'وضعیت حساب', w: 2.35 }
+          { h: 'ردیف', w: 0.45 },
+          { h: 'تاریخ / سند', w: 1.55 },
+          { h: 'عملیات', w: 0.9 },
+          { h: 'شرح و جزئیات', w: 2.35 },
+          { h: 'مقدار / اثر', w: 1.55 },
+          { h: 'مانده', w: 1.95 }
         ],
-        rows: tableRows
+        rows: recentRows
       }
     );
-  } else {
-    B.push(
-      { t: 'h', x: 'وضعیت مانده حساب لحظه‌ای (فقط کالاهای دارای مانده)' },
-      { t: 'p', x: 'تمامی کالاها و ارزهای این شخص تسویه‌شده است و هیچ مانده بدهکار یا بستانکاری وجود ندارد.', c: 'd' }
-    );
   }
-
-  const nonZeroCount = allUnits.filter(u => b[u[0]]).length;
-  const closeWt = formatWeightSummaryLine(b);
-  const closeSvWt = formatSilverWeightSummaryLine(b);
-  const closeNv = formatNetValuationLine(b);
-  const pendCount = LEDGER_STATE.tx.filter(t => t.p === pid && !t.void && t.d && t.d.pend && !t.d.cl && !t.d.bn).length;
-  const sumRows = [
-    ['اقلام دارای مانده', nonZeroCount ? toPersianDigits(nonZeroCount) + ' مورد' : { x: 'همه حساب‌ها تسویه (۰)', c: 'd' }]
-  ];
-  if (closeWt) sumRows.push(['جمع وزنی طلا و مسکوکات', { x: closeWt, c: 'm' }]);
-  if (closeSvWt) sumRows.push(['جمع وزنی نقره (۹۹۹)', { x: closeSvWt, c: 'm' }]);
-  if (closeNv) sumRows.push(['ارزش خالص با نرخ روز', { x: closeNv, c: 'm' }]);
-  if (pendCount) sumRows.push(['چک‌های معلق در انتظار وصول', { x: toPersianDigits(pendCount) + ' فقره (در مانده حساب لحاظ نشده)', c: 'w' }]);
-  B.push({ t: 'h', x: 'خلاصه وضعیت' }, { t: 'kv', rows: sumRows });
 
   M.csv = () => {
     const shop = getActiveShop().name;
     const cr = [
       ['ردیف', 'مغازه', 'نام شخص', 'تاریخ شمسی', 'ساعت', 'کالا / واحد', 'واحد اندازه‌گیری', 'مقدار خالص', 'بدهکار (طلب ما)', 'بستانکار (بدهی ما)', 'وضعیت حساب']
     ];
-    if (!unitsToShow.length) {
-      cr.push([1, shop, p.name, dateIso, timeHm, 'همه واحدها (دارای مانده)', '-', 0, 0, 0, 'تسویه‌شده — بدون بدهی و طلب']);
-      return cr;
-    }
     unitsToShow.forEach((u, idx) => {
       const code = u[0], val = b[code] || 0;
       const csvVal = val ? csvFormatValue(val, code) : 0;
@@ -776,6 +849,37 @@ function buildPersonInstantBalanceReport(pid, opts) {
         val ? formatBalanceDirection(val) : 'تسویه (۰)'
       ]);
     });
+    if (recentCount > 0 && recentDocs.length) {
+      const afMapCsv = typeof buildTxAfterBalanceMap === 'function' ? buildTxAfterBalanceMap(pid) : {};
+      cr.push([]);
+      cr.push(['ردیف', 'شماره سند', 'تاریخ شمسی', 'ساعت', 'نوع عملیات', 'شرح و جزئیات', 'مقدار / اثر', 'مانده']);
+      recentDocs.forEach((doc, idx) => {
+        const t = doc.main || (doc.legs && doc.legs[0]) || doc;
+        const docCode = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(t) : String(t.doc || t.id);
+        const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+        const desc = (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1 && typeof buildUnifiedDocDetailLines === 'function')
+          ? buildUnifiedDocDetailLines(t, null, doc.legs, { customerSafe: true }).join(' | ')
+          : (typeof formatTxDescription === 'function' ? formatTxDescription(t, null, null, { customerSafe: true }) : (t.n || ''));
+        const amt = doc.leg2
+          ? `${formatUnitAmount(Math.abs(doc.leg2.v), doc.leg2.u)} / ${formatUnitAmount(Math.abs(t.v), t.u)}`
+          : (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1
+              ? summarizeMultiBatchByUnit(doc.legs).map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ')
+              : formatUnitAmount(t.v, t.u));
+        const afterKey = (doc.lastLeg && doc.lastLeg.id) || (doc.legs && doc.legs.length ? doc.legs[doc.legs.length - 1].id : t.id);
+        const afEntryCsv = afMapCsv[afterKey];
+        const afterBalTxt = getCellText(makeBalanceCell((afEntryCsv && afEntryCsv.after) ? afEntryCsv.after : {})).replace(/\n/g, ' · ');
+        cr.push([
+          idx + 1,
+          docCode,
+          formatJalaliIso(t.t),
+          formatTimeHm(t.t),
+          kindLbl,
+          csvCleanValue(getUnitMeta(t.u)[1] + (desc ? ' - ' + desc : '')),
+          csvCleanValue(amt),
+          csvCleanValue(afterBalTxt)
+        ]);
+      });
+    }
     return cr;
   };
   return M;
@@ -883,7 +987,6 @@ function renderReportHtml(m, lim) {
 function renderReportTxt(m) {
   const clean = s => String(s == null ? '' : s)
     .replace(/[\u200E\u200F]/g, '')
-    .replace(/\u200C/g, ' ')
     .replace(/\u00B7/g, ' - ')
     .replace(/\u2014/g, ' - ')
     .replace(/[■●✔✘]/g, '')
@@ -1029,9 +1132,37 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
   const room = h => { if (y + h > PH - P - 30) newPage(); };
 
   newPage();
-  T(m.title, W - P, y, 28, 1, '#1e3a5f');
-  y += 42;
-  (m.sub || []).forEach(s => wrapLines(s, TW, F(16)).forEach(l => { T(l, W - P, y, 16, 0, COL.m); y += 23; }));
+  const brand = typeof getShopBrand === 'function' ? getShopBrand() : {};
+  let logoDrawn = false;
+  if (brand && brand.logoDataUrl && typeof Image !== 'undefined') {
+    try {
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = brand.logoDataUrl;
+      });
+      const box = 66;
+      const ratio = Math.min(box / (img.width || box), box / (img.height || box));
+      const dw = Math.round((img.width || box) * ratio);
+      const dh = Math.round((img.height || box) * ratio);
+      cx.drawImage(img, P, y, dw, dh);
+      logoDrawn = true;
+    } catch (e) {}
+  }
+  const titleRight = W - P;
+  const titleMaxW = logoDrawn ? (TW - 82) : TW;
+  T(m.title, titleRight, y, 28, 1, '#1e3a5f');
+  y += 40;
+  const brandMetaBits = [];
+  if (brand && brand.title && brand.title !== getActiveShop().name) brandMetaBits.push(brand.title);
+  if (brand && brand.phone) brandMetaBits.push('تلفن: ' + toPersianDigits(brand.phone));
+  if (brand && brand.address) brandMetaBits.push(brand.address);
+  if (brandMetaBits.length) {
+    wrapLines(brandMetaBits.join(' · '), titleMaxW, F(14.5, 1)).forEach(l => { T(l, titleRight, y, 14.5, 1, '#b45309'); y += 21; });
+  }
+  (m.sub || []).forEach(s => wrapLines(s, titleMaxW, F(16)).forEach(l => { T(l, titleRight, y, 16, 0, COL.m); y += 23; }));
+  if (logoDrawn && y < P + 72) y = P + 72;
   y += 8;
   cx.fillStyle = '#1e3a5f';
   cx.fillRect(P, y, TW, 2.5);
@@ -1149,10 +1280,13 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
   }
 
   ends[pages.length - 1] = y;
+  const footBrand = typeof getShopBrand === 'function' ? getShopBrand() : {};
+  const customFooter = (footBrand && footBrand.footerNote) ? footBrand.footerNote : '';
   return pages.map((c, i) => {
     let o = c, hh = PH;
+    const extraFoot = customFooter ? 24 : 0;
     if (crop && i === pages.length - 1) {
-      hh = Math.min(PH, Math.ceil(ends[i] + P + 22));
+      hh = Math.min(PH, Math.ceil(ends[i] + P + 24 + extraFoot));
       o = document.createElement('canvas');
       o.width = c.width;
       o.height = Math.round(hh * SC);
@@ -1163,9 +1297,15 @@ async function renderDocumentToCanvases(m, PH, SC, crop) {
     k.direction = 'rtl';
     k.textAlign = 'center';
     k.textBaseline = 'top';
+    if (customFooter) {
+      k.fillStyle = '#1e3a5f';
+      k.font = F(14.5, 1);
+      k.fillText(customFooter, W / 2, hh - 52);
+    }
     k.fillStyle = COL.m;
     k.font = F(15);
-    k.fillText('دفتر حساب (' + getActiveShop().name + ') · صفحه ' + toPersianDigits(i + 1) + ' از ' + toPersianDigits(pages.length), W / 2, hh - 30);
+    const shopTitle = (footBrand && footBrand.title) ? footBrand.title : getActiveShop().name;
+    k.fillText('دفتر حساب (' + shopTitle + ') · صفحه ' + toPersianDigits(i + 1) + ' از ' + toPersianDigits(pages.length), W / 2, hh - 30);
     return o;
   });
 }
@@ -1231,46 +1371,16 @@ async function exportReportDocument(m, fmt, base) {
 }
 
 let ACTIVE_REPORT_DOC = null;
-let EXPORT_NONZERO_ONLY = false;
-
-function toggleExportNonZeroOnly(val) {
-  EXPORT_NONZERO_ONLY = !!val;
-  if (typeof renderApp === 'function') renderApp();
-}
 
 function confirmExportDownload(info) {
-  const showFilter = !!(info && info.supportsNonZeroFilter);
-  const initChecked = showFilter ? !!(info.initialNonZeroOnly !== undefined ? info.initialNonZeroOnly : EXPORT_NONZERO_ONLY) : false;
-  const filterHtml = showFilter
-    ? `<label class="ex-nz-opt" for="ex_nonzero_only">
-        <input type="checkbox" id="ex_nonzero_only"${initChecked ? ' checked' : ''}>
-        <span class="ex-nz-copy">
-          <b>فقط کالاهای دارای مانده (بدهکار / بستانکار)</b>
-          <small>موارد تسویه‌شده و بدون بدهی/طلب (مانده صفر) در خروجی نمایش داده نشود</small>
-        </span>
-      </label>`
-    : '';
   const html = `<div style="line-height:1.85">
     <div class="lbl" style="font-size:15.5px;color:var(--fg);margin-bottom:8px">تأیید دانلود فایل خروجی</div>
     <div class="b"><span>نوع فایل:</span><b>${escapeHtml(info.title)} — ${escapeHtml(info.fmtLabel)}</b></div>
     <div class="b"><span>مربوط به:</span><b>${escapeHtml(info.person)}</b></div>
     <div class="b"><span>بازه زمانی:</span><b class="num">${escapeHtml(info.range)}</b></div>
-    ${filterHtml}
     <small style="display:block;margin-top:8px;word-break:break-word">نام فایل: <span class="num">${escapeHtml(info.fileName)}</span></small>
   </div>`;
-  return showConfirmHtml(
-    html,
-    'دانلود ' + escapeHtml(info.fmtUpper),
-    showFilter
-      ? modal => {
-          const cb = modal && modal.querySelector ? modal.querySelector('#ex_nonzero_only') : null;
-          if (cb) {
-            EXPORT_NONZERO_ONLY = !!cb.checked;
-            if (typeof info.onNonZeroChange === 'function') info.onNonZeroChange(EXPORT_NONZERO_ONLY);
-          }
-        }
-      : undefined
-  );
+  return showConfirmHtml(html, 'دانلود ' + escapeHtml(info.fmtUpper));
 }
 
 async function exportActiveReport(fmt) {
@@ -1282,39 +1392,140 @@ async function exportActiveReport(fmt) {
     csv: 'جدول اکسل (CSV)',
     txt: 'فایل متنی (TXT)'
   }[fmt] || fmtUpper;
-  const supportsNonZeroFilter = !!ACTIVE_REPORT_DOC.supportsNonZeroFilter;
-  const prevNonZero = EXPORT_NONZERO_ONLY;
-  const initDoc = ACTIVE_REPORT_DOC.m({ nonZeroOnly: EXPORT_NONZERO_ONLY });
+  const docObj = ACTIVE_REPORT_DOC.m();
   const baseName = ACTIVE_REPORT_DOC.name();
   const fileName = sanitizeFileName(baseName) + '.' + fmt;
   const meta = typeof ACTIVE_REPORT_DOC.meta === 'function' ? ACTIVE_REPORT_DOC.meta() : null;
   const ok = await confirmExportDownload({
-    title: (meta && meta.title) || initDoc.title || 'گزارش',
+    title: (meta && meta.title) || docObj.title || 'گزارش',
     fmtLabel,
     fmtUpper,
     person: (meta && meta.person) || `همه اشخاص (${getActiveShop().name})`,
     range: (meta && meta.range) || `تا ${formatJalaliText(Date.now())}`,
-    fileName,
-    supportsNonZeroFilter,
-    initialNonZeroOnly: EXPORT_NONZERO_ONLY
+    fileName
   });
   if (!ok) return;
-  if (supportsNonZeroFilter && EXPORT_NONZERO_ONLY !== prevNonZero && typeof renderApp === 'function') {
-    try { renderApp(); } catch (e) {}
-  }
-  const finalDoc = supportsNonZeroFilter ? ACTIVE_REPORT_DOC.m({ nonZeroOnly: EXPORT_NONZERO_ONLY }) : initDoc;
-  return exportReportDocument(finalDoc, fmt, baseName);
+  return exportReportDocument(docObj, fmt, baseName);
 }
 
-function renderExportToolbarHtml(opts) {
-  const showNonZeroOpt = !!(opts && opts.allowNonZeroFilter);
-  const nzHtml = showNonZeroOpt
-    ? `<label class="ex-nz-bar${EXPORT_NONZERO_ONLY ? ' on' : ''}" for="ex_bar_nonzero">
-        <input type="checkbox" id="ex_bar_nonzero"${EXPORT_NONZERO_ONLY ? ' checked' : ''} onchange="toggleExportNonZeroOnly(this.checked)">
-        <span class="ex-nz-bar-txt">فقط کالاهای دارای مانده (بدهکار / بستانکار) <small>— عدم نمایش موارد تسویه‌شده در خروجی و چاپ</small></span>
-      </label>`
-    : '';
-  return `<div class="card exbar"><div class="ex-head"><div class="lbl">خروجی و چاپ</div><div class="ex-row"><button class="pri sm" onclick="exportActiveReport('png')">PNG</button><button class="pri sm" onclick="exportActiveReport('pdf')">PDF</button><button class="pri sm" onclick="exportActiveReport('csv')">CSV</button><button class="pri sm" onclick="exportActiveReport('txt')">TXT</button><button class="sm" onclick="printCurrentPage()">چاپ</button></div></div>${nzHtml}</div>`;
+function getShopBrand() {
+  const b = (LEDGER_STATE && LEDGER_STATE.meta && LEDGER_STATE.meta.brand) ? LEDGER_STATE.meta.brand : {};
+  return {
+    title: String(b.title || '').trim(),
+    phone: String(b.phone || '').trim(),
+    address: String(b.address || '').trim(),
+    footerNote: String(b.footerNote || '').trim(),
+    logoDataUrl: String(b.logoDataUrl || '')
+  };
+}
+
+function saveShopBrandFromSettings() {
+  LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+  const prev = getShopBrand();
+  const clean = (id, max) => String(byId(id) ? byId(id).value : '').replace(/[<>&"`]/g, '').trim().slice(0, max);
+  LEDGER_STATE.meta.brand = {
+    title: clean('sb_title', 70),
+    phone: clean('sb_phone', 40),
+    address: clean('sb_addr', 140),
+    footerNote: clean('sb_foot', 160),
+    logoDataUrl: prev.logoDataUrl || ''
+  };
+  saveLedger();
+  if (typeof toast === 'function') toast('✔ تنظیمات سربرگ و فاکتور ذخیره شد', 'ok');
+}
+
+function onShopBrandLogoUpload(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 220;
+      const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * ratio));
+      c.height = Math.max(1, Math.round(img.height * ratio));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const dataUrl = c.toDataURL('image/png');
+      LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+      const prev = getShopBrand();
+      LEDGER_STATE.meta.brand = Object.assign({}, prev, { logoDataUrl: dataUrl });
+      saveLedger();
+      renderApp();
+      if (typeof toast === 'function') toast('✔ لوگو / مهر مغازه ذخیره شد', 'ok');
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearShopBrandLogo() {
+  LEDGER_STATE.meta = LEDGER_STATE.meta || {};
+  const prev = getShopBrand();
+  LEDGER_STATE.meta.brand = Object.assign({}, prev, { logoDataUrl: '' });
+  saveLedger();
+  renderApp();
+  if (typeof toast === 'function') toast('لوگو / مهر حذف شد');
+}
+
+async function shareTextNative(title, text) {
+  if (typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      await navigator.share({ title: title || 'دفتر حساب طلافروشی', text });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  showTextModal(text);
+}
+
+async function shareActiveReport(channel) {
+  if (!ACTIVE_REPORT_DOC) return;
+  const m = ACTIVE_REPORT_DOC.m();
+  const txt = renderReportTxt(m);
+  if (channel === 'native') {
+    if (typeof navigator !== 'undefined' && navigator.share && navigator.canShare) {
+      try {
+        const pg = await renderDocumentToCanvases(m, 3600, 1.5, true);
+        if (pg.length === 1) {
+          const blob = await new Promise(r => pg[0].toBlob(r, 'image/png'));
+          if (blob) {
+            const file = new File([blob], sanitizeFileName(ACTIVE_REPORT_DOC.name()) + '.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ title: m.title, text: m.title, files: [file] });
+              return;
+            }
+          }
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    return shareTextNative(m.title, txt);
+  }
+}
+
+const EXPORT_ICONS = {
+  png: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-4.5L5 20"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 14h2.5a1.5 1.5 0 0 1 0 3H8v-3zm5.5 0h2a1.5 1.5 0 0 1 0 3h-2"/></svg>',
+  csv: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg>',
+  txt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
+  print: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M6 15h12v6H6z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.6M8.3 13.2l7.4 4.6"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+};
+
+function renderExportToolbarHtml() {
+  return `<div class="card exbar"><div class="lbl">خروجی، اشتراک‌گذاری و چاپ</div><div class="ex-ico-row">` +
+    `<button type="button" class="ex-ico-btn pri" onclick="exportActiveReport('png')" title="ذخیره تصویر (PNG)" aria-label="ذخیره تصویر PNG">${EXPORT_ICONS.png}<span>PNG</span></button>` +
+    `<button type="button" class="ex-ico-btn pri" onclick="exportActiveReport('pdf')" title="ذخیره فایل PDF" aria-label="ذخیره فایل PDF">${EXPORT_ICONS.pdf}<span>PDF</span></button>` +
+    `<button type="button" class="ex-ico-btn pri" onclick="exportActiveReport('csv')" title="ذخیره اکسل (CSV)" aria-label="ذخیره اکسل CSV">${EXPORT_ICONS.csv}<span>CSV</span></button>` +
+    `<button type="button" class="ex-ico-btn pri" onclick="exportActiveReport('txt')" title="ذخیره متن (TXT)" aria-label="ذخیره متن TXT">${EXPORT_ICONS.txt}<span>TXT</span></button>` +
+    `<button type="button" class="ex-ico-btn" onclick="printCurrentPage()" title="چاپ گزارش" aria-label="چاپ گزارش">${EXPORT_ICONS.print}</button>` +
+    `<button type="button" class="ex-ico-btn" onclick="shareActiveReport('native')" title="اشتراک‌گذاری" aria-label="اشتراک‌گذاری">${EXPORT_ICONS.share}</button>` +
+  `</div></div>`;
 }
 
 // SHA-256 و پشتیبان راستی‌آزمایی‌شده

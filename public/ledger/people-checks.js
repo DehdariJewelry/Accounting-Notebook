@@ -424,10 +424,6 @@ async function submitNewPersonImpl() {
   openOpeningBalanceView(id, NEW_PERSON_FORM.ret === 'form' ? 'form' : 'people', NEW_PERSON_FORM.retForm, NEW_PERSON_FORM.retKey);
 }
 
-function openAddPersonFromSearch() { openNewPerson(PEOPLE_QUERY); }
-
-function renameActivePerson() { openEditPersonView(ACTIVE_PERSON_ID); }
-
 async function archiveActivePerson() {
   if (PERSON_DELETE_LOCK) return;
   PERSON_DELETE_LOCK = 1;
@@ -517,20 +513,23 @@ function buildPersonShareSummary() {
     docs.forEach(doc => {
       const t = doc.main, leg2 = doc.leg2, legs = doc.legs;
       if (leg2) {
-        const det = buildUnifiedDocDetailLines(t, leg2).slice(0, 2).join(' · ');
+        const det = buildUnifiedDocDetailLines(t, leg2, null, { customerSafe: true }).slice(0, 2).join(' · ');
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(leg2.v, leg2.u)} ⇄ ${formatUnitAmount(t.v, t.u)}${det ? ' — ' + det : ''}`);
       } else if (legs && legs.length > 1) {
         const unitSums = summarizeMultiBatchByUnit(legs);
         const sumTxt = unitSums.map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ');
-        const detLines = buildUnifiedDocDetailLines(t, null, legs);
+        const detLines = buildUnifiedDocDetailLines(t, null, legs, { customerSafe: true });
         const head = detLines[0] || '';
         const bNames = Array.from(new Set(legs.map(r => r.d && r.d.b).filter(Boolean)));
         const bPart = bNames.length ? ' — بابت ' + bNames.slice(0, 3).join('، ') + (bNames.length > 3 ? '…' : '') : '';
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${sumTxt} (${toPersianDigits(legs.length)} مورد) ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${bPart}${head ? ' — ' + head : ''}`);
       } else {
-        const tag = t.d && t.d.bn ? (t.d.pend ? ' [برگشت خورد — بدون اثر]' : ' [برگشت خورد]') : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
+        const tag = t.d && t.d.bn ? (t.d.pend ? ' [برگشت‌خورده — بدون اثر]' : ' [برگشت‌خورده]') : (t.d && t.d.pend && !t.d.cl ? ' [در انتظار وصول — بدون اثر]' : '');
         const bNote = t.d && t.d.b ? ' — بابت ' + t.d.b : '';
         lines.push(`${toPersianDigits(formatJalaliText(t.t))} [سند ${formatTxDocNumber(t)}] ${TX_LABELS[t.k] || ''} ${formatUnitAmount(t.v, t.u)} ${t.v > 0 ? '(او به ما بدهکار می‌شود)' : '(ما به او بدهکار می‌شویم)'}${bNote}${tag}`);
+        if (t.d && Array.isArray(t.d.gp) && t.d.gp.length && typeof formatMeltedPiecesDetailLines === 'function') {
+          formatMeltedPiecesDetailLines(t.d.gp).forEach(l => lines.push('  ' + l));
+        }
       }
     });
   }

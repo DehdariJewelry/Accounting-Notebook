@@ -12,7 +12,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
       setShouldRender(true);
       return;
     }
-    const timer = window.setTimeout(() => setShouldRender(false), 320);
+    const timer = window.setTimeout(() => setShouldRender(false), 540);
     return () => window.clearTimeout(timer);
   }, [visible]);
 
@@ -26,17 +26,41 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
       role="status"
       aria-live="polite"
       aria-label="در حال بارگذاری دفتر حساب طلافروشی نسخه ۲"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_38%,#ffffff_0%,#fff7ed_58%,#ffedd5_100%)] px-6 text-center transition-all duration-300 ease-out select-none ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_36%,#ffffff_0%,#fffaf4_55%,#ffedd5_100%)] px-6 text-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] select-none ${
         visible
-          ? 'opacity-100 scale-100 pointer-events-auto'
-          : 'opacity-0 scale-[1.02] pointer-events-none'
+          ? 'opacity-100 scale-100 blur-0 pointer-events-auto'
+          : 'opacity-0 scale-[1.035] blur-[2px] pointer-events-none'
       }`}
     >
-      {/* Warm orange ambient aura expanding behind the 3D white emblem */}
+      {/* Layered luxury ambient silk light orbs */}
       <div
         aria-hidden="true"
-        className="gl-aura-bloom pointer-events-none absolute top-1/2 left-1/2 h-96 w-96 rounded-full bg-[#fb8c00]/20 blur-3xl"
+        className="gl-aura-bloom pointer-events-none absolute top-1/2 left-1/2 h-[28rem] w-[28rem] rounded-full bg-orange-400/20 blur-3xl"
       />
+      <div
+        aria-hidden="true"
+        className="gl-orb-1 pointer-events-none absolute top-[22%] left-[26%] h-64 w-64 rounded-full bg-amber-300/20 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="gl-orb-2 pointer-events-none absolute right-[24%] bottom-[22%] h-72 w-72 rounded-full bg-orange-300/18 blur-3xl"
+      />
+
+      {/* Fine precision orbital halo rings behind emblem */}
+      <div
+        aria-hidden="true"
+        className="gl-orbit-ring-1 pointer-events-none absolute top-1/2 left-1/2 h-[20.5rem] w-[20.5rem] -translate-x-1/2 -translate-y-[58%] rounded-full border border-orange-400/15 sm:h-[23.5rem] sm:w-[23.5rem]"
+      />
+      <div
+        aria-hidden="true"
+        className="gl-orbit-ring-2 pointer-events-none absolute top-1/2 left-1/2 h-[24.5rem] w-[24.5rem] -translate-x-1/2 -translate-y-[58%] rounded-full border border-dashed border-amber-500/15 sm:h-[28rem] sm:w-[28rem]"
+      />
+
+      {/* Subtle floating golden dust motes */}
+      <span aria-hidden="true" className="gl-mote gl-mote-1" />
+      <span aria-hidden="true" className="gl-mote gl-mote-2" />
+      <span aria-hidden="true" className="gl-mote gl-mote-3" />
+      <span aria-hidden="true" className="gl-mote gl-mote-4" />
 
       {/* 3D Perspective Stage */}
       <div className="gl-logo-stage relative flex flex-col items-center">
@@ -44,249 +68,168 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible }) => {
           {/* Soft 3D ground shadow reacting to levitation */}
           <div
             aria-hidden="true"
-            className="gl-logo-floor-shadow pointer-events-none absolute -bottom-5 left-1/2 h-7 w-36 -translate-x-1/2 rounded-full bg-[#92400e]/20 blur-xl sm:w-44"
+            className="gl-logo-floor-shadow pointer-events-none absolute -bottom-7 left-1/2 h-8 w-44 -translate-x-1/2 rounded-full bg-orange-900/16 blur-xl sm:w-52"
           />
 
-          {/* Borderless Glossy White 3D Card */}
-          <div className="gl-logo-card-3d relative overflow-hidden rounded-[36px] bg-gradient-to-br from-white via-[#fffdfa] to-[#fff4e8] p-4 sm:p-5 shadow-[0_24px_60px_rgba(15,23,42,0.11),0_10px_28px_rgba(251,140,0,0.14)]">
-            {/* Top-left subtle glass specular highlight */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-12 -left-12 h-32 w-32 rounded-full bg-white/95 blur-xl"
-            />
-
+          {/* Pure Borderless White 3D Emblem Card (zero orange outer border) */}
+          <div className="gl-logo-card-3d relative overflow-hidden rounded-[44px] bg-white p-4 shadow-[0_32px_84px_rgba(234,88,12,0.18),0_12px_32px_rgba(15,23,42,0.07)] sm:p-5">
             <svg
               viewBox="0 0 120 120"
-              className="gl-svg-3d-depth h-40 w-40 overflow-visible sm:h-48 sm:w-48 [filter:drop-shadow(0_3px_4px_rgba(146,64,14,0.16))]"
+              className="gl-svg-3d-depth h-52 w-52 overflow-visible sm:h-60 sm:w-60"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
             >
               <defs>
-                <linearGradient id="glGoldBeam" x1="22" y1="14" x2="98" y2="42" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffc266" />
-                  <stop offset="48%" stopColor="#fb8c00" />
-                  <stop offset="100%" stopColor="#e67300" />
+                <linearGradient id="glOrangeLight" x1="14" y1="8" x2="106" y2="112" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#ffb84d" />
+                  <stop offset="45%" stopColor="#f97316" />
+                  <stop offset="100%" stopColor="#d94e07" />
                 </linearGradient>
-                <linearGradient id="glPanMetal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ffa726" />
-                  <stop offset="100%" stopColor="#e67300" />
+                <linearGradient id="glOrangeRich" x1="18" y1="18" x2="102" y2="108" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#fb923c" />
+                  <stop offset="52%" stopColor="#ea580c" />
+                  <stop offset="100%" stopColor="#b43403" />
                 </linearGradient>
-                <linearGradient id="glPanBowl" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ffa726" />
-                  <stop offset="55%" stopColor="#e67300" />
-                  <stop offset="100%" stopColor="#92400e" />
+                <linearGradient id="glOrangeBeam" x1="20" y1="18" x2="96" y2="34" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#ffd89b" />
+                  <stop offset="50%" stopColor="#ff8c24" />
+                  <stop offset="100%" stopColor="#ea580c" />
                 </linearGradient>
-                <linearGradient id="glBookSpine" x1="36" y1="44" x2="72" y2="97" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#e67300" />
-                  <stop offset="100%" stopColor="#92400e" />
+                <linearGradient id="glGemTop" x1="62" y1="60" x2="108" y2="78" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#ffe0a3" />
+                  <stop offset="100%" stopColor="#fb923c" />
                 </linearGradient>
-                <linearGradient id="glBookCover" x1="45" y1="46" x2="74" y2="83" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffb74d" />
-                  <stop offset="50%" stopColor="#fb8c00" />
-                  <stop offset="100%" stopColor="#d97706" />
+                <linearGradient id="glGemBot" x1="66" y1="74" x2="104" y2="112" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#f97316" />
+                  <stop offset="100%" stopColor="#9a3412" />
                 </linearGradient>
-                <linearGradient id="glBookPages" x1="42" y1="86" x2="74" y2="92" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffffff" />
-                  <stop offset="100%" stopColor="#ffedd5" />
-                </linearGradient>
-                <linearGradient id="glGemCrown" x1="72" y1="67" x2="94" y2="78" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffd580" />
-                  <stop offset="100%" stopColor="#ffa726" />
-                </linearGradient>
-                <linearGradient id="glGemPavL" x1="66" y1="77" x2="84" y2="103" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffa726" />
-                  <stop offset="100%" stopColor="#e67300" />
-                </linearGradient>
-                <linearGradient id="glGemPavC" x1="84" y1="77" x2="84" y2="104" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#fb8c00" />
-                  <stop offset="100%" stopColor="#b45309" />
-                </linearGradient>
-                <linearGradient id="glGemPavR" x1="90" y1="77" x2="98" y2="103" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#b45309" />
-                  <stop offset="100%" stopColor="#78350f" />
-                </linearGradient>
+                <filter id="glOrangeShadow" x="-12%" y="-12%" width="128%" height="132%">
+                  <feDropShadow dx="0" dy="3.2" stdDeviation="2.6" floodColor="#c2410c" floodOpacity="0.22" />
+                </filter>
               </defs>
 
-              <g>
+              <g filter="url(#glOrangeShadow)">
                 {/* Left balance pan */}
                 <g className="gl-anim-pan-l">
                   <path
-                    d="M24.5 31.2L15.8 53.6M24.5 31.2L33.2 53.6"
-                    stroke="url(#glPanMetal)"
-                    strokeWidth="2.4"
+                    d="M22.5 28L12.5 55M22.5 28L32.5 55"
+                    stroke="url(#glOrangeLight)"
+                    strokeWidth="3.6"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx="24.5" cy="31.5" r="1.5" fill="#ffc266" />
-                  <rect x="12.5" y="53" width="24" height="3.2" rx="1.6" fill="url(#glPanMetal)" />
                   <path
-                    d="M13.5 56.2H35.5C35.2 63.2 30.5 67.2 24.5 67.2C18.5 67.2 13.8 63.2 13.5 56.2Z"
-                    fill="url(#glPanBowl)"
+                    d="M10 55H35C35 63.2 29.6 68 22.5 68C15.4 68 10 63.2 10 55Z"
+                    fill="url(#glOrangeRich)"
                   />
-                  <path
-                    d="M16.5 58.3C17.2 61.6 19.5 63.8 22.3 64.5"
-                    stroke="#ffd580"
-                    strokeOpacity="0.52"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                  />
+                  <path d="M13 57.5H32" stroke="#ffd89b" strokeOpacity="0.65" strokeWidth="1.6" strokeLinecap="round" />
                 </g>
 
                 {/* Right balance pan */}
                 <g className="gl-anim-pan-r">
                   <path
-                    d="M95.5 31.2L86.8 53.6M95.5 31.2L104.2 53.6"
-                    stroke="url(#glPanMetal)"
-                    strokeWidth="2.4"
+                    d="M97.5 28L87.5 55M97.5 28L107.5 55"
+                    stroke="url(#glOrangeLight)"
+                    strokeWidth="3.6"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx="95.5" cy="31.5" r="1.5" fill="#ffc266" />
-                  <rect x="83.5" y="53" width="24" height="3.2" rx="1.6" fill="url(#glPanMetal)" />
                   <path
-                    d="M84.5 56.2H106.5C106.2 63.2 101.5 67.2 95.5 67.2C89.5 67.2 84.8 63.2 84.5 56.2Z"
-                    fill="url(#glPanBowl)"
+                    d="M85 55H110C110 63.2 104.6 68 97.5 68C90.4 68 85 63.2 85 55Z"
+                    fill="url(#glOrangeRich)"
                   />
-                  <path
-                    d="M87.5 58.3C88.2 61.6 90.5 63.8 93.3 64.5"
-                    stroke="#ffd580"
-                    strokeOpacity="0.52"
-                    strokeWidth="1.3"
-                    strokeLinecap="round"
-                  />
+                  <path d="M88 57.5H107" stroke="#ffd89b" strokeOpacity="0.65" strokeWidth="1.6" strokeLinecap="round" />
                 </g>
 
-                {/* Balance top beam, crown finial & precision needle */}
+                {/* Balance top beam & center pivot */}
                 <g className="gl-anim-beam">
-                  <circle cx="60" cy="17.6" r="4" stroke="url(#glGoldBeam)" strokeWidth="2.4" />
-                  <path d="M60 21.5V26" stroke="url(#glGoldBeam)" strokeWidth="3.2" strokeLinecap="round" />
                   <path
-                    d="M24.5 27.5Q42 25.5 54.5 27.2H65.5Q78 25.5 95.5 27.5Q98 27.8 98 29.5Q98 31.2 95.5 31.4Q78 30.2 65.5 31.6H54.5Q42 30.2 24.5 31.4Q22 31.2 22 29.5Q22 27.8 24.5 27.5Z"
-                    fill="url(#glGoldBeam)"
-                  />
-                  <path
-                    d="M27 28.4Q42 26.8 54 28.1M66 28.1Q78 26.8 93 28.4"
-                    stroke="#fff2d6"
-                    strokeOpacity="0.72"
-                    strokeWidth="1"
+                    d="M60 12V19M60 31V41"
+                    stroke="url(#glOrangeLight)"
+                    strokeWidth="4.8"
                     strokeLinecap="round"
                   />
-                  <circle cx="60" cy="29.4" r="5.4" fill="url(#glGoldBeam)" />
-                  <circle cx="60" cy="29.4" r="3.6" fill="#ffa726" />
-                  <circle cx="60" cy="29.4" r="1.8" fill="#ffffff" />
-                  <path d="M58.3 34.4H61.7L60 41.2Z" fill="url(#glGoldBeam)" />
-                  <circle cx="24.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#e67300" strokeWidth="1.1" />
-                  <circle cx="95.5" cy="29.5" r="2.1" fill="#ffffff" stroke="#e67300" strokeWidth="1.1" />
+                  <path
+                    d="M18.5 25.5H101.5"
+                    stroke="url(#glOrangeBeam)"
+                    strokeWidth="5.4"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="60" cy="25.5" r="7.2" fill="url(#glOrangeLight)" />
+                  <circle cx="60" cy="25.5" r="3" fill="#ffffff" />
                 </g>
 
-                {/* Center-left Ledger Book body & folded spine */}
+                {/* Center-left 3D Ledger Book */}
                 <g className="gl-anim-book">
                   <path
-                    d="M45 44C39.8 44 37.5 47.2 37.5 52V89.5C37.5 94 40.5 97 45 97H75.5V93H45.8C42.8 93 41.2 91.4 41.2 89C41.2 86.6 42.8 85 45.8 85H75.5V44H45Z"
-                    fill="url(#glBookSpine)"
+                    d="M38.5 41.5C33.2 41.5 29 45.7 29 51V94C29 99.3 33.2 103.5 38.5 103.5H77.5V98.5H40C36.8 98.5 34.5 96.3 34.5 93.5C34.5 90.7 36.8 88.5 40 88.5H77.5V41.5H38.5Z"
+                    fill="url(#glOrangeRich)"
                   />
                   <path
-                    d="M45.5 85.4H74V92.6H45.5C42.8 92.6 41.5 91.1 41.5 89C41.5 86.9 42.8 85.4 45.5 85.4Z"
-                    fill="url(#glBookPages)"
+                    d="M40 41.5V88.5H34.5V51C34.5 45.7 36.8 41.5 40 41.5Z"
+                    fill="#7c2d12"
+                    opacity="0.22"
                   />
-                  <path
-                    d="M44.5 89H72.5"
-                    stroke="#fdba74"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                    opacity="0.85"
-                  />
-                  <rect x="45.5" y="46" width="28" height="36.5" rx="3" fill="url(#glBookCover)" />
-                  <rect
-                    x="46.2"
-                    y="46.7"
-                    width="26.6"
-                    height="35.1"
-                    rx="2.4"
-                    stroke="#ffd8a8"
-                    strokeOpacity="0.38"
-                    strokeWidth="1"
-                  />
-                  <rect x="49.5" y="51" width="14" height="3.2" rx="1.6" fill="#ffffff" />
+                  <rect x="42" y="45" width="31.5" height="39" rx="3.2" fill="url(#glOrangeLight)" />
+                  <rect x="46.5" y="50.5" width="16.5" height="3.8" rx="1.9" fill="#ffffff" />
+                  <path d="M37.5 93.5H75.5" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" />
                 </g>
 
-                {/* Ascending ledger chart bars */}
-                <rect
-                  className="gl-anim-bar-1"
-                  x="49.5"
-                  y="68.5"
-                  width="4.6"
-                  height="10.5"
-                  rx="1.6"
-                  fill="#ffffff"
-                />
-                <rect
-                  className="gl-anim-bar-2"
-                  x="56.8"
-                  y="62.5"
-                  width="4.6"
-                  height="16.5"
-                  rx="1.6"
-                  fill="#ffffff"
-                />
-                <rect
-                  className="gl-anim-bar-3"
-                  x="64.1"
-                  y="55.5"
-                  width="4.6"
-                  height="23.5"
-                  rx="1.6"
-                  fill="#ffffff"
-                />
+                {/* Ascending precision chart bars */}
+                <rect className="gl-anim-bar-1" x="46.5" y="68" width="5.8" height="15.5" rx="1.8" fill="#ffffff" />
+                <rect className="gl-anim-bar-2" x="55.3" y="61" width="5.8" height="22.5" rx="1.8" fill="#ffffff" />
+                <rect className="gl-anim-bar-3" x="64.1" y="53.5" width="5.8" height="30" rx="1.8" fill="#ffffff" />
 
-                {/* Brilliant-Cut Faceted 3D Diamond overlapping bottom-right */}
+                {/* Faceted Orange 3D Diamond */}
                 <g className="gl-anim-diamond">
-                  <polygon
-                    points="73.5,67 95.5,67 105,77.5 84.5,103.5 64,77.5"
-                    fill="#ffffff"
-                    stroke="#ffffff"
-                    strokeWidth="4.2"
-                    strokeLinejoin="round"
-                  />
-                  <polygon points="73.5,67 79,77.5 64,77.5" fill="#ffe4b5" />
-                  <polygon points="73.5,67 95.5,67 90,77.5 79,77.5" fill="url(#glGemCrown)" />
-                  <polygon points="77.5,69.5 91.5,69.5 88.5,75.5 80.5,75.5" fill="#fff5e0" opacity="0.48" />
-                  <polygon points="95.5,67 105,77.5 90,77.5" fill="#fb8c00" />
-                  <polygon points="64,77.5 79,77.5 84.5,103.5" fill="url(#glGemPavL)" />
-                  <polygon points="79,77.5 90,77.5 84.5,103.5" fill="url(#glGemPavC)" />
-                  <polygon points="90,77.5 105,77.5 84.5,103.5" fill="url(#glGemPavR)" />
-                  <path
-                    d="M64 77.5H105M79 77.5L84.5 103.5L90 77.5M73.5 67L79 77.5M95.5 67L90 77.5"
-                    stroke="#fff7ed"
-                    strokeOpacity="0.38"
-                    strokeWidth="0.7"
-                    strokeLinejoin="round"
-                  />
+                  <polygon points="70,65 100,65 112,79 85,110 58,79" fill="#ffffff" />
+                  <polygon points="72.5,68.5 97.5,68.5 107.5,79 62.5,79" fill="url(#glGemTop)" />
+                  <polygon points="72.5,68.5 85,79 62.5,79" fill="#ffebc2" opacity="0.95" />
+                  <polygon points="85,68.5 97.5,68.5 85,79" fill="#fb923c" />
+                  <polygon points="62.5,79 107.5,79 85,106.5" fill="url(#glGemBot)" />
+                  <polygon points="74,79 96,79 85,106.5" fill="#fb923c" opacity="0.78" />
+                  <polygon points="85,79 107.5,79 85,106.5" fill="#9a3412" opacity="0.56" />
+                  <circle cx="74.5" cy="73.5" r="1.8" fill="#ffffff" opacity="0.92" />
+                  {/* 4-point luxury crystal star sparkle on diamond facet */}
+                  <g className="gl-gem-sparkle">
+                    <path
+                      d="M74.5 66.5L75.7 72.3L81.5 73.5L75.7 74.7L74.5 80.5L73.3 74.7L67.5 73.5L73.3 72.3Z"
+                      fill="#ffffff"
+                    />
+                  </g>
                 </g>
               </g>
             </svg>
 
-            {/* Diagonal glass sheen sweep right as 3D logo locks in */}
+            {/* Diagonal crystal glass sheen sweep */}
             <div
               aria-hidden="true"
-              className="gl-logo-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/85 to-transparent"
+              className="gl-logo-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/90 to-transparent"
             />
           </div>
         </div>
 
-        {/* Brand title, v2.0 badge & subtitle */}
+        {/* Brand title, v2 badge, subtitle & luxury progress hairline */}
         <div className="gl-splash-title mt-8 flex items-center justify-center gap-2.5">
-          <h1 className="text-2xl font-extrabold text-slate-900 sm:text-[28px] text-balance">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[29px] text-balance">
             دفتر حساب طلافروشی
           </h1>
-          <span className="inline-flex items-center rounded-lg bg-gradient-to-r from-[#fb8c00] to-[#f57c00] px-2.5 py-0.5 text-xs font-bold text-[#141920] shadow-sm shadow-amber-900/15">
+          <span className="gl-badge-shimmer inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-orange-600 px-3 py-0.5 text-xs font-extrabold text-white shadow-md shadow-orange-500/30">
             نسخه ۲
           </span>
         </div>
         <p className="gl-splash-sub mt-2.5 text-xs font-medium text-slate-600 sm:text-sm">
           حسابداری دقیق طلا، سکه، نقره، چک و صورتحساب
         </p>
+
+        {/* Sleek luxury hairline progress indicator */}
+        <div
+          aria-hidden="true"
+          className="gl-splash-bar-wrap mt-6 h-[3px] w-40 overflow-hidden rounded-full bg-orange-950/10 sm:w-48"
+        >
+          <div className="gl-splash-bar-fill h-full rounded-full bg-gradient-to-l from-amber-400 via-orange-500 to-orange-600" />
+        </div>
       </div>
     </div>
   );

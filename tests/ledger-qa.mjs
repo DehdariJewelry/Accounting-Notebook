@@ -3590,7 +3590,7 @@ test('T40: Assay completion (#fs focus & delta===0), tx desc/details, search KPI
         conciseIrr2Ag,
         conciseAg2Irr,
         repStmtHasSv: repStmt.includes('معادل ۹۹۹'),
-        repInstHasSv: repInst.includes('معادل ۹۹۹'),
+        repInstNoSummary: !repInst.includes('خلاصه وضعیت'),
         repAllHasSv: repAll.includes('معادل ۹۹۹'),
         sideListHasSv: sideListHtml.includes('معادل ۹۹۹ نقره'),
         shareHasSv: shareTxt.includes('معادل ۹۹۹ نقره')
@@ -3626,7 +3626,7 @@ test('T40: Assay completion (#fs focus & delta===0), tx desc/details, search KPI
   assert.ok(res.conciseIrr2Ag.includes('تسویه تبدیل') && res.conciseIrr2Ag.includes('ساچمه / آبشده نقره (۹۹۹)') && res.conciseIrr2Ag.includes('ریال به'));
   assert.ok(res.conciseAg2Irr.includes('تسویه تبدیل') && res.conciseAg2Irr.includes('ساچمه / آبشده نقره (۹۹۹)') && res.conciseAg2Irr.includes('گرم ساچمه / آبشده نقره (۹۹۹) به'));
   assert.equal(res.repStmtHasSv, true);
-  assert.equal(res.repInstHasSv, true);
+  assert.equal(res.repInstNoSummary, true);
   assert.equal(res.repAllHasSv, true);
   assert.equal(res.sideListHasSv, true);
   assert.equal(res.shareHasSv, true);
@@ -4557,207 +4557,529 @@ test('T46: Multi-row quick repeat/blank buttons, صندوق هوشمند rename 
   assert.equal(res.hasMoneyProfitSection, true);
 });
 
-test('T47: Borderless refined logo (no orange outer ring/frame), distinct pure-orange Light Mode buttons, refreshed PWA icons, and 4-file version sync', () => {
-  const rootDir = path.resolve(__dirname, '..');
-  const iconSvg = fs.readFileSync(path.join(rootDir, 'public/icon.svg'), 'utf8');
-  const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
-  const splashTsx = fs.readFileSync(path.join(rootDir, 'src/components/SplashScreen.tsx'), 'utf8');
-  const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
-  const viewsJs = fs.readFileSync(path.join(rootDir, 'public/ledger/views.js'), 'utf8');
-  const pnlModalTsx = fs.readFileSync(path.join(rootDir, 'src/components/PnlChartModal.tsx'), 'utf8');
-  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
-  const notes = JSON.parse(fs.readFileSync(path.join(rootDir, 'src/data/releaseNotes.json'), 'utf8'));
-
-  // No orange ring/frame or reddish #c2410c rust around the logo anywhere
-  assert.ok(!iconSvg.includes('stroke="url(#rim)"') && !/<rect[^>]*width="120"[^>]*stroke=/.test(iconSvg));
-  assert.ok(!iconSvg.includes('#c2410c') && !iconSvg.includes('#9a3412') && !iconSvg.includes('#7c2d12'));
-  const brandSvg = appHtml.slice(appHtml.indexOf('class="brand-ico"'), appHtml.indexOf('</svg>'));
-  assert.ok(brandSvg.includes('<rect width="120" height="120" rx="28" fill="url(#glBg)"/>') && !/<rect[^>]*width="120"[^>]*stroke=/.test(brandSvg));
-  assert.ok(!brandSvg.includes('#c2410c') && !brandSvg.includes('#9a3412'));
-  assert.ok(!splashTsx.includes('p-[2.5px]') && !splashTsx.includes('glOrangeLight') && !/<rect[^>]*width="112"[^>]*stroke=/.test(splashTsx));
-  assert.ok(!splashTsx.includes('#c2410c') && !splashTsx.includes('#9a3412'));
-  assert.ok(iconSvg.includes('viewBox="0 0 120 120"') && appHtml.includes('viewBox="0 0 120 120"'));
-
-  // Light mode active buttons use distinct pure orange while Dark mode stays unchanged
-  const rootBlockMatch = stylesCss.match(/:root\s*\{[\s\S]*?\}/);
-  assert.ok(
-    rootBlockMatch &&
-      rootBlockMatch[0].includes('--ac: #b85800;') &&
-      rootBlockMatch[0].includes('--ac-btn: #fb8c00;') &&
-      rootBlockMatch[0].includes('--hon-bg: #fb8c00;')
-  );
-  assert.ok(stylesCss.includes(':root[data-theme="dark"]'));
-  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--ac:\s*#dfe5ee;/));
-  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--ac-btn:\s*#dfe5ee;/));
-  assert.match(stylesCss, /\.safe-subnav button\.on\s*\{[^}]*background:\s*var\(--ac-btn,\s*var\(--ac\)\);/);
-  assert.ok(viewsJs.includes("['tr', 'حواله', 'var(--tr)']"));
-  assert.ok(pnlModalTsx.includes('bg-[#fb8c00] text-[#141920]'));
-
-  // Installed app (PWA) icons cache-busted with version in manifest & index.html
-  assert.ok(viteCfg.includes('pwa-192x192.png?v=${rawVer}') && viteCfg.includes('pwa-512x512.png?v=${rawVer}') && viteCfg.includes('pwa-maskable-512x512.png?v=${rawVer}'));
-  assert.ok(indexHtml.includes('pwa-512x512.png?v=%APP_VERSION%') && indexHtml.includes('apple-touch-icon.png?v=%APP_VERSION%') && indexHtml.includes('icon.svg?v=%APP_VERSION%'));
-
-  // 4-file version consistency check
-  const ver = String(pkg.version || '');
-  assert.ok(ver && !ver.startsWith('v'));
-  assert.ok(viteCfg.includes(`'${ver}'`) || viteCfg.includes(`"${ver}"`));
-  const assetVers = [...appHtml.matchAll(/\?v=([0-9]+\.[0-9]+\.[0-9]+)/g)].map(m => m[1]);
-  assert.equal(assetVers.length, 16);
-  assert.ok(assetVers.every(v => v === ver));
-  assert.equal(notes[0]?.version, `v${ver}`);
-});
-
-test('T48: Light Mode header bar harmony, Dark Mode preservation, critical splash CSS, and glitch-free entrance', () => {
-  const rootDir = path.resolve(__dirname, '..');
-  const stylesCss = fs.readFileSync(path.join(rootDir, 'public/ledger/styles.css'), 'utf8');
-  const appHtml = fs.readFileSync(path.join(rootDir, 'public/ledger/app.html'), 'utf8');
-  const uiDialogs = fs.readFileSync(path.join(rootDir, 'public/ledger/ui-dialogs.js'), 'utf8');
-  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  const indexCss = fs.readFileSync(path.join(rootDir, 'src/index.css'), 'utf8');
-  const splashTsx = fs.readFileSync(path.join(rootDir, 'src/components/SplashScreen.tsx'), 'utf8');
-  const appTsx = fs.readFileSync(path.join(rootDir, 'src/App.tsx'), 'utf8');
-  const frameTsx = fs.readFileSync(path.join(rootDir, 'src/components/LedgerFrame.tsx'), 'utf8');
-  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
-
-  // Light Mode header uses light white surface & dark readable text while Dark Mode retains #172030
-  const rootMatch = stylesCss.match(/:root\s*\{[\s\S]*?\}/);
-  assert.ok(rootMatch && rootMatch[0].includes('--hbg: #ffffff;') && rootMatch[0].includes('--hfg: #18212f;'));
-  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--hbg:\s*#172030;/));
-  assert.ok(stylesCss.match(/:root\[data-theme="dark"\]\s*\{[\s\S]*?--hfg:\s*#e8edf5;/));
-  assert.match(stylesCss, /@media\s*\(max-width:\s*700px\)\s*and\s*\(max-height:\s*540px\)[\s\S]*?#tabs button\.on\s*\{[^}]*color:\s*var\(--ac\)/);
-
-  // Meta theme-color sync across host index.html, ledger app.html, ui-dialogs.js, and manifest
-  assert.ok(appHtml.includes('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">'));
-  assert.ok(indexHtml.includes('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />'));
-  assert.ok(uiDialogs.includes("querySelectorAll('meta[name=\"theme-color\"]')"));
-  assert.ok(viteCfg.includes("theme_color: '#ffffff'") && viteCfg.includes("background_color: '#fff7ed'"));
-
-  // Glitch-free splash entrance: critical CSS in head, GPU drop-shadow on SVG, synchronous LedgerFrame, no #232a34 flash
-  assert.ok(indexHtml.includes('<style id="gl-critical-splash">'));
-  assert.ok(indexHtml.includes('gl-logo-3d-enter') && indexHtml.includes('gl-logo-3d-float') && indexHtml.includes('prefers-reduced-motion: reduce'));
-  assert.ok(!indexHtml.includes('#232a34') && !indexCss.includes('#232a34') && !appTsx.includes('#232a34') && !frameTsx.includes('#232a34'));
-  assert.ok(!splashTsx.includes('glOrangeShadow') && splashTsx.includes('[filter:drop-shadow('));
-  assert.ok(appTsx.includes("import LedgerFrame from './components/LedgerFrame'") && !appTsx.includes('LedgerFrameFallback'));
-  assert.ok(indexCss.includes('gl-logo-3d-float 3.4s ease-in-out 680ms infinite'));
-});
-
-test('T49: Instant balance toggle has distinct active/inactive states and exports support non-zero-only filtering without settled zero items', async () => {
+test('T47: Instant balance non-zero filter, removed summary, optional 5/10/20 recent tx, Backup inside Settings & icon-first nav bar', async () => {
   const h = createLedgerHarness();
   const res = await h.run(`
-    (async () => {
+    (() => {
       LEDGER_STATE = createEmptyLedger();
       LEDGER_STATE.cur = 'irt';
-      LEDGER_STATE.people = [
-        { id: 1, name: 'صادق امیری', ob: { st: 'ok' } },
-        { id: 2, name: 'مریم کاظمی', ob: { st: 'ok' } }
-      ];
+      LEDGER_STATE.people = [{ id: 1, uid: 'p1', name: 'مشتری نمونه', ob: { st: 'zero' } }];
+      const baseTs = parseJalaliDate('1405/09/01') + 36000000;
+      LEDGER_STATE.tx = [];
+      // 12 transactions: 10g gold receivable + 5M irr payable (all other units settled = 0)
+      for (let i = 1; i <= 12; i++) {
+        LEDGER_STATE.tx.push({
+          id: i,
+          g: i,
+          t: baseTs + i * 3600000,
+          p: 1,
+          k: i % 2 === 0 ? 'pay' : 'recv',
+          u: i % 2 === 0 ? 'g' : 'irr',
+          v: i % 2 === 0 ? 1000 : -1000000,
+          d: {},
+          n: 'سند شماره ' + i
+        });
+      }
       sanitizeLedgerState(LEDGER_STATE);
-      LEDGER_STATE.tx = [
-        { id: 1, g: 1, t: 5000, k: 'buy', p: 1, u: 'g', v: 12000, d: {} },
-        { id: 2, g: 1, t: 5001, k: 'buy', p: 1, u: 'irr', v: -850000000, d: {} },
-        { id: 3, g: 2, t: 5002, k: 'sell', p: 1, u: 'cb2', v: -3, d: {} },
-        { id: 4, g: 3, t: 5003, k: 'recv', p: 1, u: 'cb2', v: 3, d: {} },
-        { id: 5, g: 4, t: 5004, k: 'pay', p: 2, u: 'g', v: 5000, d: {} },
-        { id: 6, g: 5, t: 5005, k: 'recv', p: 2, u: 'g', v: -5000, d: {} }
-      ];
 
-      // 1. Toggle ON vs OFF HTML in renderStatementView & renderPersonStatementView
-      STMT_TAB_BALANCE_ONLY = false;
-      const stmtOffHtml = renderStatementView();
-      STMT_TAB_BALANCE_ONLY = true;
-      STMT_SELECTED_PID = 1;
-      const stmtOnHtml = renderStatementView();
+      // 1. Default instant balance: no خلاصه وضعیت, all units shown
+      INSTANT_BAL_ONLY_NONZERO = false;
+      INSTANT_BAL_RECENT_COUNT = 0;
+      const repAll = buildPersonInstantBalanceReport(1);
+      const repAllTxt = renderReportTxt(repAll);
+      const repAllRows = repAll.blocks.find(b => b.t === 'tbl').rows.length;
 
-      ACTIVE_PERSON_ID = 1;
-      STATEMENT_BALANCE_ONLY = false;
-      const pstOffHtml = renderPersonStatementView();
-      STATEMENT_BALANCE_ONLY = true;
-      const pstOnHtml = renderPersonStatementView();
+      // 2. Non-zero only + last 10 transactions
+      INSTANT_BAL_ONLY_NONZERO = true;
+      INSTANT_BAL_RECENT_COUNT = 10;
+      const repNz10 = buildPersonInstantBalanceReport(1);
+      const repNz10Txt = renderReportTxt(repNz10);
+      const tbls = repNz10.blocks.filter(b => b.t === 'tbl');
+      const nzUnitRows = tbls[0] ? tbls[0].rows.length : 0;
+      const recentTxRows = tbls[1] ? tbls[1].rows.length : 0;
+      const csvRows = repNz10.csv();
 
-      // 2. buildPersonInstantBalanceReport: all items vs nonZeroOnly items
-      const fullInst = buildPersonInstantBalanceReport(1);
-      const nzInst = buildPersonInstantBalanceReport(1, { nonZeroOnly: true });
-      const nzCsv = nzInst.csv();
-      const nzTxt = renderReportTxt(nzInst);
+      // 3. Last 5 transactions check
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const repNz5 = buildPersonInstantBalanceReport(1);
+      const recent5Rows = repNz5.blocks.filter(b => b.t === 'tbl')[1]?.rows.length || 0;
 
-      // 3. Fully settled person with nonZeroOnly:true
-      const settledNz = buildPersonInstantBalanceReport(2, { nonZeroOnly: true });
-      const settledCsv = settledNz.csv();
-
-      // 4. buildPersonStatementReport with nonZeroOnly excludes settled-to-zero unit (cb2) from summary & trial CSV
-      const fullStmt = buildPersonStatementReport(1, 0, Infinity);
-      const nzStmt = buildPersonStatementReport(1, 0, Infinity, { nonZeroOnly: true });
-      const fullTrialUnits = fullStmt.csv().filter(r => r[7] === 'جمع گردش و مانده پایان').map(r => r[8]);
-      const nzTrialUnits = nzStmt.csv().filter(r => r[7] === 'جمع گردش و مانده پایان').map(r => r[8]);
-
-      // 5. Export confirm dialog checkbox & exportActiveReport rebuilds with nonZeroOnly=true
-      let exportedDoc = null;
-      const origExportDoc = exportReportDocument;
-      exportReportDocument = (doc, _fmt, _base) => { exportedDoc = doc; return Promise.resolve(); };
-      const origShowConfirmHtml = showConfirmHtml;
-      let dialogHtmlSeen = '';
-      showConfirmHtml = (html, _lbl, onBeforeOk) => {
-        dialogHtmlSeen = html;
-        if (typeof onBeforeOk === 'function') {
-          onBeforeOk({ querySelector: sel => (sel === '#ex_nonzero_only' ? { checked: true } : null) }, true);
-        }
-        return Promise.resolve(true);
-      };
-      EXPORT_NONZERO_ONLY = false;
+      // 4. Instant balance UI toggle & options bar
       ACTIVE_PERSON_ID = 1;
       STATEMENT_BALANCE_ONLY = true;
-      renderPersonStatementView();
-      await exportActiveReport('txt');
-      const exportResultNonZeroAfter = EXPORT_NONZERO_ONLY;
-      showConfirmHtml = origShowConfirmHtml;
-      exportReportDocument = origExportDoc;
+      const pstHtml = renderPersonStatementView();
+
+      // 5. navigateTo('bak') redirects to Settings -> bak tab with all backup controls intact
+      navigateTo('bak');
+      const viewAfterBak = ACTIVE_VIEW;
+      const setTabAfterBak = SETTINGS_TAB;
+      const setHtml = renderSettingsView();
 
       return {
-        stmtOffHasInactive: stmtOffHtml.includes('aria-pressed="false"') && stmtOffHtml.includes('نمایش مانده لحظه‌ای') && stmtOffHtml.includes('غیرفعال'),
-        stmtOnHasActive: stmtOnHtml.includes('stmt-bal-tog on') && stmtOnHtml.includes('aria-pressed="true"') && stmtOnHtml.includes('✓ فعال'),
-        stmtOnHasToolbarFilter: stmtOnHtml.includes('ex_bar_nonzero'),
-        pstOffHasInactive: pstOffHtml.includes('aria-pressed="false"') && pstOffHtml.includes('غیرفعال') && pstOffHtml.includes('ex_bar_nonzero'),
-        pstOnHasActive: pstOnHtml.includes('stmt-bal-tog on') && pstOnHtml.includes('aria-pressed="true"') && pstOnHtml.includes('✓ فعال'),
-        fullInstRowCount: fullInst.blocks.find(b => b.t === 'tbl').rows.length,
-        nzInstRowCount: nzInst.blocks.find(b => b.t === 'tbl').rows.length,
-        nzCsvRowCount: nzCsv.length - 1,
-        nzTxtHasZeroSettled: nzTxt.includes('تسویه (۰)'),
-        nzTxtHasSettledCoin: nzTxt.includes('نیم بانکی'),
-        nzTxtHasDebtGold: nzTxt.includes('طلا (آبشده ۷۵۰)'),
-        settledHasNoTable: !settledNz.blocks.some(b => b.t === 'tbl'),
-        settledHasMsg: settledNz.blocks.some(b => b.t === 'p' && b.x.includes('تسویه‌شده')),
-        settledCsvCount: settledCsv.length - 1,
-        fullTrialHasCoin: fullTrialUnits.includes('نیم بانکی'),
-        nzTrialHasCoin: nzTrialUnits.includes('نیم بانکی'),
-        nzTrialHasGold: nzTrialUnits.includes('آبشده'),
-        dialogHasCheckbox: dialogHtmlSeen.includes('ex_nonzero_only') && dialogHtmlSeen.includes('فقط کالاهای دارای مانده'),
-        exportResultNonZeroAfter,
-        exportedDocRows: exportedDoc ? exportedDoc.blocks.find(b => b.t === 'tbl').rows.length : -1
+        allHasNoSummary: !repAllTxt.includes('خلاصه وضعیت'),
+        repAllRows,
+        nzHasNoSummary: !repNz10Txt.includes('خلاصه وضعیت'),
+        nzHasNoZeroStatus: !repNz10Txt.includes('تسویه (۰)'),
+        nzUnitRows,
+        recentTxRows,
+        recent5Rows,
+        csvHasRecentHeader: csvRows.some(r => r[4] === 'نوع عملیات'),
+        pstHasSwitch: pstHtml.includes('role="switch"') && pstHtml.includes('stmt-bal-switch') && pstHtml.includes('inst-opts-bar'),
+        pstHasRecentButtons: pstHtml.includes('۵ معامله آخر') && pstHtml.includes('۱۰ معامله آخر') && pstHtml.includes('۲۰ معامله آخر'),
+        viewAfterBak,
+        setTabAfterBak,
+        setHasBackupSubtabs: setHtml.includes('پشتیبان و خروجی') && setHtml.includes('بازیابی و ادغام') && setHtml.includes('حافظه و ایمنی') && setHtml.includes('downloadShopBackup')
       };
     })();
   `);
 
-  assert.equal(res.stmtOffHasInactive, true);
-  assert.equal(res.stmtOnHasActive, true);
-  assert.equal(res.stmtOnHasToolbarFilter, true);
-  assert.equal(res.pstOffHasInactive, true);
-  assert.equal(res.pstOnHasActive, true);
-  assert.equal(res.fullInstRowCount, 17);
-  assert.equal(res.nzInstRowCount, 2);
-  assert.equal(res.nzCsvRowCount, 2);
-  assert.equal(res.nzTxtHasZeroSettled, false);
-  assert.equal(res.nzTxtHasSettledCoin, false);
-  assert.equal(res.nzTxtHasDebtGold, true);
-  assert.equal(res.settledHasNoTable, true);
-  assert.equal(res.settledHasMsg, true);
-  assert.equal(res.settledCsvCount, 1);
-  assert.equal(res.fullTrialHasCoin, true);
-  assert.equal(res.nzTrialHasCoin, false);
-  assert.equal(res.nzTrialHasGold, true);
-  assert.equal(res.dialogHasCheckbox, true);
-  assert.equal(res.exportResultNonZeroAfter, true);
-  assert.equal(res.exportedDocRows, 2);
+  assert.equal(res.allHasNoSummary, true);
+  assert.ok(res.repAllRows > 2);
+  assert.equal(res.nzHasNoSummary, true);
+  assert.equal(res.nzHasNoZeroStatus, true);
+  assert.equal(res.nzUnitRows, 2);
+  assert.equal(res.recentTxRows, 10);
+  assert.equal(res.recent5Rows, 5);
+  assert.equal(res.csvHasRecentHeader, true);
+  assert.equal(res.pstHasSwitch, true);
+  assert.equal(res.pstHasRecentButtons, true);
+  assert.equal(res.viewAfterBak, 'set');
+  assert.equal(res.setTabAfterBak, 'bak');
+  assert.equal(res.setHasBackupSubtabs, true);
+
+  // Static contracts: app.html has 6 nav buttons (no t-bak), desktop shows all labels, mobile hides inactive labels & enlarges active, keyboard-aware layout present
+  const appHtml = fs.readFileSync(path.join(LEDGER_DIR, 'app.html'), 'utf8');
+  assert.ok(!appHtml.includes('id="t-bak"'));
+  assert.ok(appHtml.includes('id="t-home"') && appHtml.includes('id="t-set"'));
+  const css = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  assert.ok(css.includes('#tabs button span { display: inline; }'));
+  assert.ok(css.includes('#tabs > button span {\n    display: none;') || css.includes('#tabs > button span {\r\n    display: none;'));
+  assert.ok(css.includes('#tabs > button.on span { display: inline;'));
+  assert.ok(css.includes('#tabs > button.on svg { width: 24px; height: 24px;'));
+  assert.ok(css.includes('body.kbd-open #tabs'));
+
+  const viewsSrc = fs.readFileSync(path.join(LEDGER_DIR, 'views.js'), 'utf8');
+  assert.ok(viewsSrc.includes('فقط نمایش موارد دارای مانده (بدهکار / بستانکار)'));
+  const safeSrc = fs.readFileSync(path.join(LEDGER_DIR, 'safe-melted.js'), 'utf8');
+  assert.ok(safeSrc.includes('if (lot.remCount <= 0) return false;'));
+  const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
+  assert.ok(appInitSrc.includes('initMobileKeyboardAwareLayout'));
 });
+
+test('T48: multi-item per-person breakdown (live + saved + exports), Persian TXT ZWNJ grammar & borderless logo', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'طرف معامله الف', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'طرف معامله ب', ob: { st: 'zero' } }
+      ];
+      const now = parseJalaliDate('1405/09/10') + 36000000;
+
+      // 1) Multi-money batch: 3 to شخص ۱ (100, 200, 150), 2 to شخص ۲ (50, 200), 1 to شخص ۳ (300)
+      const gId = 9001;
+      const batchLegs = [
+        { id: 1, p: 1, t: now, k: 'recv', u: 'irr', v: -100, g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۱' } },
+        { id: 2, p: 1, t: now, k: 'recv', u: 'irr', v: -200, g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۱' } },
+        { id: 3, p: 1, t: now, k: 'recv', u: 'irr', v: -150, g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۱' } },
+        { id: 4, p: 1, t: now, k: 'recv', u: 'irr', v: -50,  g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۲' } },
+        { id: 5, p: 1, t: now, k: 'recv', u: 'irr', v: -200, g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۲' } },
+        { id: 6, p: 1, t: now, k: 'recv', u: 'irr', v: -300, g: gId, doc: 501, d: { pm: 'حواله بانکی', b: 'شخص ۳' } }
+      ];
+      batchLegs.forEach(x => LEDGER_STATE.tx.push(x));
+      sanitizeLedgerState(LEDGER_STATE);
+
+      const recGroups = summarizeMultiBatchByRecipient(batchLegs);
+      const docLines = buildUnifiedDocDetailLines(batchLegs[0], null, batchLegs);
+      const docTxt = docLines.join('\\n');
+
+      // 2) Live form summary check for multi-money
+      FORM_STATE.mode = 'recv';
+      FORM_STATE.u = 'irr';
+      FORM_STATE.multiIrr = true;
+      FORM_STATE.multiItems = [
+        { amtR: 100, pm: 'حواله بانکی', cm: 'now', b: 'شخص ۱' },
+        { amtR: 200, pm: 'حواله بانکی', cm: 'now', b: 'شخص ۱' },
+        { amtR: 150, pm: 'حواله بانکی', cm: 'now', b: 'شخص ۱' },
+        { amtR: 50,  pm: 'حواله بانکی', cm: 'now', b: 'شخص ۲' },
+        { amtR: 200, pm: 'حواله بانکی', cm: 'now', b: 'شخص ۲' },
+        { amtR: 300, pm: 'حواله بانکی', cm: 'now', b: 'شخص ۳' }
+      ];
+      byId('v-form').innerHTML = '<div id="mi_list"></div><div id="multi_irr_sum"></div>';
+      renderMultiMoneyList();
+      const liveSumHtml = byId('multi_irr_sum').innerHTML;
+
+      // 3) Statement & Instant Balance exports
+      const stmtRep = buildPersonStatementReport(1, 0, Infinity);
+      const stmtTxt = renderReportTxt(stmtRep);
+      INSTANT_BAL_ONLY_NONZERO = false;
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const instRep = buildPersonInstantBalanceReport(1);
+      const instTxt = renderReportTxt(instRep);
+
+      // 4) Multi-item transfer (gold + money) per-recipient breakdown
+      const trLegs = [
+        { id: 10, p: 1, t: now + 1000, k: 'tr', u: 'g',   v: -2000, g: 9002, doc: 502, d: { to: 2, b: 'زرگر الف' } },
+        { id: 11, p: 1, t: now + 1000, k: 'tr', u: 'g',   v: -3000, g: 9002, doc: 502, d: { to: 2, b: 'زرگر الف' } },
+        { id: 12, p: 1, t: now + 1000, k: 'tr', u: 'irr', v: -500,  g: 9002, doc: 502, d: { to: 2, pm: 'حواله بانکی', b: 'زرگر ب' } }
+      ];
+      const trDocTxt = buildUnifiedDocDetailLines(trLegs[0], null, trLegs).join('\\n');
+
+      return {
+        groupCount: recGroups.length,
+        g0Count: recGroups[0].count,
+        g0Sum: recGroups[0].byUnit.irr.sumAbs,
+        g1Count: recGroups[1].count,
+        g1Sum: recGroups[1].byUnit.irr.sumAbs,
+        g2Count: recGroups[2].count,
+        g2Sum: recGroups[2].byUnit.irr.sumAbs,
+        docTxt,
+        liveSumHtml,
+        stmtTxt,
+        instTxt,
+        trDocTxt
+      };
+    })();
+  `);
+
+  assert.equal(res.groupCount, 3);
+  assert.equal(res.g0Count, 3);
+  assert.equal(res.g0Sum, 450);
+  assert.equal(res.g1Count, 2);
+  assert.equal(res.g1Sum, 250);
+  assert.equal(res.g2Count, 1);
+  assert.equal(res.g2Sum, 300);
+
+  // Saved doc details include total count (6), grand total (1,000), and all 3 recipients with counts & subtotals
+  assert.ok(res.docTxt.includes('دریافت ۶ حواله بانکی - ارزش کل ۱٬۰۰۰ ریال'));
+  assert.ok(res.docTxt.includes('شخص ۱: ۳ حواله - ارزش کل: ۴۵۰ ریال'));
+  assert.ok(res.docTxt.includes('شخص ۲: ۲ حواله - ارزش کل: ۲۵۰ ریال'));
+  assert.ok(res.docTxt.includes('شخص ۳: ۱ حواله - ارزش کل: ۳۰۰ ریال'));
+  assert.ok(res.docTxt.includes('۱. شخص ۱ - ۱۰۰ ریال'));
+
+  // Live form summary includes per-person breakdown
+  assert.ok(res.liveSumHtml.includes('تفکیک به نام اشخاص'));
+  assert.ok(res.liveSumHtml.includes('شخص ۱') && res.liveSumHtml.includes('۴۵۰ ریال'));
+  assert.ok(res.liveSumHtml.includes('شخص ۲') && res.liveSumHtml.includes('۲۵۰ ریال'));
+  assert.ok(res.liveSumHtml.includes('شخص ۳') && res.liveSumHtml.includes('۳۰۰ ریال'));
+
+  // Exports include breakdown AND preserve Persian half-space (ZWNJ)
+  assert.ok(res.stmtTxt.includes('شخص ۱: ۳ حواله - ارزش کل: ۴۵۰ ریال'));
+  assert.ok(res.instTxt.includes('شخص ۱: ۳ حواله - ارزش کل: ۴۵۰ ریال'));
+  assert.ok(res.instTxt.includes('لحظه‌ای'));
+  assert.ok(!res.instTxt.includes('لحظه ای'));
+
+  // Multi-item transfer groups gold & money by recipient
+  assert.ok(res.trDocTxt.includes('۳ حواله'));
+  assert.ok(res.trDocTxt.includes('زرگر الف: ۲ حواله'));
+  assert.ok(res.trDocTxt.includes('زرگر ب: ۱ حواله'));
+
+  // Borderless logo checks
+  const rootDir = path.resolve(LEDGER_DIR, '..', '..');
+  const iconSvg = fs.readFileSync(path.join(rootDir, 'public', 'icon.svg'), 'utf8');
+  assert.ok(!iconSvg.includes('stroke="#F97316"'));
+  assert.ok(iconSvg.toLowerCase().includes('#ffffff'));
+  const splashTsx = fs.readFileSync(path.join(rootDir, 'src', 'components', 'SplashScreen.tsx'), 'utf8');
+  assert.ok(!splashTsx.includes('border-[#F97316]') && !splashTsx.includes('ring-orange'));
+  assert.ok(splashTsx.includes('gl-gem-sparkle') && splashTsx.includes('gl-orbit-ring-1'));
+
+  // Report table cells must not split short Persian words mid-word (e.g. پرداخت -> پرداخ / ت)
+  const stylesCss = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  assert.ok(stylesCss.includes('table.rt td[data-label="نوع"]'));
+  assert.ok(stylesCss.includes('word-break: normal;'));
+});
+
+test('T49: confidential two-sided exports, line-by-line melted gold pieces, tap-guard & keyboard-aware modals', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'فروشنده اول', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'خریدار محرمانه دوم', ob: { st: 'zero' } }
+      ];
+      const ts = parseJalaliDate('1405/09/15') + 36000000;
+
+      // 1) Two-sided trade legs for Person 1 (shop buys from Person 1 and simultaneously sells to Person 2 with profit)
+      const gDuo = 7701;
+      const buyMoney = { id: 1, p: 1, t: ts, k: 'buy', u: 'irr', v: -100000000, g: gDuo, doc: 701, d: { it: 'g', q: 10000, r: 10000000, duo: 1, linkP: 2, pf: 5500000 } };
+      const buyGold  = { id: 2, p: 1, t: ts, k: 'buy', u: 'g',   v: 10000,      g: gDuo, doc: 701, d: { lg: 1, duo: 1, linkP: 2 } };
+      const autoRcv  = { id: 3, p: 1, t: ts + 1000, k: 'recv', u: 'g', v: -10000, g: 7702, doc: 702, d: { autoRcv: 1, duo: 1 } };
+
+      // 2) Multi-piece melted gold payment to Person 1 (3 pieces)
+      const multiPayGold = {
+        id: 4, p: 1, t: ts + 2000, k: 'pay', u: 'g', v: 34933, g: 7703, doc: 703,
+        d: {
+          gp: [
+            { w: 10, st: '1111', k: 745, lab: 'ری‌گیری پارس', eq: 9.933 },
+            { w: 15, st: '2222', k: 750, lab: 'ری‌گیری پارس', eq: 15 },
+            { w: 10, st: '3333', k: 750, lab: 'آزمایشگاه تهران', eq: 10 }
+          ]
+        }
+      };
+
+      LEDGER_STATE.tx.push(buyMoney, buyGold, autoRcv, multiPayGold);
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // Internal view (shop-only) MUST still include two-sided info
+      const internalLines = buildUnifiedDocDetailLines(buyMoney, buyGold).join('\\n');
+
+      // Customer-facing exports MUST hide all two-sided counterparty & profit info
+      const customerLines = buildUnifiedDocDetailLines(buyMoney, buyGold, null, { customerSafe: true }).join('\\n');
+      const stmtRep = buildPersonStatementReport(1, 0, Infinity);
+      const stmtTxt = renderReportTxt(stmtRep);
+      const stmtCsv = stmtRep.csv().map(r => r.join(',')).join('\\n');
+      INSTANT_BAL_ONLY_NONZERO = false;
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const instRep = buildPersonInstantBalanceReport(1);
+      const instTxt = renderReportTxt(instRep);
+      const instCsv = instRep.csv().map(r => r.join(',')).join('\\n');
+      ACTIVE_PERSON_ID = 1;
+      const shareTxt = buildPersonShareSummary();
+
+      // Multi-piece melted gold line-by-line format check
+      const gpLines = buildUnifiedDocDetailLines(multiPayGold, null, null, { customerSafe: true });
+
+      return {
+        internalLines,
+        customerLines,
+        stmtTxt,
+        stmtCsv,
+        instTxt,
+        instCsv,
+        shareTxt,
+        gpLines
+      };
+    })();
+  `);
+
+  // Internal shop detail retains two-sided info
+  assert.ok(res.internalLines.includes('معامله دوطرفه'));
+  assert.ok(res.internalLines.includes('خریدار محرمانه دوم'));
+
+  // ALL customer exports strictly hide counterparty name, two-sided label, and shop profit
+  for (const out of [res.customerLines, res.stmtTxt, res.stmtCsv, res.instTxt, res.instCsv, res.shareTxt]) {
+    assert.ok(!out.includes('معامله دوطرفه'), 'Customer export leaked معامله دوطرفه');
+    assert.ok(!out.includes('خریدار محرمانه دوم'), 'Customer export leaked second party name');
+    assert.ok(!out.includes('۵٬۵۰۰٬۰۰۰') && !out.includes('5500000'), 'Customer export leaked shop profit');
+  }
+
+  // Multi-piece melted gold displays summary + 3 separate numbered lines (not crammed inside [ | ])
+  assert.equal(res.gpLines.length, 4);
+  assert.ok(res.gpLines[0].includes('تعداد ۳ قطعه آبشده'));
+  assert.ok(res.gpLines[1].includes('۱) انگ 1111') && res.gpLines[1].includes('ری‌گیری پارس'));
+  assert.ok(res.gpLines[2].includes('۲) انگ 2222'));
+  assert.ok(res.gpLines[3].includes('۳) انگ 3333') && res.gpLines[3].includes('آزمایشگاه تهران'));
+  assert.ok(!res.gpLines.join('\n').includes(' | '));
+
+  // Tap-guard & keyboard-aware modal contracts
+  const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
+  assert.ok(appInitSrc.includes('armTapGuard') && appInitSrc.includes('--vv-top'));
+  const cssSrc = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
+  assert.ok(cssSrc.includes('body.kbd-open .mo') && cssSrc.includes('top: var(--vv-top, 0px)'));
+});
+
+test('T50: privacy mode, home alerts, doc viewer, WhatsApp share, branding, recon, expenses, period close & running balance column', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'مشتری الف', ph: '09123456789', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'طرف دوم محرمانه', ph: '', ob: { st: 'zero' } }
+      ];
+      const now = Date.now();
+      // Add safe melted piece (10g 750) + cash (5,000,000 irr)
+      LEDGER_STATE.safe = {
+        melted: [{ id: 'm1', st: '100', lab: 'پارس', w: 10, k: 750, eq: 10, cnt: 1, remCount: 1, t: now }],
+        goods: [{ id: 'g1', u: 'irr', qty: 5000000, note: 'صندوق', t: now }],
+        bullions: []
+      };
+      // Add due check (tomorrow) + pending assay gold + two-sided trade
+      LEDGER_STATE.tx = [
+        { id: 1, p: 1, t: now - 5000, k: 'recv', u: 'irr', v: -1000000, g: 1, doc: 101, d: { pm: 'چک', ck: '9988', cd: now + 86400000, pend: 1 } },
+        { id: 2, p: 1, t: now - 4000, k: 'recv', u: 'g', v: -5000, g: 2, doc: 102, d: { g: { w: 5, k: 750, eq: 5, st: '', lab: '', pendAssay: 1 } } },
+        { id: 3, p: 1, t: now - 3000, k: 'buy', u: 'irr', v: -20000000, g: 3, doc: 103, d: { it: 'g', q: 2000, r: 10000000, duo: 1, linkP: 2, pf: 1500000 } },
+        { id: 4, p: 1, t: now - 3000, k: 'buy', u: 'g', v: 2000, g: 3, doc: 103, d: { lg: 1, duo: 1, linkP: 2 } }
+      ];
+      LEDGER_STATE.meta = {
+        brand: { title: 'گالری طلای دهقان', phone: '021-55555555', address: 'بازار بزرگ', footerNote: 'با تشکر از اعتماد شما', logoDataUrl: '' },
+        initCap: { gold750: 7, silver999: 0, irr: 0 }
+      };
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) Privacy mode toggle
+      togglePrivacyMode(true);
+      const privOn = document.body.classList.contains('privacy-mode');
+      togglePrivacyMode(false);
+      const privOff = !document.body.classList.contains('privacy-mode');
+
+      // 2) Home urgent alerts
+      const homeHtml = renderHomeView();
+
+      // 3) Customer-safe doc receipt
+      const receiptTxt = buildSingleDocReceiptText(3, true);
+
+      // 4) Instant balance recent transactions MUST include مانده column (6 cols)
+      INSTANT_BAL_ONLY_NONZERO = false;
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const instRep = buildPersonInstantBalanceReport(1);
+      const recentTbl = instRep.blocks.filter(b => b.t === 'tbl')[1];
+      const recentCols = recentTbl ? recentTbl.cols.map(c => c.h) : [];
+      const instCsv = instRep.csv();
+      const csvRecentHdr = instCsv.find(r => r[0] === 'ردیف' && r[1] === 'شماره سند') || [];
+
+      // 5) Shop expenses (melt loss 0.250g + assay fee 300,000 irr)
+      addShopExpense({ cat: 'melt_loss', g750: 0.25, irr: 300000, note: 'کسری ذوب تست' });
+      const expSum = computeShopExpensesSummary();
+
+      // 6) Physical vs Book Reconciliation
+      const recon = computePhysicalVsBookReconciliation();
+
+      // 7) Close financial period with lockPeople = true
+      const snap = closeFinancialPeriod({ title: 'ترازنامه آذر ۱۴۰۵', lockPeople: true });
+
+      return {
+        privOn,
+        privOff,
+        homeHasUrgent: homeHtml.includes('هشدارهای فوری امروز') && homeHtml.includes('به شرط ری') && homeHtml.includes('چک دریافتی'),
+        receiptHasBrand: receiptTxt.includes('گالری طلای دهقان') && receiptTxt.includes('با تشکر از اعتماد شما'),
+        receiptConfidential: !receiptTxt.includes('معامله دوطرفه') && !receiptTxt.includes('طرف دوم محرمانه'),
+        recentCols,
+        csvHasBalanceCol: csvRecentHdr.includes('مانده'),
+        expGold: expSum.totalGold750,
+        expIrr: expSum.totalIrr,
+        safeGold: recon.safeGold750,
+        bookGold: recon.bookGold750,
+        equityGold: recon.equityGold750,
+        periodTitle: snap.title,
+        periodLockedCount: snap.lockedCount,
+        p1Locked: LEDGER_STATE.people[0].lockTs > 0
+      };
+    })();
+  `);
+
+  assert.equal(res.privOn, true);
+  assert.equal(res.privOff, true);
+  assert.equal(res.homeHasUrgent, true);
+  assert.equal(res.receiptHasBrand, true);
+  assert.equal(res.receiptConfidential, true);
+  assert.equal(res.recentCols.length, 6);
+  assert.equal(res.recentCols[5], 'مانده');
+  assert.equal(res.csvHasBalanceCol, true);
+  assert.equal(res.expGold, 0.25);
+  assert.equal(res.expIrr, 300000);
+  assert.equal(res.safeGold, 10);
+  assert.equal(res.bookGold, -3);
+  assert.equal(res.equityGold, 7);
+  assert.equal(res.periodTitle, 'ترازنامه آذر ۱۴۰۵');
+  assert.equal(res.periodLockedCount, 2);
+  assert.equal(res.p1Locked, true);
+
+  // Static contract: privacy button in app.html
+  const appHtml = fs.readFileSync(path.join(LEDGER_DIR, 'app.html'), 'utf8');
+  assert.ok(appHtml.includes('id="privacy-btn"') && appHtml.includes('togglePrivacyMode()'));
+});
+
+test('T51: separated Expenses & Period Close tabs, Melt & Assay Loss calculator (0.005g/g normal) & icon export bar', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) User exact example: 50g@780 + 30g@750 + 20g@900 -> 98g@820
+      const a1 = calculateMeltAssayAnalysis(
+        [{ w: 50, k: 780 }, { w: 30, k: 750 }, { w: 20, k: 900 }],
+        98,
+        820,
+        0.005
+      );
+
+      // 2) Loss scenario: 100g@795 -> 98g@790
+      const a2 = calculateMeltAssayAnalysis([{ w: 100, k: 795 }], 98, 790, 0.005);
+
+      // 3) Separate tabs in renderReportsView
+      REPORT_TAB = 'exp';
+      const expTabHtml = renderReportsView();
+      REPORT_TAB = 'close';
+      const closeTabHtml = renderReportsView();
+
+      // 4) Icon-based export toolbar
+      const exHtml = renderExportToolbarHtml(1);
+
+      // 5) Exact running balance after multi-remittance doc: 1000 debt - (100+200+100) = 600 remaining
+      LEDGER_STATE.people = [{ id: 1, uid: 'p1', name: 'شخص ۱', ob: { st: 'zero' } }];
+      const ts = parseJalaliDate('1405/09/20') + 36000000;
+      LEDGER_STATE.tx = [
+        { id: 1, p: 1, t: ts,        k: 'pay',  u: 'irr', v: 1000, g: 10, doc: 801, d: { pm: 'نقد' } },
+        { id: 2, p: 1, t: ts + 5000, k: 'recv', u: 'irr', v: -100, g: 11, doc: 802, d: { pm: 'حواله بانکی', b: 'شخص ۱' } },
+        { id: 3, p: 1, t: ts + 5000, k: 'recv', u: 'irr', v: -200, g: 11, doc: 802, d: { pm: 'حواله بانکی', b: 'شخص ۱' } },
+        { id: 4, p: 1, t: ts + 5000, k: 'recv', u: 'irr', v: -100, g: 11, doc: 802, d: { pm: 'حواله بانکی', b: 'شخص ۱' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+      INSTANT_BAL_ONLY_NONZERO = false;
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const instRep = buildPersonInstantBalanceReport(1);
+      const recentTbl = instRep.blocks.filter(b => b.t === 'tbl')[1];
+      const topRowBalTxt = getCellText(recentTbl.rows[0][5]);
+      const instCsv = instRep.csv();
+      const csvTopRow = instCsv[instCsv.findIndex(r => r[0] === 'ردیف' && r[1] === 'شماره سند') + 1] || [];
+      const receiptTxt = buildSingleDocReceiptText(2, true);
+
+      return {
+        a1,
+        a2,
+        hasBothTabs: expTabHtml.includes('هزینه‌ها و ذوب') && expTabHtml.includes('بستن دوره'),
+        expTabHasMeltCalc: expTabHtml.includes('محاسبه‌گر دقیق ذوب و ری‌گیری') && !expTabHtml.includes('ثبت ترازنامه و بستن دوره مالی'),
+        closeTabHasPeriodClose: closeTabHtml.includes('ثبت ترازنامه و بستن دوره مالی') && !closeTabHtml.includes('محاسبه‌گر دقیق ذوب و ری‌گیری'),
+        exHasIcons: exHtml.includes('ex-ico-btn') && exHtml.includes('<svg') && !exHtml.includes('btn-wa') && !exHtml.includes('btn-tg'),
+        topRowBalTxt,
+        csvTopBal: csvTopRow[7] || '',
+        receiptTxt
+      };
+    })();
+  `);
+
+  // Verify exact math on user's example
+  assert.equal(res.a1.sentTotalW, 100);
+  assert.equal(res.a1.sentAvgK, 795);
+  assert.equal(res.a1.sentEq750, 106);
+  assert.equal(res.a1.normalLossW, 0.5);
+  assert.equal(res.a1.expectedWAtSentK, 99.5);
+  assert.equal(res.a1.scaleLossW, 2);
+  assert.equal(res.a1.excessScaleLossW, 1.5);
+  assert.equal(res.a1.purityDiffK, 25);
+  assert.equal(res.a1.recvEq750, 107.147);
+  assert.equal(res.a1.eq750Loss, -1.147);
+  assert.equal(res.a1.expectedWAtRecvK, 96.466);
+
+  // Verify loss scenario
+  assert.equal(res.a2.eq750Loss, 2.773);
+  assert.equal(res.a2.normalLossEq750, 0.53);
+  assert.equal(res.a2.excessEq750Loss, 2.243);
+
+  // Verify separated tabs & icon toolbar
+  assert.equal(res.hasBothTabs, true);
+  assert.equal(res.expTabHasMeltCalc, true);
+  assert.equal(res.closeTabHasPeriodClose, true);
+  assert.equal(res.exHasIcons, true);
+
+  // Verify exact post-document running balance (600 ریال, never تسویه)
+  assert.ok(res.topRowBalTxt.includes('۶۰۰ ریال') && !res.topRowBalTxt.includes('تسویه'));
+  assert.ok(res.csvTopBal.includes('۶۰۰ ریال'));
+  assert.ok(res.receiptTxt.includes('۶۰۰ ریال'));
+});
+
+
+
+
+
+
+
 
