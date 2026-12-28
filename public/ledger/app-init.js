@@ -10,8 +10,9 @@ function renderApp() {
     if (!tabEl) return;
     const isPplForm = (ACTIVE_VIEW === 'form' && (FORM_STATE.mode === 'open' || FORM_STATE.ret === 'people' || FORM_STATE.ret === 'person')) || ACTIVE_VIEW === 'openbal' || ACTIVE_VIEW === 'newperson';
     const isSafeForm = ACTIVE_VIEW === 'form' && FORM_STATE.ret === 'safe';
+    const isRepForm = (ACTIVE_VIEW === 'form' && (FORM_STATE.ret === 'tools' || FORM_STATE.ret === 'rep')) || ACTIVE_VIEW === 'tools';
     const isShopSet = ACTIVE_VIEW === 'newshop' || ACTIVE_VIEW === 'bak';
-    tabEl.className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isSafeForm && k === 'safe') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && !isSafeForm && k === 'home')) ? 'on' : '';
+    tabEl.className = (ACTIVE_VIEW === k || ((ACTIVE_VIEW === 'person' || ACTIVE_VIEW === 'pst') && k === 'people') || (isPplForm && k === 'people') || (isSafeForm && k === 'safe') || (isRepForm && k === 'rep') || (isShopSet && k === 'set') || (ACTIVE_VIEW === 'form' && !isPplForm && !isSafeForm && !isRepForm && k === 'home')) ? 'on' : '';
   });
 
   const viewMap = {
@@ -26,6 +27,7 @@ function renderApp() {
     pst: renderPersonStatementView,
     stmt: renderStatementView,
     rep: renderReportsView,
+    tools: renderToolsView,
     bak: renderBackupView,
     set: renderSettingsView
   };
@@ -70,12 +72,16 @@ function renderApp() {
   if (ACTIVE_VIEW === 'safe' && SAFE_TAB === 'melted' && (typeof SAFE_MELTED_SECTION === 'undefined' || SAFE_MELTED_SECTION === 'finder') && typeof runSafeCombinationFinder === 'function') {
     runSafeCombinationFinder();
   }
-  if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'search') {
+  const isToolsHubActive = (typeof REPORT_HUB !== 'undefined' && REPORT_HUB === 'tools');
+  if (ACTIVE_VIEW === 'rep' && !isToolsHubActive && REPORT_TAB === 'search') {
     renderSearchResults();
   }
-  if (ACTIVE_VIEW === 'rep' && REPORT_TAB === 'recon') {
+  if (ACTIVE_VIEW === 'rep' && !isToolsHubActive && REPORT_TAB === 'recon') {
     const icIrr = LEDGER_STATE.meta && LEDGER_STATE.meta.initCap ? LEDGER_STATE.meta.initCap.irr : 0;
     if (icIrr > 0 && byId('rc_init_irr')) setMoneyInputRial(byId('rc_init_irr'), icIrr);
+  }
+  if ((ACTIVE_VIEW === 'tools' || (ACTIVE_VIEW === 'rep' && typeof REPORT_HUB !== 'undefined' && REPORT_HUB === 'tools')) && typeof initToolsView === 'function') {
+    initToolsView();
   }
   if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'rates') {
     LEDGER_STATE.units.forEach(u => {
@@ -195,7 +201,13 @@ function initTouchGestures() {
     if (ACTIVE_VIEW === 'stmt') return STMT_TAB_BALANCE_ONLY ? null : { list: ['debtors', 'creditors'], get: () => STATEMENT_TAB, set: v => { STATEMENT_TAB = v; } };
     if (ACTIVE_VIEW === 'bak') return { list: ['save', 'restore', 'storage'], get: () => BACKUP_TAB, set: v => { BACKUP_TAB = v; } };
     if (ACTIVE_VIEW === 'set') return { list: ['general', 'shops', 'rates', 'bak', 'update'], get: () => SETTINGS_TAB, set: v => { SETTINGS_TAB = v; } };
-    if (ACTIVE_VIEW === 'rep') return { list: ['per', 'daily', 'fin', 'search', 'pos', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
+    if (ACTIVE_VIEW === 'rep') {
+      if (typeof REPORT_HUB !== 'undefined' && REPORT_HUB === 'tools' && typeof TOOLS_REGISTRY !== 'undefined') {
+        return { list: TOOLS_REGISTRY.map(t => t.id), get: () => TOOLS_TAB, set: v => { TOOLS_TAB = v; } };
+      }
+      return { list: ['per', 'daily', 'recon', 'fin', 'search', 'pos', 'exp', 'close', 'chq', 'log'], get: () => REPORT_TAB, set: v => { REPORT_TAB = v; } };
+    }
+    if (ACTIVE_VIEW === 'tools' && typeof TOOLS_REGISTRY !== 'undefined' && TOOLS_REGISTRY.length > 1) return { list: TOOLS_REGISTRY.map(t => t.id), get: () => TOOLS_TAB, set: v => { TOOLS_TAB = v; } };
     return null;
   };
 

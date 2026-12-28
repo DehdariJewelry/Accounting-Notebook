@@ -175,6 +175,7 @@ const getShopPreMigrationKey = id => isDefaultShop(id) ? 'zd_premig' : ('goldled
 const getShopPreIdbKey = id => isDefaultShop(id) ? 'goldledger.pre-idb' : ('goldledger.pre-idb.' + (id || ACTIVE_SHOP_ID));
 const getShopCorruptKey = id => isDefaultShop(id) ? 'zd_corrupt' : ('goldledger.corrupt.' + (id || ACTIVE_SHOP_ID));
 const getShopShadowKey = id => isDefaultShop(id) ? 'goldledger.shadow' : ('goldledger.shadow.' + (id || ACTIVE_SHOP_ID));
+const getShopEq750Key = id => isDefaultShop(id) ? 'goldledger.tools.eq750' : ('goldledger.tools.eq750.' + (id || ACTIVE_SHOP_ID));
 
 function updateHeaderShopLabel() {
   const lb = byId('shop-label');

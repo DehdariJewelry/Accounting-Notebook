@@ -20,6 +20,8 @@ function snapshotNavEntry(isTransient) {
     safeCoinSub: typeof SAFE_COIN_SUB !== 'undefined' ? SAFE_COIN_SUB : 'all',
     safeSilverSub: typeof SAFE_SILVER_SUB !== 'undefined' ? SAFE_SILVER_SUB : 'all',
     repTab: typeof REPORT_TAB !== 'undefined' ? REPORT_TAB : 'per',
+    reportHub: typeof REPORT_HUB !== 'undefined' ? REPORT_HUB : 'reports',
+    toolsTab: typeof TOOLS_TAB !== 'undefined' ? TOOLS_TAB : 'eq750',
     isTransient: !!isTransient
   };
 }
@@ -46,6 +48,8 @@ function restoreNavSnapshot(entry) {
   if (entry.safeCoinSub && typeof SAFE_COIN_SUB !== 'undefined') SAFE_COIN_SUB = entry.safeCoinSub;
   if (entry.safeSilverSub && typeof SAFE_SILVER_SUB !== 'undefined') SAFE_SILVER_SUB = entry.safeSilverSub;
   if (entry.repTab && typeof REPORT_TAB !== 'undefined') REPORT_TAB = entry.repTab;
+  if (entry.reportHub && typeof REPORT_HUB !== 'undefined') REPORT_HUB = entry.reportHub;
+  if (entry.toolsTab && typeof TOOLS_TAB !== 'undefined') TOOLS_TAB = entry.toolsTab;
   TX_PAGE_LIMIT = 40;
   TX_VOID_LIMIT = 40;
   renderApp();
@@ -59,6 +63,10 @@ function navigateTo(view, personId, opts) {
   if (view === 'bak') {
     SETTINGS_TAB = 'bak';
     view = 'set';
+  }
+  if (view === 'tools') {
+    if (typeof REPORT_HUB !== 'undefined') REPORT_HUB = 'tools';
+    view = 'rep';
   }
   if (view !== 'set') SETTINGS_EDIT_LOCK = { dv: false, cw: false };
   const resolvedPid = personId || ACTIVE_PERSON_ID;

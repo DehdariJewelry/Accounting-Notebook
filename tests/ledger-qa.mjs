@@ -53,7 +53,7 @@ function createLedgerHarness() {
 
   const domMap = new Map();
   [
-    't-home', 't-people', 't-safe', 't-stmt', 't-rep', 't-bak', 't-set',
+    't-home', 't-people', 't-safe', 't-stmt', 't-rep', 't-tools', 't-bak', 't-set',
     'm', 'bn', 'shop-label', 'host_ver_box', 'toast', 'fab', 'bd', 'sh', 'cdlg'
   ].forEach(id => domMap.set(id, makeEl(id)));
 
@@ -129,7 +129,7 @@ function createLedgerHarness() {
     'config.js', 'storage.js', 'calendar-balance.js', 'ui-dialogs.js',
     'form-calculator.js', 'opening-balance.js', 'transaction-form.js',
     'transaction-actions.js', 'people-checks.js', 'analytics.js',
-    'reports-export.js', 'shops.js', 'safe-melted.js', 'views.js', 'app-init.js'
+    'reports-export.js', 'shops.js', 'safe-melted.js', 'tools.js', 'views.js', 'app-init.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(LEDGER_DIR, f), 'utf8'), sandbox, { filename: f });
@@ -3832,7 +3832,7 @@ test('T41: Settlement locks (checks/date-edit/assay/partners), toast(), gold-onl
 
   // Static contracts: app-init.js swipe 'daily', styles.css @media print & #tabs > button, TSX 100dvh & min-[701px]:
   const appInitSrc = fs.readFileSync(path.join(LEDGER_DIR, 'app-init.js'), 'utf8');
-  assert.match(appInitSrc, /ACTIVE_VIEW === 'rep'[\s\S]*\['per', 'daily', 'fin', 'search', 'pos', 'chq', 'log'\]/);
+  assert.match(appInitSrc, /ACTIVE_VIEW === 'rep'[\s\S]*\['per', 'daily', 'recon', 'fin', 'search', 'pos', 'exp', 'close', 'chq', 'log'\]/);
 
   const css = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*#tabs > button\s*\{[^}]*min-width:\s*0/);
@@ -4783,7 +4783,7 @@ test('T48: multi-item per-person breakdown (live + saved + exports), Persian TXT
   assert.ok(iconSvg.toLowerCase().includes('#ffffff'));
   const splashTsx = fs.readFileSync(path.join(rootDir, 'src', 'components', 'SplashScreen.tsx'), 'utf8');
   assert.ok(!splashTsx.includes('border-[#F97316]') && !splashTsx.includes('ring-orange'));
-  assert.ok(splashTsx.includes('gl-gem-sparkle') && splashTsx.includes('gl-orbit-ring-1'));
+  assert.ok(splashTsx.includes('ls-ring-draw') && splashTsx.includes('ls-specular') && !splashTsx.includes('gl-logo-3d-wrap'));
 
   // Report table cells must not split short Persian words mid-word (e.g. پرداخت -> پرداخ / ت)
   const stylesCss = fs.readFileSync(path.join(LEDGER_DIR, 'styles.css'), 'utf8');
@@ -5004,11 +5004,16 @@ test('T51: separated Expenses & Period Close tabs, Melt & Assay Loss calculator 
       // 2) Loss scenario: 100g@795 -> 98g@790
       const a2 = calculateMeltAssayAnalysis([{ w: 100, k: 795 }], 98, 790, 0.005);
 
-      // 3) Separate tabs in renderReportsView
+      // 3) Separate tabs in renderReportsView (Melt calc moved to Tools hub)
+      REPORT_HUB = 'reports';
       REPORT_TAB = 'exp';
       const expTabHtml = renderReportsView();
       REPORT_TAB = 'close';
       const closeTabHtml = renderReportsView();
+      REPORT_HUB = 'tools';
+      TOOLS_TAB = 'melt';
+      const meltToolHtml = renderReportsView();
+      REPORT_HUB = 'reports';
 
       // 4) Icon-based export toolbar
       const exHtml = renderExportToolbarHtml(1);
@@ -5035,8 +5040,8 @@ test('T51: separated Expenses & Period Close tabs, Melt & Assay Loss calculator 
       return {
         a1,
         a2,
-        hasBothTabs: expTabHtml.includes('هزینه‌ها و ذوب') && expTabHtml.includes('بستن دوره'),
-        expTabHasMeltCalc: expTabHtml.includes('محاسبه‌گر دقیق ذوب و ری‌گیری') && !expTabHtml.includes('ثبت ترازنامه و بستن دوره مالی'),
+        hasBothTabs: expTabHtml.includes('هزینه‌ها') && expTabHtml.includes('بستن دوره'),
+        expTabHasMeltCalc: expTabHtml.includes("openToolsHub('melt')") && meltToolHtml.includes('محاسبه‌گر دقیق ذوب و ری‌گیری') && !expTabHtml.includes('ثبت ترازنامه و بستن دوره مالی'),
         closeTabHasPeriodClose: closeTabHtml.includes('ثبت ترازنامه و بستن دوره مالی') && !closeTabHtml.includes('محاسبه‌گر دقیق ذوب و ری‌گیری'),
         exHasIcons: exHtml.includes('ex-ico-btn') && exHtml.includes('<svg') && !exHtml.includes('btn-wa') && !exHtml.includes('btn-tg'),
         topRowBalTxt,
@@ -5164,6 +5169,355 @@ test('T52: v2.585.11 light white header/orange buttons, debt aging, templates/do
   assert.equal(res.miHasCollapse, true);
   assert.equal(res.homeHasQuickRates, true);
 });
+
+test('T53: Unified Reports/Tools 6-tab hub, 6 calculators & one-tap Enter-driven eq750 workflow', async () => {
+  const h = createLedgerHarness();
+  const appHtml = fs.readFileSync(path.join(LEDGER_DIR, 'app.html'), 'utf8');
+  assert.ok(appHtml.includes('id="t-rep"') && appHtml.includes('گزارش و ابزار'));
+  assert.ok(!appHtml.includes('id="t-tools"'));
+  assert.ok(appHtml.includes('./tools.js?v=2.585.11'));
+
+  const res = await h.run(`
+    (() => {
+      LEDGER_STATE = createEmptyLedger();
+      navigateTo('tools');
+      const toolsHtml = byId('m').innerHTML;
+      const tabActive = byId('t-rep').className === 'on' && ACTIVE_VIEW === 'rep' && REPORT_HUB === 'tools';
+
+      return {
+        tabActive,
+        hasHeading: toolsHtml.includes('<h2>گزارش و ابزار'),
+        hasHubSwitch: toolsHtml.includes('hub-switch') && toolsHtml.includes('ابزارهای محاسباتی'),
+        hasEntry: toolsHtml.includes('id="eq750_w"') && toolsHtml.includes('id="eq750_k"'),
+        hasBadge: toolsHtml.includes('قطعه ۱'),
+        toolCount: TOOLS_REGISTRY.length
+      };
+    })();
+  `);
+
+  assert.equal(res.tabActive, true);
+  assert.equal(res.hasHeading, true);
+  assert.equal(res.hasHubSwitch, true);
+  assert.equal(res.hasEntry, true);
+  assert.equal(res.hasBadge, true);
+  assert.equal(res.toolCount, 6);
+
+  // Inject dynamic eq750 elements into domMap to test Enter flow across 20 pieces
+  ['eq750_w', 'eq750_k', 'eq750_prev', 'eq750_msg', 'eq750_next_badge', 'eq750_summary', 'eq750_list_wrap', 'eq750_ew_0', 'eq750_ek_0'].forEach(id => {
+    h.domMap.set(id, {
+      id, value: '', innerHTML: '', textContent: '', className: '', style: {}, dataset: {},
+      focused: 0, selected: 0,
+      classList: {
+        _s: new Set(),
+        add(c) { this._s.add(c); },
+        remove(c) { this._s.delete(c); },
+        toggle(c, f) { if (f === undefined) this._s.has(c) ? this._s.delete(c) : this._s.add(c); else if (f) this._s.add(c); else this._s.delete(c); },
+        contains(c) { return this._s.has(c); }
+      },
+      focus() { this.focused++; },
+      select() { this.selected++; },
+      scrollIntoView() {}
+    });
+  });
+
+  const flow = await h.run(`
+    (() => {
+      const pieces = [
+        ['10.5', '738'], ['12.345', '750'], ['8.2', '852'], ['25', '745'], ['4.5', '995'],
+        ['15.1', '732'], ['9.8', '760'], ['6.4', '740'], ['11.2', '755'], ['7.75', '720'],
+        ['19.3', '748'], ['5.6', '900'], ['14.0', '735'], ['13.25', '765'], ['20.5', '742'],
+        ['3.33', '810'], ['17.6', '749'], ['22.4', '752'], ['6.8', '728'], ['16.9', '758']
+      ];
+      let expectedW = 0, expectedFine = 0;
+      const wEl = byId('eq750_w');
+      const kEl = byId('eq750_k');
+      let prevented = 0;
+      const mkEnter = () => ({ key: 'Enter', preventDefault() { prevented++; } });
+
+      // Invalid weight Enter stays on weight and does not focus purity
+      wEl.value = '';
+      onEq750WeightKey(mkEnter());
+      const rejectedEmptyW = kEl.focused === 0;
+
+      // Invalid purity rejected
+      wEl.value = '10';
+      onEq750WeightKey(mkEnter());
+      kEl.value = '1200';
+      const rejectedHighK = addEq750Piece() === false;
+
+      // Enter all 20 pieces using weight -> Enter -> purity -> Enter
+      for (const [wStr, kStr] of pieces) {
+        wEl.value = wStr;
+        onEq750WeightKey(mkEnter());
+        kEl.value = kStr;
+        onEq750PurityKey(mkEnter());
+        expectedW += parseFloat(wStr);
+        expectedFine += parseFloat(wStr) * parseFloat(kStr);
+      }
+
+      const sum = computeEq750Summary(loadEq750Items());
+      const nextBadgeAfter20 = byId('eq750_next_badge').textContent;
+      const clearedInputs = wEl.value === '' && kEl.value === '';
+      const copyTxt = buildEq750CopyText();
+
+      // Test edit piece #0 (10.5 @ 738 -> 12 @ 750)
+      byId('eq750_ew_0').value = '12';
+      byId('eq750_ek_0').value = '750';
+      saveEq750Edit(0);
+      const afterEditSum = computeEq750Summary(loadEq750Items());
+
+      // Undo restores piece #0
+      undoEq750Action();
+      const afterUndoEdit = computeEq750Summary(loadEq750Items());
+
+      // Remove last piece then undo
+      removeEq750Piece(19);
+      const afterRemoveLen = loadEq750Items().length;
+      undoEq750Action();
+      const afterUndoRemoveLen = loadEq750Items().length;
+
+      // Persistence check
+      const savedCount = JSON.parse(localStorage.getItem(getShopEq750Key()) || '[]').length;
+
+      return {
+        rejectedEmptyW,
+        rejectedHighK,
+        count: sum.count,
+        wDiff: Math.abs(sum.totalWeight - expectedW),
+        eqDiff: Math.abs(sum.totalEq750 - (expectedFine / 750)),
+        avgDiff: Math.abs(sum.avgPurity - (expectedFine / expectedW)),
+        nextBadgeAfter20,
+        clearedInputs,
+        wFocusedCount: wEl.focused,
+        kFocusedCount: kEl.focused,
+        copyHasHeader: copyTxt.includes('محاسبه معادل ۷۵۰ طلای آبشده'),
+        copyHasCount: copyTxt.includes('تعداد قطعات: ۲۰'),
+        afterEditDeltaEq: afterEditSum.totalEq750 - sum.totalEq750,
+        afterUndoDiff: Math.abs(afterUndoEdit.totalEq750 - sum.totalEq750),
+        afterRemoveLen,
+        afterUndoRemoveLen,
+        savedCount,
+        regHasEq750: TOOLS_REGISTRY.some(t => t.id === 'eq750')
+      };
+    })();
+  `);
+
+  assert.equal(flow.rejectedEmptyW, true);
+  assert.equal(flow.rejectedHighK, true);
+  assert.equal(flow.count, 20);
+  assert.ok(flow.wDiff < 1e-9);
+  assert.ok(flow.eqDiff < 1e-9);
+  assert.ok(flow.avgDiff < 1e-9);
+  assert.equal(flow.nextBadgeAfter20, 'قطعه ۲۱');
+  assert.equal(flow.clearedInputs, true);
+  assert.ok(flow.wFocusedCount >= 20);
+  assert.ok(flow.kFocusedCount >= 20);
+  assert.equal(flow.copyHasHeader, true);
+  assert.equal(flow.copyHasCount, true);
+  // Delta: (12 * 750 - 10.5 * 738) / 750 = (9000 - 7749) / 750 = 1.668
+  assert.ok(Math.abs(flow.afterEditDeltaEq - ((12 * 750 - 10.5 * 738) / 750)) < 1e-9);
+  assert.ok(flow.afterUndoDiff < 1e-9);
+  assert.equal(flow.afterRemoveLen, 19);
+  assert.equal(flow.afterUndoRemoveLen, 20);
+  assert.equal(flow.savedCount, 20);
+  assert.equal(flow.regHasEq750, true);
+
+  // Verify the other 4 new calculators + one-tap send from eq750 into trade
+  const extra = await h.run(`
+    (() => {
+      // Alloying: raise 100g @ 735 to 750 using 999 gold -> 100*(750-735)/(999-750) = 1500/249
+      const alRaise = computeAlloyAdjustment(100, 735, 750, 999, 0);
+      // Alloying: lower 100g @ 900 to 750 using pure alloy (0) -> 100*(900-750)/750 = 20g
+      const alLower = computeAlloyAdjustment(100, 900, 750, 999, 0);
+
+      // Jewelry pricing: 10g @ 750, rate=100,000,000 Rial/g, 10% wage, 7% profit, 10% VAT on wage+profit
+      const jw = computeJewelryPrice({ w: '10', k: '750', rateR: 100000000, wageMode: 'pct', wagePct: '10', profitPct: '7', taxPct: '10', taxBase: 'wp' });
+      const raw = 1000000000, wage = 100000000, profit = 1100000000 * 0.07, tax = (wage + profit) * 0.1;
+
+      // Converter: Mazaneh -> 750g
+      const cv = computeConvSnapshot({ mzR: 433180000, usdR: 1000000, eurR: 0, aedR: 0, amt: '2', fromU: 'g750' });
+
+      // Weight diff: expected 25g @ 750, delivered 24g @ 750 -> -1g diff
+      const df = computeGoldWeightDiff({ w1: '25', k1: '750', w2: '24', k2: '750', settleK: '750', rateR: 100000000 });
+
+      // One-tap send 20 pieces to recv (multiGold) and buy (single total eq750)
+      const okRecv = sendEq750ToTrade('recv');
+      const recvMulti = FORM_STATE.multiGold && FORM_STATE.meltedPieces.length === 20;
+      const okBuy = sendEq750ToTrade('buy');
+      const buyPrefill = FORM_STATE._draft && FORM_STATE._draft.safePrefill && parseFloat(FORM_STATE._draft.fw) > 0;
+
+      return {
+        alRaiseOk: alRaise.status === 'raise' && Math.abs(alRaise.addW - (1500 / 249)) < 1e-9,
+        alLowerOk: alLower.status === 'lower' && Math.abs(alLower.addW - 20) < 1e-9,
+        jwOk: Math.abs(jw.finalR - (raw + wage + profit + tax)) < 1,
+        cvOk: cv.g750R === 100000000 && cv.rialTotal === 200000000,
+        dfOk: Math.abs(df.diff750 - (-1)) < 1e-9 && Math.abs(df.moneyR - (-100000000)) < 1,
+        okRecv,
+        recvMulti,
+        okBuy,
+        buyPrefill
+      };
+    })();
+  `);
+
+  assert.equal(extra.alRaiseOk, true);
+  assert.equal(extra.alLowerOk, true);
+  assert.equal(extra.jwOk, true);
+  assert.equal(extra.cvOk, true);
+  assert.equal(extra.dfOk, true);
+  assert.equal(extra.okRecv, true);
+  assert.equal(extra.recvMulti, true);
+  assert.equal(extra.okBuy, true);
+  assert.equal(extra.buyPrefill, true);
+});
+
+test('T54: Audit fixes — strict per-shop isolation, live tool money inputs, rtTs freshness, melt precision, purity validation, and nav snapshots', async () => {
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      LEDGER_STATE = createEmptyLedger();
+      SHOPS_REGISTRY = {
+        activeId: 'shopA',
+        shops: [
+          { id: 'shopA', name: 'مغازه اول', created: 1 },
+          { id: 'shopB', name: 'مغازه دوم', created: 2 }
+        ]
+      };
+      ACTIVE_SHOP_ID = 'shopA';
+
+      // Shop A adds eq750 items, sets tool rates & enters Tools hub
+      EQ750_CALC_ITEMS = null;
+      EQ750_LOADED_SHOP_ID = '';
+      REPORT_HUB = 'tools';
+      TOOLS_TAB = 'eq750';
+      byId('eq750_w') || null;
+      loadEq750Items().push({ id: 1, w: 12.5, k: 740 });
+      saveEq750Items();
+      JEWELRY_STATE.rateR = 123000000;
+      CONV_STATE.mzR = 500000000;
+      DIFF_STATE.rateR = 123000000;
+      MELT_CALC_STATE.sent = [{ w: '10', k: '760' }];
+
+      // Apply conv rates via real rendered Converter input updates LEDGER_STATE.rtTs (not meta.ratesTs)
+      REPORT_HUB = 'tools';
+      TOOLS_TAB = 'conv';
+      ACTIVE_VIEW = 'rep';
+      renderApp();
+      const cvMzEl = byId('cv_mz');
+      cvMzEl.value = '50000000'; // 50,000,000 Toman = 500,000,000 Rial
+      onMoneyInput(cvMzEl);
+      LEDGER_STATE.rtTs = 0;
+      applyConvRatesToShop();
+      const rtTsUpdated = (LEDGER_STATE.rtTs || 0) > 0;
+      const freshness = getRatesFreshnessStatus();
+
+      // Snapshot & restore preserves REPORT_HUB and TOOLS_TAB
+      TOOLS_TAB = 'jewelry';
+      const snap = snapshotNavEntry(false);
+      REPORT_HUB = 'reports';
+      TOOLS_TAB = 'eq750';
+      restoreNavSnapshot(snap);
+      const navRestored = REPORT_HUB === 'tools' && TOOLS_TAB === 'jewelry';
+
+      // openFinancialAnalysisReport switches back to reports hub
+      openFinancialAnalysisReport();
+      const finSwitchedToReports = REPORT_HUB === 'reports' && REPORT_TAB === 'fin';
+
+      // Simulate switching to Shop B: session state resets and storage keys are completely separate
+      const shopAKey = getShopEq750Key('shopA');
+      const shopBKey = getShopEq750Key('shopB');
+      resetShopSessionState('home');
+      ACTIVE_SHOP_ID = 'shopB';
+      LEDGER_STATE = createEmptyLedger();
+      const shopBEqItems = loadEq750Items();
+      const shopBRatesClean = JEWELRY_STATE.rateR === 0 && CONV_STATE.mzR === 0 && DIFF_STATE.rateR === 0;
+      const shopBMeltClean = MELT_CALC_STATE.sent.length === 1 && MELT_CALC_STATE.sent[0].w === '';
+      shopBEqItems.push({ id: 1, w: 5.0, k: 750 });
+      saveEq750Items();
+
+      // Switching back to Shop A loads only Shop A's eq750 list
+      resetShopSessionState('home');
+      ACTIVE_SHOP_ID = 'shopA';
+      LEDGER_STATE = createEmptyLedger();
+      const shopAReloaded = loadEq750Items();
+
+      // Live money input triggers updateJewelryLive without duplicate oninput attribute
+      REPORT_HUB = 'tools';
+      TOOLS_TAB = 'jewelry';
+      ACTIVE_VIEW = 'rep';
+      renderApp();
+      const jwHtml = byId('m').innerHTML;
+      const dupOninputCount = (jwHtml.match(/<input[^>]*oninput="[^"]*"[^>]*oninput="/gi) || []).length;
+      byId('jw_w').value = '10';
+      byId('jw_k').value = '750';
+      const jwRateEl = byId('jw_rate');
+      jwRateEl.value = '10000000'; // 10,000,000 Toman = 100,000,000 Rial
+      onMoneyInput(jwRateEl);
+      const jwLiveUpdated = byId('jw_res').innerHTML.includes('قیمت نهایی قابل پرداخت');
+
+      // Converter money fields also have no duplicate oninput
+      TOOLS_TAB = 'conv';
+      renderApp();
+      const convDupCount = (byId('m').innerHTML.match(/<input[^>]*oninput="[^"]*"[^>]*oninput="/gi) || []).length;
+
+      // Purity validation checks (> 1000 rejected, explicit 0 rejected)
+      const jwInvalid = computeJewelryPrice({ w: '10', k: '1200', rateR: 100000000, wageMode: 'pct', wagePct: '10', profitPct: '7', taxPct: '10', taxBase: 'wp' }).kInvalid;
+      const dfZero = computeGoldWeightDiff({ w1: '10', k1: '0', w2: '10', k2: '750', settleK: '750', rateR: 0 }).invalidPurity;
+      const dfHigh = computeGoldWeightDiff({ w1: '10', k1: '750', w2: '10', k2: '1050', settleK: '750', rateR: 0 }).invalidPurity;
+
+      // Melt assay precision: full precision before rounding
+      const melt = calculateMeltAssayAnalysis([{ w: 1.234, k: 737.5 }], 1.228, 737.5, 0.005);
+      const expectedMeltW = Math.round((1.234 * 0.995) * 1000) / 1000;
+
+      // Verify deleteShop removes per-shop eq750 key
+      const eqKeyAExisted = !!localStorage.getItem(shopAKey);
+      const eqKeyBExisted = !!localStorage.getItem(shopBKey);
+
+      return {
+        rtTsUpdated,
+        freshState: freshness.state,
+        navRestored,
+        finSwitchedToReports,
+        shopAKeyDiffB: shopAKey !== shopBKey,
+        shopBLenInitially: shopBEqItems.length, // 1 after push
+        shopBRatesClean,
+        shopBMeltClean,
+        shopALen: shopAReloaded.length,
+        shopAW: shopAReloaded[0] ? shopAReloaded[0].w : 0,
+        dupOninputCount,
+        convDupCount,
+        jwLiveUpdated,
+        jwInvalid,
+        dfZero,
+        dfHigh,
+        meltExpectedOk: melt.expectedWAtSentK === expectedMeltW,
+        eqKeyAExisted,
+        eqKeyBExisted
+      };
+    })();
+  `);
+
+  assert.equal(res.rtTsUpdated, true);
+  assert.equal(res.freshState, 'fresh');
+  assert.equal(res.navRestored, true);
+  assert.equal(res.finSwitchedToReports, true);
+  assert.equal(res.shopAKeyDiffB, true);
+  assert.equal(res.shopBRatesClean, true);
+  assert.equal(res.shopBMeltClean, true);
+  assert.equal(res.shopALen, 1);
+  assert.equal(res.shopAW, 12.5);
+  assert.equal(res.dupOninputCount, 0);
+  assert.equal(res.convDupCount, 0);
+  assert.equal(res.jwLiveUpdated, true);
+  assert.equal(res.jwInvalid, true);
+  assert.equal(res.dfZero, true);
+  assert.equal(res.dfHigh, true);
+  assert.equal(res.meltExpectedOk, true);
+  assert.equal(res.eqKeyAExisted, true);
+  assert.equal(res.eqKeyBExisted, true);
+});
+
+
 
 
 

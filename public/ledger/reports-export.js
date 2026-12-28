@@ -1485,11 +1485,28 @@ function saveShopBrandFromSettings() {
 }
 
 function onShopBrandLogoUpload(ev) {
-  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  const inputEl = ev && ev.target;
+  const file = inputEl && inputEl.files && inputEl.files[0];
   if (!file) return;
+  if (!file.type || !/^image\//i.test(file.type)) {
+    if (inputEl) inputEl.value = '';
+    return showAlert('لطفاً فقط فایل تصویر معتبر (PNG، JPG یا WebP) انتخاب کنید.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    if (inputEl) inputEl.value = '';
+    return showAlert('حجم فایل تصویر نباید بیشتر از ۵ مگابایت باشد.');
+  }
   const reader = new FileReader();
+  reader.onerror = () => {
+    if (inputEl) inputEl.value = '';
+    showAlert('خواندن فایل تصویر ناموفق بود. لطفاً تصویر دیگری انتخاب کنید.');
+  };
   reader.onload = () => {
     const img = new Image();
+    img.onerror = () => {
+      if (inputEl) inputEl.value = '';
+      showAlert('فایل انتخاب‌شده به‌عنوان تصویر معتبر شناخته نشد.');
+    };
     img.onload = () => {
       const maxDim = 220;
       const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));

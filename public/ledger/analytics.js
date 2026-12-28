@@ -1179,29 +1179,41 @@ function calculateMeltAssayAnalysis(sentPieces, recvW, recvK, normalLossRate) {
   const r3 = v => Math.round(v * 1000) / 1000;
   const r2 = v => Math.round(v * 100) / 100;
 
-  const sentTotalW = r3(cleanSent.reduce((s, p) => s + p.w, 0));
-  const sentPure1000 = r3(cleanSent.reduce((s, p) => s + (p.w * p.k / 1000), 0));
-  const sentEq750 = r3(cleanSent.reduce((s, p) => s + (p.w * p.k / 750), 0));
-  const sentAvgK = sentTotalW > 0 ? r2((sentPure1000 * 1000) / sentTotalW) : 0;
+  const sentTotalWRaw = cleanSent.reduce((s, p) => s + p.w, 0);
+  const sentPure1000Raw = cleanSent.reduce((s, p) => s + (p.w * p.k / 1000), 0);
+  const sentEq750Raw = cleanSent.reduce((s, p) => s + (p.w * p.k / 750), 0);
+  const sentTotalW = r3(sentTotalWRaw);
+  const sentPure1000 = r3(sentPure1000Raw);
+  const sentEq750 = r3(sentEq750Raw);
+  const sentAvgKRaw = sentTotalWRaw > 0 ? ((sentPure1000Raw * 1000) / sentTotalWRaw) : 0;
+  const sentAvgK = r2(sentAvgKRaw);
 
-  const normalLossW = r3(sentTotalW * rate);
-  const normalLossEq750 = r3(sentEq750 * rate);
-  const expectedWAtSentK = r3(sentTotalW - normalLossW);
-  const expectedEq750 = r3(sentEq750 - normalLossEq750);
+  const normalLossWRaw = sentTotalWRaw * rate;
+  const normalLossEq750Raw = sentEq750Raw * rate;
+  const normalLossW = r3(normalLossWRaw);
+  const normalLossEq750 = r3(normalLossEq750Raw);
+  const expectedWAtSentK = r3(sentTotalWRaw - normalLossWRaw);
+  const expectedEq750 = r3(sentEq750Raw - normalLossEq750Raw);
 
-  const rw = (+recvW > 0) ? r3(+recvW) : 0;
-  const rk = (+recvK > 0) ? r2(+recvK) : 0;
-  const hasRecv = rw > 0 && rk > 0;
-  const recvPure1000 = hasRecv ? r3(rw * rk / 1000) : 0;
-  const recvEq750 = hasRecv ? r3(rw * rk / 750) : 0;
-  const expectedWAtRecvK = (hasRecv && sentPure1000 > 0) ? r3((sentPure1000 * (1 - rate) * 1000) / rk) : 0;
+  const rwRaw = (+recvW > 0) ? +recvW : 0;
+  const rkRaw = (+recvK > 0) ? +recvK : 0;
+  const rw = r3(rwRaw);
+  const rk = r2(rkRaw);
+  const hasRecv = rwRaw > 0 && rkRaw > 0;
+  const recvPure1000Raw = hasRecv ? (rwRaw * rkRaw / 1000) : 0;
+  const recvEq750Raw = hasRecv ? (rwRaw * rkRaw / 750) : 0;
+  const recvPure1000 = r3(recvPure1000Raw);
+  const recvEq750 = r3(recvEq750Raw);
+  const expectedWAtRecvK = (hasRecv && sentPure1000Raw > 0) ? r3((sentPure1000Raw * (1 - rate) * 1000) / rkRaw) : 0;
 
   // مثبت = کسری، منفی = مازاد
-  const scaleLossW = hasRecv ? r3(sentTotalW - rw) : 0;
-  const excessScaleLossW = hasRecv ? r3(scaleLossW - normalLossW) : 0;
-  const purityDiffK = hasRecv ? r2(rk - sentAvgK) : 0;
-  const eq750Loss = hasRecv ? r3(sentEq750 - recvEq750) : 0;
-  const excessEq750Loss = hasRecv ? r3(eq750Loss - normalLossEq750) : 0;
+  const scaleLossWRaw = hasRecv ? (sentTotalWRaw - rwRaw) : 0;
+  const scaleLossW = r3(scaleLossWRaw);
+  const excessScaleLossW = hasRecv ? r3(scaleLossWRaw - normalLossWRaw) : 0;
+  const purityDiffK = hasRecv ? r2(rkRaw - sentAvgKRaw) : 0;
+  const eq750LossRaw = hasRecv ? (sentEq750Raw - recvEq750Raw) : 0;
+  const eq750Loss = r3(eq750LossRaw);
+  const excessEq750Loss = hasRecv ? r3(eq750LossRaw - normalLossEq750Raw) : 0;
 
   return {
     rate,

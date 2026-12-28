@@ -730,7 +730,7 @@ export default function PnlChartModal({
   const profitColor = isDark ? '#22c55e' : isRetro ? '#166534' : '#16a34a';
   const lossColor = isDark ? '#ef4444' : isRetro ? '#a62121' : '#dc2626';
   const buyColor = isDark ? '#38bdf8' : isRetro ? '#1d4ed8' : '#2563eb';
-  const cumColor = isDark ? '#f59e0b' : isRetro ? '#8f3d14' : '#d97706';
+  const cumColor = isDark ? '#f59e0b' : isRetro ? '#8f3d14' : '#7c3aed';
   const gridStroke = isGlass
     ? 'rgba(255,255,255,0.12)'
     : isDark
@@ -777,7 +777,7 @@ export default function PnlChartModal({
       ? 'border-[#b39568] bg-[#efe3c8]'
       : 'border-[#dde3ec] bg-white';
 
-  const activeSegCls = isDarkSurface ? 'bg-[#2563eb] text-white' : 'bg-[#fb8c00] text-[#141920]';
+  const activeSegCls = isDarkSurface ? 'bg-[#dfe5ee] text-[#0f172a]' : 'bg-[#fb8c00] text-[#141920]';
   const idleSegCls = isDarkSurface
     ? 'text-[#94a3b8] hover:text-[#e6edf7]'
     : isRetro
@@ -1383,8 +1383,81 @@ export default function PnlChartModal({
                   );
                 }
                 return (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm border-collapse tabular-nums">
+                  <>
+                    <div className="md:hidden space-y-2">
+                      {filteredCardex.map((st) => {
+                        const dPnl = Math.round(st.deltaPnlIrr / div);
+                        const dGold = st.deltaGoldEq750;
+                        const hasGoldDelta = dGold != null && Number.isFinite(dGold) && Math.abs(dGold) >= 0.0005;
+                        const goldFmt = hasGoldDelta
+                          ? `\u2066${dGold > 0 ? '+' : '−'}${toPersianDigits(Math.abs(dGold).toLocaleString('en-US', { maximumFractionDigits: 3 }))}\u2069 گرم ۷۵۰`
+                          : null;
+                        return (
+                          <div
+                            key={st.id}
+                            className={`rounded-lg border p-2.5 text-xs tabular-nums ${
+                              isDarkSurface
+                                ? 'border-[#253247] bg-[#0f172a]/50'
+                                : isRetro
+                                  ? 'border-[#d3be94] bg-[#faf2df]'
+                                  : 'border-[#e2e8f0] bg-[#f8fafc]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold">{st.personName}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>
+                                  {toPersianDigits(st.dateIso)} · سند {st.doc}
+                                </div>
+                              </div>
+                              <div className="text-left">
+                                <span className={st.isBuy ? 'font-bold text-[#10b981]' : 'font-bold text-[#f59e0b]'}>
+                                  {st.kindLabel}
+                                </span>
+                                <div className={`text-[11px] ${mutedTextCls}`}>{st.unitName}</div>
+                              </div>
+                            </div>
+                            <div className={`mt-2 grid grid-cols-2 gap-2 border-t pt-2 ${isDarkSurface ? 'border-[#1e293b]' : 'border-[#e2e8f0]'}`}>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>مقدار / نرخ</div>
+                                <div className="font-semibold">{st.qtyFmt}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>
+                                  {st.mazanehIrr && st.mazanehIrr > 0
+                                    ? `مظنه ${formatMoney(Math.round(st.mazanehIrr / div), unitLabel)}`
+                                    : `فی ${formatMoney(Math.round(st.rateIrr / div), unitLabel)}`}
+                                </div>
+                              </div>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>میانگین بعد</div>
+                                <div>{formatMoney(Math.round(st.avgAfterIrr / div), unitLabel)}</div>
+                                <div className={`text-[11px] ${mutedTextCls}`}>مانده: {st.netQAfterFmt}</div>
+                              </div>
+                            </div>
+                            <div className={`mt-2 flex items-center justify-between gap-2 border-t pt-2 ${isDarkSurface ? 'border-[#1e293b]' : 'border-[#e2e8f0]'}`}>
+                              <span className={`text-[11px] ${mutedTextCls}`}>{st.reasonLabel || 'اثر سود / زیان'}</span>
+                              {dPnl !== 0 ? (
+                                <div
+                                  className={`text-left font-extrabold ${
+                                    dPnl > 0
+                                      ? isDarkSurface ? 'text-[#4ade80]' : 'text-[#15803d]'
+                                      : isDarkSurface ? 'text-[#f87171]' : 'text-[#b91c1c]'
+                                  }`}
+                                >
+                                  {goldFmt && <div>{goldFmt}</div>}
+                                  <div className={goldFmt ? `text-[11px] font-semibold ${mutedTextCls}` : ''}>
+                                    {formatMoney(dPnl, unitLabel, true)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className={`text-[11px] ${mutedTextCls}`}>—</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="hidden md:block">
+                      <table className="w-full text-xs sm:text-sm border-collapse tabular-nums">
                       <thead>
                         <tr
                           className={`border-b text-right ${
@@ -1471,7 +1544,8 @@ export default function PnlChartModal({
                         })}
                       </tbody>
                     </table>
-                  </div>
+                    </div>
+                  </>
                 );
               })()}
             </div>
@@ -1490,8 +1564,73 @@ export default function PnlChartModal({
                     هنوز معامله قیمت‌گذاری‌شده‌ای ثبت نشده است.
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs sm:text-sm border-collapse tabular-nums">
+                  <>
+                    <div className="md:hidden space-y-2">
+                      {byItem.map((it) => {
+                        const realVal = Math.round(it.realizedIrr / div);
+                        const unrlVal = it.unrealizedIrr == null ? null : Math.round(it.unrealizedIrr / div);
+                        const totVal = Math.round(it.totalIrr / div);
+                        const volVal = Math.round((it.buyIrr + it.sellIrr + it.cvIrr) / div);
+                        return (
+                          <div
+                            key={it.u}
+                            onClick={() => {
+                              setSelectedUnit(it.u);
+                              setViewMode('pnl');
+                            }}
+                            className={`cursor-pointer rounded-lg border p-2.5 text-xs tabular-nums transition-colors ${
+                              isDarkSurface
+                                ? 'border-[#253247] bg-[#0f172a]/50 hover:bg-white/[0.04]'
+                                : isRetro
+                                  ? 'border-[#d3be94] bg-[#faf2df] hover:bg-[#efe3c8]/60'
+                                  : 'border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-extrabold">{it.name}</span>
+                              <span className={`font-extrabold ${totVal >= 0 ? (isDarkSurface ? 'text-[#4ade80]' : 'text-[#15803d]') : (isDarkSurface ? 'text-[#f87171]' : 'text-[#b91c1c]')}`}>
+                                {formatMoney(totVal, unitLabel, true)}
+                              </span>
+                            </div>
+                            <div className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t pt-2 ${isDarkSurface ? 'border-[#1e293b]' : 'border-[#e2e8f0]'}`}>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>مانده خالص</div>
+                                <div className="font-semibold">{it.netQFmt}</div>
+                              </div>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>حجم معامله</div>
+                                <div className="font-semibold">{formatMoney(volVal, unitLabel)}</div>
+                              </div>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>سود محقق</div>
+                                <div className={`font-bold ${realVal >= 0 ? (isDarkSurface ? 'text-[#4ade80]' : 'text-[#15803d]') : (isDarkSurface ? 'text-[#f87171]' : 'text-[#b91c1c]')}`}>
+                                  {it.realizedGoldEq750 != null && <div>{formatGoldGrams(it.realizedGoldEq750, true)}</div>}
+                                  <div className={it.realizedGoldEq750 != null ? `text-[11px] font-medium ${mutedTextCls}` : ''}>
+                                    {formatMoney(realVal, unitLabel, true)}
+                                  </div>
+                                </div>
+                              </div>
+                              <div>
+                                <div className={`text-[10px] ${mutedTextCls}`}>سود شناور</div>
+                                <div>
+                                  {it.netQ === 0 ? (
+                                    <span className={mutedTextCls}>۰ (بسته)</span>
+                                  ) : unrlVal == null ? (
+                                    <span className={mutedTextCls}>بدون نرخ</span>
+                                  ) : (
+                                    <span className={`font-semibold ${unrlVal >= 0 ? (isDarkSurface ? 'text-[#4ade80]' : 'text-[#15803d]') : (isDarkSurface ? 'text-[#f87171]' : 'text-[#b91c1c]')}`}>
+                                      {formatMoney(unrlVal, unitLabel, true)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="hidden md:block">
+                      <table className="w-full text-xs sm:text-sm border-collapse tabular-nums">
                       <thead>
                         <tr
                           className={`border-b text-right ${
@@ -1592,7 +1731,8 @@ export default function PnlChartModal({
                         })}
                       </tbody>
                     </table>
-                  </div>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -1708,7 +1848,7 @@ export default function PnlChartModal({
                       }
                     }}
                     className={`no-print mt-4 inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-bold cursor-pointer active:scale-[0.98] ${
-                      isDarkSurface ? 'bg-[#2563eb] hover:bg-[#1d4ed8] text-white' : 'bg-[#fb8c00] hover:bg-[#ea7f00] text-[#141920]'
+                      isDarkSurface ? 'bg-[#dfe5ee] hover:bg-white text-[#0f172a]' : 'bg-[#fb8c00] hover:bg-[#ea7f00] text-[#141920]'
                     }`}
                   >
                     {dateRange !== 'all' || effectiveUnit !== 'all'
@@ -1764,7 +1904,7 @@ export default function PnlChartModal({
                             {series.map((entry) => (
                               <Cell
                                 key={entry.key}
-                                fill={entry.pnl >= 0 ? profitColor : lossColor}
+                                fill={(effectiveMetric === 'gold' && entry.pnlGoldEq750 != null ? entry.pnlGoldEq750 : entry.pnl) >= 0 ? profitColor : lossColor}
                               />
                             ))}
                           </Bar>

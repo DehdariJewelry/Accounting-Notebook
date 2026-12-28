@@ -175,6 +175,14 @@ function onMoneyInput(el) {
     }
   } else if (ACTIVE_VIEW === 'set' && SETTINGS_TAB === 'rates' && el.id && el.id.startsWith('rt_')) {
     saveMarketRateInput(el.id.slice(3), el);
+  } else if ((ACTIVE_VIEW === 'tools' || (ACTIVE_VIEW === 'rep' && typeof REPORT_HUB !== 'undefined' && REPORT_HUB === 'tools')) && el.id) {
+    if ((el.id === 'jw_rate' || el.id === 'jw_wamt') && typeof updateJewelryLive === 'function') {
+      updateJewelryLive();
+    } else if ((el.id === 'cv_mz' || el.id === 'cv_usd' || el.id === 'cv_eur' || el.id === 'cv_aed') && typeof updateConvLive === 'function') {
+      updateConvLive();
+    } else if (el.id === 'df_rate' && typeof updateDiffLive === 'function') {
+      updateDiffLive();
+    }
   }
 }
 

@@ -195,7 +195,10 @@ function resetShopSessionState(targetView) {
   if (typeof DAILY_RECON_DATE !== 'undefined') DAILY_RECON_DATE = '';
   if (typeof STATEMENT_BALANCE_ONLY !== 'undefined') STATEMENT_BALANCE_ONLY = false;
   if (typeof STMT_TAB_BALANCE_ONLY !== 'undefined') STMT_TAB_BALANCE_ONLY = false;
+  if (typeof STMT_AGING_FILTER !== 'undefined') STMT_AGING_FILTER = 'all';
   if (typeof CALC_ACCORDION !== 'undefined') CALC_ACCORDION = { rt: false, dv: false, cw: false, cur: false, usr: false, test: false, arch: false };
+  if (typeof MELT_CALC_STATE !== 'undefined') MELT_CALC_STATE = { sent: [{ w: '', k: '' }], recvW: '', recvK: '' };
+  if (typeof resetToolsSessionState === 'function') resetToolsSessionState();
 }
 
 let SHOP_SWITCH_LOCK = 0;
@@ -252,6 +255,7 @@ async function deleteShop(id) {
       localStorage.removeItem(getShopPreIdbKey(id));
       localStorage.removeItem(getShopCorruptKey(id));
       localStorage.removeItem(getShopShadowKey(id));
+      localStorage.removeItem(getShopEq750Key(id));
     } catch (e) {}
     try { if (window.indexedDB) indexedDB.deleteDatabase(getShopDbName(id)); } catch (e) {}
 

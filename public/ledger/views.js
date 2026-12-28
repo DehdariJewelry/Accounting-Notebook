@@ -1627,7 +1627,7 @@ function openPnlCardexModal(unitCode) {
   }).join('');
   const html = `<div class="top" style="margin-bottom:6px"><h3 style="margin:0">کاردکس ریز محاسبه سود · ${escapeHtml(titleUnit)}</h3><small>${toPersianDigits(steps.length)} معامله · ${escapeHtml(rng.label)}</small></div>
     <p class="hint" style="margin:0 0 8px">ردیف‌به‌ردیف نحوه ساخته شدن میانگین قیمت و سود/زیان وزنی طلا (۷۵۰) و مبلغی هر معامله (جدیدترین بالا).</p>
-    <div class="tbl-wrap" style="max-height:58dvh;overflow:auto"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب</th><th>مقدار / نرخ</th><th>میانگین بعد</th><th>سود وزنی / مبلغی</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5"><small>معامله‌ای در این بازه برای نمایش وجود ندارد.</small></td></tr>'}</tbody></table></div>`;
+    <div class="tbl-wrap" style="max-height:58dvh;overflow-y:auto"><table class="rt"><thead><tr><th>تاریخ / سند</th><th>طرف حساب</th><th>مقدار / نرخ</th><th>میانگین بعد</th><th>سود وزنی / مبلغی</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5"><small>معامله‌ای در این بازه برای نمایش وجود ندارد.</small></td></tr>'}</tbody></table></div>`;
   openDialog('', { html, al: 1, okLbl: 'بستن' });
 }
 
@@ -1947,6 +1947,7 @@ function renderAuditLogBody() {
 }
 
 function openFinancialAnalysisReport() {
+  if (typeof REPORT_HUB !== 'undefined') REPORT_HUB = 'reports';
   REPORT_TAB = 'fin';
   navigateTo('rep');
 }
@@ -2119,7 +2120,7 @@ function renderFinancialAnalysisBody() {
   <div class="card">
     <div class="top" style="margin-bottom:6px">
       <div class="lbl" style="margin:0">نقدینگی چک‌های در جریان بر اساس سررسید</div>
-      <button type="button" class="sm" onclick="REPORT_TAB='chq';renderApp()">دفتر چک‌ها (${toPersianDigits(chk.totalCount)})</button>
+      <button type="button" class="sm" onclick="if(typeof REPORT_HUB!=='undefined')REPORT_HUB='reports';REPORT_TAB='chq';renderApp()">دفتر چک‌ها (${toPersianDigits(chk.totalCount)})</button>
     </div>
     ${chk.totalCount === 0
       ? '<small>هیچ چک در جریانی ثبت نشده است.</small>'
@@ -2394,29 +2395,15 @@ function renderExpensesAndMeltBody() {
   const grossIrr = pnl ? (pnl.totals.netIrr || 0) : 0;
   const netG = Math.round((grossG - exp.totalGold750) * 1000) / 1000;
   const netIrr = Math.round(grossIrr - exp.totalIrr);
-  const sentRows = (Array.isArray(MELT_CALC_STATE.sent) && MELT_CALC_STATE.sent.length) ? MELT_CALC_STATE.sent : [{ w: '', k: '' }];
 
   return `<div class="card">
-    <div class="top" style="margin-bottom:6px">
-      <div class="lbl" style="margin:0">محاسبه‌گر دقیق ذوب و ری‌گیری (کسری وزنی و عیاری)</div>
-      <button type="button" class="sm" onclick="clearMeltCalcForm()">پاک‌سازی</button>
+    <div class="top" style="margin-bottom:4px">
+      <div>
+        <div class="lbl" style="margin:0">محاسبه‌گر ذوب و ری‌گیری</div>
+        <small class="hint">برای دسترسی یکپارچه به همه محاسبه‌گرها، ابزار دقیق ذوب و ری‌گیری (حد نرمال ۰٫۰۰۵ گرم/گرم) به بخش «ابزار» منتقل شده است.</small>
+      </div>
+      <button type="button" class="pri sm" onclick="openToolsHub('melt')">باز کردن در ابزار</button>
     </div>
-    <p class="hint">وزن و عیار هر قطعه ارسالی به آزمایشگاه را وارد کنید؛ برنامه عیار میانگین ارسالی، وزن مورد انتظار با حد نرمال <b>۰٫۰۰۵ گرم در هر گرم</b> و کسری دقیق وزنی و عیاری را محاسبه می‌کند.</p>
-    <div id="mc_sent_list">
-      ${sentRows.map((it, idx) => `<div class="mc-row">
-        <div class="mc-row-head"><b>قطعه ارسالی ${toPersianDigits(idx + 1)}</b>${sentRows.length > 1 ? `<button type="button" class="sm bad" onclick="removeMeltCalcRow(${idx})">حذف</button>` : ''}</div>
-        <div class="duo">
-          ${renderTextFieldHtml('mc_w_' + idx, 'وزن ارسالی (گرم)', `value="${escapeHtml(String(it.w || ''))}" inputmode="decimal" placeholder="مثلاً ۵۰" oninput="formatNumericInput(this);updateMeltCalcLive()"`, 'n')}
-          ${renderTextFieldHtml('mc_k_' + idx, 'عیار ارسالی', `value="${escapeHtml(String(it.k || ''))}" inputmode="decimal" placeholder="مثلاً ۷۸۰" oninput="updateMeltCalcLive()"`, 'n')}
-        </div>
-      </div>`).join('')}
-    </div>
-    <button type="button" class="sm" style="margin:4px 0 10px" onclick="addMeltCalcRow()">+ افزودن قطعه ارسالی</button>
-    <div class="duo" style="padding-top:8px;border-top:1px dashed var(--bd)">
-      ${renderTextFieldHtml('mc_rw', 'وزن دریافتی از آزمایشگاه (گرم)', `value="${escapeHtml(String(MELT_CALC_STATE.recvW || ''))}" inputmode="decimal" placeholder="مثلاً ۹۸" oninput="formatNumericInput(this);updateMeltCalcLive()"`, 'n')}
-      ${renderTextFieldHtml('mc_rk', 'عیار نهایی دریافتی', `value="${escapeHtml(String(MELT_CALC_STATE.recvK || ''))}" inputmode="decimal" placeholder="مثلاً ۸۲۰" oninput="updateMeltCalcLive()"`, 'n')}
-    </div>
-    <div id="melt_calc_res">${buildMeltCalcResultHtml()}</div>
   </div>
   <div class="card">
     <div class="lbl">ثبت مستقیم اجرت، کارمزد و هزینه‌های مغازه</div>
@@ -2483,12 +2470,25 @@ function renderPeriodCloseBody() {
 }
 
 function renderReportsView() {
-  const tabs = [['per', 'دوره‌ای'], ['daily', 'تراز روزانه'], ['recon', 'تراز فیزیکی/دفتری'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['exp', 'هزینه‌ها و ذوب'], ['close', 'بستن دوره'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
+  const isTools = typeof REPORT_HUB !== 'undefined' && REPORT_HUB === 'tools';
+  const tabs = [['per', 'دوره‌ای'], ['daily', 'تراز روزانه'], ['recon', 'تراز فیزیکی/دفتری'], ['fin', 'گزارش مالی'], ['search', 'جستجو'], ['pos', 'پوزیشن و سود'], ['exp', 'هزینه‌ها'], ['close', 'بستن دوره'], ['chq', 'چک‌ها'], ['log', 'تغییرات']];
   if (!tabs.some(x => x[0] === REPORT_TAB)) REPORT_TAB = 'per';
   ACTIVE_REPORT_DOC = null;
+  const hubSwitch = `<div class="hub-switch" role="tablist" aria-label="بخش گزارش و ابزار">
+    <button type="button" role="tab" aria-selected="${!isTools ? 'true' : 'false'}" class="${!isTools ? 'on' : ''}" onclick="REPORT_HUB='reports';renderApp()">گزارش‌ها</button>
+    <button type="button" role="tab" aria-selected="${isTools ? 'true' : 'false'}" class="${isTools ? 'on' : ''}" onclick="REPORT_HUB='tools';if(typeof TOOLS_PENDING_AUTO_FOCUS!=='undefined')TOOLS_PENDING_AUTO_FOCUS=(typeof TOOLS_TAB==='undefined'||TOOLS_TAB==='eq750');renderApp()">ابزارهای محاسباتی</button>
+  </div>`;
+  if (isTools && typeof renderToolsContentHtml === 'function') {
+    return `<div class="mob-pane">
+      <div class="top"><h2>گزارش و ابزار <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2></div>
+      ${hubSwitch}
+      <div class="mob-scroll">${renderToolsContentHtml()}</div>
+    </div>`;
+  }
   return `<div class="mob-pane">
-    <div class="top"><h2>گزارش‌ها <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
-    <div class="cards seg">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
+    <div class="top"><h2>گزارش و ابزار <small style="font-weight:700">(${escapeHtml(getActiveShop().name)})</small></h2><button type="button" class="pri sm" onclick="openPnlChart()">نمودار سود و زیان</button></div>
+    ${hubSwitch}
+    <div class="cards seg rep-chips">${tabs.map(([k, n]) => `<button class="chip${REPORT_TAB === k ? ' on' : ''}" onclick="REPORT_TAB='${k}';renderApp()">${n}</button>`).join('')}</div>
     <div class="mob-scroll">${({ per: renderPeriodReportBody, daily: renderDailyReconciliationBody, recon: renderPhysicalBookReconBody, fin: renderFinancialAnalysisBody, search: renderSearchPanel, pos: renderPositionReportBody, exp: renderExpensesAndMeltBody, close: renderPeriodCloseBody, chq: renderChecksReportBody, log: renderAuditLogBody })[REPORT_TAB]()}</div>
   </div>`;
 }
