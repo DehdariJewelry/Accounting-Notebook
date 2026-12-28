@@ -5175,7 +5175,7 @@ test('T53: Unified Reports/Tools 6-tab hub, 6 calculators & one-tap Enter-driven
   const appHtml = fs.readFileSync(path.join(LEDGER_DIR, 'app.html'), 'utf8');
   assert.ok(appHtml.includes('id="t-rep"') && appHtml.includes('گزارش و ابزار'));
   assert.ok(!appHtml.includes('id="t-tools"'));
-  assert.ok(appHtml.includes('./tools.js?v=2.585.11'));
+  assert.ok(appHtml.includes('./tools.js?v=2.2585.10.01'));
 
   const res = await h.run(`
     (() => {
