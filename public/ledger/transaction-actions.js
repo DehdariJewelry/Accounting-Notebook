@@ -1,7 +1,128 @@
 // ================= شرح تراکنش، سند یکپارچه، ویرایش، ابطال و حذف کامل =================
-const isMultiMoneyLeg = t => !!(t && t.g != null && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
-const isMultiTrLeg = t => !!(t && t.g != null && t.k === 'tr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
+const isBundleTx = t => !!(t && t.g != null && t.d && t.d.bundle && !t.d.adj && !t.d.rev);
+const isMultiMoneyLeg = t => !!(t && t.g != null && !isBundleTx(t) && (t.k === 'recv' || t.k === 'pay') && t.u === 'irr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
+const isMultiTrLeg = t => !!(t && t.g != null && !isBundleTx(t) && t.k === 'tr' && !(t.d && (t.d.adj || t.d.rev || t.d.autoRcv)));
 const isMultiBatchLeg = t => isMultiMoneyLeg(t) || isMultiTrLeg(t);
+
+function extractBundleSubItems(legs) {
+  const byKey = new Map();
+  const order = [];
+  (legs || []).forEach(r => {
+    if (!r) return;
+    const rd = r.d || {};
+    const key = rd.sg != null ? ('sg:' + rd.sg) : ('id:' + r.id);
+    if (!byKey.has(key)) {
+      byKey.set(key, []);
+      order.push(key);
+    }
+    byKey.get(key).push(r);
+  });
+  const items = order.map(key => {
+    const arr = byKey.get(key);
+    const primary = arr.find(x => (x.u === 'irr' && x.d && x.d.it) || !(x.d && x.d.lg)) || arr[0];
+    const leg2 = arr.find(x => x !== primary && ((x.d && x.d.lg) || (x.u !== 'irr' && primary.u === 'irr'))) || null;
+    const pd = primary.d || {};
+    const bi = pd.bi || (leg2 && leg2.d && leg2.d.bi) || 999999;
+    return {
+      sg: pd.sg != null ? pd.sg : primary.id,
+      bi,
+      k: primary.k,
+      main: primary,
+      leg2,
+      legs: arr,
+      ln: pd.ln || (leg2 && leg2.d && leg2.d.ln) || ''
+    };
+  });
+  items.sort((a, b) => a.bi - b.bi || a.main.id - b.main.id);
+  return items;
+}
+
+function summarizeBundleByUnit(legs) {
+  const order = [];
+  const byUnit = {};
+  (legs || []).forEach(r => {
+    if (!r || !r.u) return;
+    if (!byUnit[r.u]) {
+      byUnit[r.u] = { u: r.u, sumSigned: 0, effSigned: 0, touchCount: 0 };
+      order.push(r.u);
+    }
+    const slot = byUnit[r.u];
+    slot.touchCount += 1;
+    slot.sumSigned += r.v;
+    if (typeof isEffectiveTx !== 'function' || isEffectiveTx(r)) {
+      slot.effSigned += r.v;
+    }
+  });
+  return order.map(u => byUnit[u]);
+}
+
+function formatBundleSubItemLine(sub, idx) {
+  const t = sub.main, leg2 = sub.leg2, d = t.d || {};
+  const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+  const numPrefix = `${toPersianDigits(idx + 1)}) `;
+  const extraBits = [];
+
+  let core = '';
+  if ((t.k === 'buy' || t.k === 'sell') && leg2) {
+    const unitKey = d.it || leg2.u;
+    const qtyVal = d.q != null ? d.q : Math.abs(leg2.v);
+    const qtyTxt = unitKey === 'g'
+      ? (qtyVal / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() }) + ' گرم طلا'
+      : d.c
+        ? (toPersianDigits(d.c) + ' عدد ' + getUnitMeta(unitKey)[1])
+        : formatUnitAmount(qtyVal, unitKey);
+    const totIrrTxt = formatUnitAmount(Math.abs(t.v), 'irr');
+    core = `${kindLbl} ${qtyTxt} — ${totIrrTxt}`;
+    if (d.m) extraBits.push('مظنه ' + formatUnitAmount(d.m, 'irr'));
+    else if (d.r) extraBits.push((unitKey === 'g' ? 'فی ' : 'نرخ ') + formatUnitAmount(d.r, 'irr'));
+  } else {
+    core = `${kindLbl} ${formatUnitAmount(Math.abs(t.v), t.u)}`;
+    if (t.u === 'irr' && d.pm) {
+      const pmLbl = normalizePaymentMethod(d.pm);
+      let ck = pmLbl;
+      if (pmLbl === 'چک') {
+        ck += (d.ck ? ' شماره ' + toPersianDigits(d.ck) : '') +
+          (d.cd ? ' · سررسید ' + formatJalaliText(d.cd) : '') +
+          (d.bn ? ' · برگشتی' : d.cl ? ' · وصول‌شده' : d.pend ? ' · در انتظار وصول' : '');
+      }
+      extraBits.push(ck);
+    }
+    if (d.b) extraBits.push('بابت ' + d.b);
+    if (d.rf) extraBits.push('از ' + d.rf);
+    if (d.pt) extraBits.push('به ' + d.pt);
+  }
+  const gObj = d.g || (leg2 && leg2.d && leg2.d.g);
+  if (gObj) {
+    extraBits.push(`ترازو ${formatNum(gObj.w)} گرم · عیار ${formatNum(gObj.k)}${gObj.st ? ' · انگ ' + gObj.st : ''}${gObj.lab ? ' · ' + gObj.lab : ''}${gObj.pendAssay ? ' (به شرط ری)' : ''}`);
+  }
+  const agObj = d.ag && d.ag.w > 0 ? d.ag : (leg2 && leg2.d && leg2.d.ag && leg2.d.ag.w > 0 ? leg2.d.ag : null);
+  if (agObj) {
+    extraBits.push(`نقره عیار ${formatNum(agObj.k)} · معادل ۹۹۹: ${formatNum(agObj.eq)} گرم`);
+  }
+  if (d.ln) extraBits.push('توضیح: ' + d.ln);
+  return numPrefix + core + (extraBits.length ? ' · ' + extraBits.join(' · ') : '');
+}
+
+function buildBundleDetailLines(t, legs) {
+  const subs = extractBundleSubItems(legs);
+  const unitSums = summarizeBundleByUnit(legs);
+  const lines = [`سند چندردیفی (${toPersianDigits(subs.length)} معامله)`];
+  subs.forEach((sub, idx) => lines.push(formatBundleSubItemLine(sub, idx)));
+  if (unitSums.length) {
+    const netParts = unitSums.map(us => {
+      const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+      if (!sig) return `${getUnitMeta(us.u)[1]}: تسویه (۰)`;
+      return `${formatUnitAmount(Math.abs(us.sumSigned), us.u)} (${us.sumSigned > 0 ? 'طلب ما' : 'بدهی ما'})`;
+    });
+    lines.push('اثر خالص سند: ' + netParts.join(' · '));
+  }
+  if (legs.some(r => r.d && r.d.edOf)) lines.push('ویرایش‌شده');
+  const docNote = (legs.find(r => r.n) || t).n;
+  if (docNote) lines.push('توضیح سند: ' + docNote);
+  const vr = (legs.find(r => r.vr) || t).vr;
+  if (vr) lines.push('دلیل ابطال: ' + vr);
+  return lines;
+}
 
 function summarizeMultiBatchByUnit(legs) {
   const order = [];
@@ -90,6 +211,9 @@ function formatMeltedPiecesDetailLines(gpArr) {
 const buildUnifiedDocDetailLines = (t, leg2, legs, opts) => {
   if (!t) return [];
   const customerSafe = !!(opts && opts.customerSafe);
+  if (legs && legs.length > 1 && legs.some(r => isBundleTx(r))) {
+    return buildBundleDetailLines(t, legs, opts);
+  }
   if (legs && legs.length > 1 && !leg2) {
     const lines = [];
     if (t.x) lines.push(t.x);
@@ -249,6 +373,7 @@ const buildUnifiedDocDetailLines = (t, leg2, legs, opts) => {
 
 const formatTxDescription = (t, leg2, legs, opts) => {
   const customerSafe = !!(opts && opts.customerSafe);
+  if (legs && legs.length > 1 && legs.some(r => isBundleTx(r))) return buildBundleDetailLines(t, legs, opts).join(' | ');
   if (leg2 || (legs && legs.length > 1)) return buildUnifiedDocDetailLines(t, leg2, legs, opts).join(' · ');
   const d = t.d || {}, parts = [];
   if (t.x) parts.push(t.x);
@@ -285,29 +410,30 @@ const formatTxDescription = (t, leg2, legs, opts) => {
   if (d.m) parts.push('مظنه ' + formatUnitAmount(d.m, 'irr') + (d.am ? ' (ورود بر اساس مبلغ)' : ''));
   if (d.r) parts.push((d.it === 'g' ? 'ارزش هر گرم ' : 'نرخ ') + formatUnitAmount(d.r, 'irr'));
   if (d.tr && d.tu) parts.push('نرخ ' + getUnitMeta(d.tu)[1] + ' ' + formatUnitAmount(d.tr, 'irr'));
-  if (d.g) parts.push(`ترازو ${formatNum(d.g.w)} گرم · انگ ${d.g.st || '—'} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰: ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : '') + (d.g.pendAssay ? ' · به شرط ری (بدون تأیید آزمایشگاه)' : ''));
+  if (d.g) parts.push(`ترازو ${formatNum(d.g.w)} گرم · انگ ${d.g.st || '—'} · عیار ${formatNum(d.g.k)} · معادل ۷۵۰: ${Number(d.g.eq).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم` + (d.g.lab ? ` · آزمایشگاه ${d.g.lab}` : '') + (d.g.pendAssay ? ' · به شرط ری (موقت)' : ''));
   if (Array.isArray(d.gp) && d.gp.length) {
     parts.push(formatMeltedPiecesDetailLines(d.gp).join('\n'));
   }
   if (d.adj) parts.push('اصلاح پس از آزمایش');
-  if (d.rev) parts.push('برگشت چک (مبلغ ردیف قبلی خنثی شد)');
+  if (d.rev) parts.push('برگشت چک');
   if (d.edOf) parts.push('ویرایش‌شده');
   if (d.to) parts.push('حواله به ' + getPersonName(d.to));
   if (d.from) parts.push('حواله از ' + getPersonName(d.from));
   if (!customerSafe && d.duo && d.linkP && !d.lg && !d.autoRcv) {
-    parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش هم‌زمان به ' : 'معامله دوطرفه (تأمین هم‌زمان از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
+    parts.push((t.k === 'buy' ? 'معامله دوطرفه (فروش به ' : 'معامله دوطرفه (تأمین از ') + getPersonName(d.linkP) + ')' + (d.pf > 0 ? ' · سود ' + formatUnitAmount(d.pf, 'irr') : ''));
   }
-  if (d.autoRcv) parts.push(customerSafe ? 'تحویل فیزیکی کالا' : (d.duo ? 'تحویل فیزیکی کالا در معامله دوطرفه' : 'تحویل فیزیکی کالا (تأیید دریافت در خرید)'));
+  if (d.autoRcv) parts.push(customerSafe ? 'تحویل فیزیکی کالا' : (d.duo ? 'تحویل فیزیکی کالا (دوطرفه)' : 'تحویل فیزیکی کالا'));
   if (d.rf) parts.push('از: ' + d.rf);
   if (d.pt) parts.push('به: ' + d.pt);
   if (d.wt && !d.it && !d.tu) parts.push('وزن ' + d.wt.toLocaleString('fa-IR', { maximumFractionDigits: getDisplayDecimals() }) + ' گرم');
   if (d.pm) {
     const pmLbl = normalizePaymentMethod(d.pm);
     parts.push(pmLbl + (d.ck ? ' شماره ' + d.ck : '') + (d.cd ? ' · سررسید ' + formatJalaliText(d.cd) : '') +
-      (d.bn ? ' · برگشت‌خورده' : d.cl ? ' · وصول‌شده' : d.pend ? ' · در انتظار وصول (هنوز در مانده لحاظ نشده)' : ''));
+      (d.bn ? ' · برگشت‌خورده' : d.cl ? ' · وصول‌شده' : d.pend ? ' · در انتظار وصول' : ''));
   }
   if (d.b) parts.push('بابت ' + d.b);
-  if (t.n) parts.push(t.n);
+  if (d.ln) parts.push('توضیح ردیف: ' + d.ln);
+  if (t.n) parts.push('توضیح: ' + t.n);
   if (t.vr) parts.push('دلیل ابطال: ' + t.vr);
   return parts.join(' · ');
 };
@@ -324,7 +450,7 @@ function buildSingleDocReceiptText(txId, customerSafe) {
   const shop = getActiveShop();
   const brand = typeof getShopBrand === 'function' ? getShopBrand() : {};
   const headerName = (brand && brand.title) ? brand.title : shop.name;
-  const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+  const kindLbl = doc.isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
   const docDisp = typeof formatBrandedInvoiceNumber === 'function' ? formatBrandedInvoiceNumber(formatTxDocNumber(t)) : formatTxDocNumber(t);
   const lines = [
     `رسید سند ${docDisp} — ${headerName}`,
@@ -368,7 +494,8 @@ function openViewTransactionModal(txId) {
   const doc = docs.find(d => d.main.id === t0.id || (d.leg2 && d.leg2.id === t0.id) || (d.legs && d.legs.some(l => l.id === t0.id))) || { main: t0, leg2: null, legs: [t0] };
   const t = doc.main, leg2 = doc.leg2 || null, legs = (doc.legs && doc.legs.length > 1) ? doc.legs : null;
   const detLines = buildUnifiedDocDetailLines(t, leg2, legs, { customerSafe: false });
-  const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+  const kindLbl = doc.isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
+  const badgeCls = doc.isBundle ? 'k-bundle' : ('k-' + (t.k || 'x'));
   let afterHtml = '';
   if (!t.void && typeof buildTxAfterBalanceMap === 'function') {
     const afMap = buildTxAfterBalanceMap(t.p);
@@ -395,14 +522,17 @@ function openViewTransactionModal(txId) {
     <div class="doc-view-head">
       <div>
         <b style="font-size:16px">سند ${escapeHtml(typeof formatBrandedInvoiceNumber === 'function' ? formatBrandedInvoiceNumber(formatTxDocNumber(t)) : formatTxDocNumber(t))}</b>
-        <span class="kd k-${t.k || 'x'}" style="margin-inline-start:6px">${escapeHtml(kindLbl)}</span>
+        <span class="kd ${badgeCls}" style="margin-inline-start:6px">${escapeHtml(kindLbl)}</span>
         ${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}
       </div>
       <small class="num">${formatJalaliDateTime(t.t)}</small>
     </div>
     <div class="b" style="padding:2px 0"><small>طرف حساب</small><b>${escapeHtml(pName)}</b></div>
     <div class="doc-view-lines">
-      ${detLines.length ? detLines.map(ln => `<div class="${ln.includes('معامله دوطرفه') ? 'det-duo-priv' : ''}">${escapeHtml(ln)}</div>`).join('') : `<div>${escapeHtml(formatUnitAmount(Math.abs(t.v), t.u))}</div>`}
+      ${detLines.length ? detLines.map(ln => {
+        const cls = ln.startsWith('دلیل ابطال:') ? 'det-vr' : ln.startsWith('توضیح') ? 'det-note' : ln.startsWith('اثر خالص سند:') ? 'det-bundle-net' : ln.includes('معامله دوطرفه') ? 'det-duo-priv' : (/^[۰-۹0-9]+\)/.test(ln) ? 'det-bundle-item' : '');
+        return `<div${cls ? ` class="${cls}"` : ''}>${escapeHtml(ln)}</div>`;
+      }).join('') : `<div>${escapeHtml(formatUnitAmount(Math.abs(t.v), t.u))}</div>`}
     </div>
     ${afterHtml}
     <div class="share-bar ex-ico-row">
@@ -428,8 +558,14 @@ function openViewTransactionModal(txId) {
 function groupUnifiedDocuments(txList) {
   const byKey = new Map();
   const multiByKey = new Map();
+  const bundleByKey = new Map();
   txList.forEach(t => {
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+    if (isBundleTx(t)) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = bundleByKey.get(key);
+      if (!arr) { arr = []; bundleByKey.set(key, arr); }
+      arr.push(t);
+    } else if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
@@ -443,8 +579,21 @@ function groupUnifiedDocuments(txList) {
   });
 
   const groupMap = new Map();
+  bundleByKey.forEach((arr, key) => {
+    const legs = arr.slice().sort((a, b) => a.t - b.t || a.id - b.id);
+    groupMap.set(key, {
+      main: legs[0],
+      leg2: null,
+      legs,
+      isBundle: true,
+      subItems: extractBundleSubItems(legs),
+      firstLeg: legs[0],
+      lastLeg: legs[legs.length - 1]
+    });
+  });
+
   byKey.forEach((arr, key) => {
-    if (arr.length !== 2) return;
+    if (bundleByKey.has(key) || arr.length !== 2) return;
     const primary = arr.find(r => (r.u === 'irr' && r.d && r.d.it) || (r.k === 'cv' && !(r.d && r.d.lg) && r.d && r.d.tu));
     const secondary = arr.find(r => r !== primary && ((r.d && r.d.lg) || r.u !== 'irr'));
     if (!primary || !secondary) return;
@@ -459,7 +608,7 @@ function groupUnifiedDocuments(txList) {
   });
 
   multiByKey.forEach((arr, key) => {
-    if (arr.length <= 1) return;
+    if (bundleByKey.has(key) || arr.length <= 1) return;
     if (!arr.every(r => r.k === arr[0].k)) return;
     const legs = arr.slice().sort((a, b) => a.t - b.t || a.id - b.id);
     groupMap.set(key, {
@@ -476,7 +625,7 @@ function groupUnifiedDocuments(txList) {
   const emitted = new Set();
   const docs = [];
   txList.forEach(t => {
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isMultiBatchLeg(t))) {
+    if (isBundleTx(t) || (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isMultiBatchLeg(t)))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       const doc = groupMap.get(key);
       if (doc) {
@@ -562,10 +711,70 @@ function editTransaction(id, opts) {
   if (allLockErr) return showAlert(allLockErr);
   if (all.some(t => t.d && t.d.bn)) return showAlert('چک برگشتی قابل ویرایش نیست.');
   const legs = all.filter(t => !(t.d && t.d.adj));
-  const buyMain = legs.find(t => t.k === 'buy' && t.u === 'irr' && t.d && t.d.it);
-  const sellMain = legs.find(t => t.k === 'sell' && t.u === 'irr' && t.d && t.d.it);
+  const mapSubToExtraLine = (sub, ownerKey) => {
+    const mLeg = sub.main, l2 = sub.leg2, md = mLeg.d || {};
+    const isBs = sub.k === 'buy' || sub.k === 'sell';
+    const uItem = isBs && l2 ? (md.it || l2.u) : mLeg.u;
+    const decItem = getUnitMeta(uItem)[3];
+    const rawQ = isBs && l2 ? (md.q != null ? md.q : Math.abs(l2.v)) : Math.abs(mLeg.v);
+    return {
+      k: sub.k,
+      u: uItem,
+      owner: ownerKey === 'p2' ? 'p2' : 'p1',
+      qStr: uItem === 'irr' ? '' : String(rawQ / (10 ** decItem)),
+      amtR: uItem === 'irr' ? Math.round(Math.abs(mLeg.v)) : 0,
+      mzR: (isBs && uItem === 'g') ? Math.round(md.m || 0) : 0,
+      rtR: (isBs && uItem !== 'g') ? Math.round(md.r || 0) : 0,
+      totR: isBs ? Math.round(Math.abs(mLeg.v)) : 0,
+      totCustom: false,
+      pm: normalizePaymentMethod(md.pm || 'نقد'),
+      cm: md.pend ? 'clear' : 'now',
+      ck: md.ck || '',
+      cd: md.cd ? formatJalaliIso(md.cd) : '',
+      origCk: md.ck || '',
+      origCdTs: md.cd || 0,
+      origCl: md.cl || 0,
+      origPend: !!md.pend,
+      b: md.b || '',
+      party: md.rf || md.pt || '',
+      ln: sub.ln || '',
+      gW: md.g ? String(md.g.w) : '',
+      gSt: md.g ? String(md.g.st || '') : '',
+      gK: md.g ? String(md.g.k) : '',
+      gLab: md.g ? String(md.g.lab || '') : '',
+      gOpen: !!md.g
+    };
+  };
+
+  const buyMain = legs.find(t => t.k === 'buy' && t.u === 'irr' && t.d && t.d.it && (!t.d.bundle || t.d.duo));
+  const sellMain = legs.find(t => t.k === 'sell' && t.u === 'irr' && t.d && t.d.it && (!t.d.bundle || t.d.duo));
   const rcvLeg = legs.find(t => t.k === 'recv' && t.d && t.d.autoRcv);
   const isFullDuo = !!(buyMain && sellMain);
+  const isBundleEdit = !isFullDuo && legs.some(t => isBundleTx(t));
+
+  let bundleExtraLines = [];
+  let bundlePrimaryMain = null;
+  let bundlePrimaryU = 'g';
+  let bundlePrimaryLegs = legs;
+  if (isFullDuo) {
+    const p1Pid = x.g === sellMain.g ? sellMain.p : buyMain.p;
+    const p2Pid = x.g === sellMain.g ? buyMain.p : sellMain.p;
+    const p1Extras = legs.filter(t => t.p === p1Pid && isBundleTx(t) && !t.d.duo && !(t.d && t.d.autoRcv));
+    const p2Extras = legs.filter(t => t.p === p2Pid && isBundleTx(t) && !t.d.duo && !(t.d && t.d.autoRcv));
+    if (p1Extras.length) bundleExtraLines.push(...extractBundleSubItems(p1Extras).map(s => mapSubToExtraLine(s, 'p1')));
+    if (p2Extras.length) bundleExtraLines.push(...extractBundleSubItems(p2Extras).map(s => mapSubToExtraLine(s, 'p2')));
+  } else if (isBundleEdit) {
+    const subs = extractBundleSubItems(legs);
+    if (subs.length) {
+      const firstSub = subs[0];
+      bundlePrimaryMain = firstSub.main;
+      bundlePrimaryLegs = firstSub.leg2 ? [firstSub.main, firstSub.leg2] : [firstSub.main];
+      const fmd = bundlePrimaryMain.d || {};
+      const fIsBs = firstSub.k === 'buy' || firstSub.k === 'sell';
+      bundlePrimaryU = fIsBs && firstSub.leg2 ? (fmd.it || firstSub.leg2.u) : bundlePrimaryMain.u;
+      bundleExtraLines = subs.slice(1).map(s => mapSubToExtraLine(s, 'p1'));
+    }
+  }
 
   const multiIrrLegs = !isFullDuo && isMultiMoneyLeg(x)
     ? legs.filter(t => isMultiMoneyLeg(t) && t.k === x.k).sort((a, b) => a.t - b.t || a.id - b.id)
@@ -580,6 +789,8 @@ function editTransaction(id, opts) {
   if (isFullDuo) {
     if (x.g === sellMain.g) { main = sellMain; otherMain = buyMain; }
     else { main = buyMain; otherMain = sellMain; }
+  } else if (isBundleEdit && bundlePrimaryMain) {
+    main = bundlePrimaryMain;
   } else if (isMultiEdit) {
     main = multiIrrLegs[0];
   } else if (isMultiTrEdit) {
@@ -600,7 +811,7 @@ function editTransaction(id, opts) {
   const isPayTrEdit = m === 'tr' && (md.from != null || main.v > 0);
   const trPid2 = m === 'tr' ? (other ? other.p : (isPayTrEdit ? (md.from || 0) : (md.to || 0))) : 0;
 
-  let u0 = pmd && md.it ? md.it : main.u;
+  let u0 = isBundleEdit && bundlePrimaryMain ? bundlePrimaryU : (pmd && md.it ? md.it : main.u);
   let tu0 = 'irr';
   if (m === 'cv') {
     if (md.fromU === 'irr') { u0 = 'irr'; tu0 = md.tu || md.it || 'g'; }
@@ -734,12 +945,16 @@ function editTransaction(id, opts) {
     pfVal: pfVal0,
     pfAmtR: pfAmtR0,
     duoTotR: duoTotR0,
+    extraLines: bundleExtraLines,
+    dateVerified: true,
+    dateIso: formatJalaliIso(main.t),
     ret: 'person',
     edit: { ids: all.map(t => t.id), main: main.id, returnPid: x.p }
   };
   ACTIVE_PERSON_ID = main.p;
   renderApp();
-  populateEditForm(main, all);
+  populateEditForm(main, isBundleEdit ? bundlePrimaryLegs : all);
+  if (typeof renderExtraLinesSection === 'function') renderExtraLinesSection();
   window.scrollTo(0, 0);
 }
 
@@ -860,6 +1075,7 @@ function populateEditForm(x, all) {
   if (FORM_STATE.duo && typeof refreshTwoSidedCalculations === 'function') refreshTwoSidedCalculations();
   if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
   if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
+  if (typeof renderExtraLinesSection === 'function') renderExtraLinesSection();
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 

@@ -173,7 +173,8 @@ function computeFinancialAnalysis(scope) {
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
     const isAuxRow = !!(t.d && (t.d.autoRcv || t.d.rev));
     if (!isAuxRow) {
-      const isBatchDocLeg = t.g != null && !(t.d && t.d.adj) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr');
+      const isBundleLeg = !!(t.d && t.d.bundle);
+      const isBatchDocLeg = !isBundleLeg && t.g != null && !(t.d && t.d.adj) && (((t.k === 'recv' || t.k === 'pay') && t.u === 'irr') || t.k === 'tr');
       const batchDocKey = isBatchDocLeg ? ((t.p || 0) + '|' + t.k + '|' + t.g) : '';
       if (!isBatchDocLeg || !countedBatchDocs.has(batchDocKey)) {
         if (isBatchDocLeg) countedBatchDocs.add(batchDocKey);

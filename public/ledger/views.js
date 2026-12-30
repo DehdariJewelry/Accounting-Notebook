@@ -19,6 +19,22 @@ function formatConciseHomeTxText(doc) {
   const t = doc.t, leg2 = doc.leg2, legs = doc.legs || [t], d = t.d || {};
   const pName = getPersonName(t.p);
 
+  if (doc.isBundle && typeof extractBundleSubItems === 'function') {
+    const subs = extractBundleSubItems(legs);
+    const shortParts = subs.slice(0, 3).map(sub => {
+      const st = sub.main, sl2 = sub.leg2, sd = st.d || {};
+      const lbl = TX_LABELS[st.k] || '';
+      if ((st.k === 'buy' || st.k === 'sell') && sl2) {
+        const uk = sd.it || sl2.u;
+        const qv = sd.q != null ? sd.q : Math.abs(sl2.v);
+        return `${lbl} ${formatConciseUnitQty(qv, uk)}`;
+      }
+      return `${lbl} ${formatConciseUnitQty(Math.abs(st.v), st.u)}`;
+    });
+    const more = subs.length > 3 ? ` و ${toPersianDigits(subs.length - 3)} مورد دیگر` : '';
+    return `سند چندردیفی (${toPersianDigits(subs.length)} مورد) با ${pName}: ${shortParts.join('، ')}${more}`;
+  }
+
   if (t.k === 'tr' && legs.length > 1) {
     const firstTo = legs.find(r => r.d && r.d.to);
     const firstFrom = legs.find(r => r.d && r.d.from);
@@ -125,6 +141,17 @@ function buildRecentHomeTxList(limit) {
   const byDocKey = new Map();
   const docs = [];
   activeTx.slice().sort((a, b) => a.t - b.t || a.id - b.id).forEach(t => {
+    if (t.g != null && typeof isBundleTx === 'function' && isBundleTx(t)) {
+      const bKey = 'bd|' + (t.p || 0) + '|' + t.g;
+      let grp = byDocKey.get(bKey);
+      if (!grp) {
+        grp = { kind: 'bundle', isBundle: true, t, legs: [], leg2: null };
+        byDocKey.set(bKey, grp);
+        docs.push(grp);
+      }
+      grp.legs.push(t);
+      return;
+    }
     if (t.g != null && primaryByG[t.g] && t.d && t.d.lg) return;
     if (t.k === 'tr' && t.g != null) {
       const trKey = 'tr|' + t.g;
@@ -168,7 +195,7 @@ function buildRecentHomeTxList(limit) {
     return {
       id: t.id,
       pid: t.p,
-      kind: t.k || (t.v > 0 ? 'pay' : 'recv'),
+      kind: doc.isBundle ? 'bundle' : (t.k || (t.v > 0 ? 'pay' : 'recv')),
       ts: latest.t,
       text: formatConciseHomeTxText(doc)
     };
@@ -330,33 +357,43 @@ function renderTransactionFormView() {
   const trHint = isPayTransferMode()
     ? 'در حواله از بخش پرداخت، شخص اول دریافت‌کننده است (به حساب او اضافه می‌شود) و شخص دوم پرداخت‌کننده است (از حساب او کسر می‌شود).'
     : MODE_HINTS.tr;
+  const allowExtraLines = ['buy', 'sell', 'recv', 'pay'].includes(m);
+  const dateGuardCard = `<div class="card date-guard-card" id="dtl">
+    <div class="top" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">
+      <div class="lbl" style="margin:0">تاریخ ثبت سند</div>
+      <span id="fd_rel_badge" class="date-status-badge unverified">امروز (تأیید نشده)</span>
+    </div>
+    <div class="date-quick-bar">
+      <button type="button" class="chip" id="qd_0" onclick="setQuickFormDate(0)">امروز</button>
+      <button type="button" class="chip" id="qd_1" onclick="setQuickFormDate(-1)">دیروز</button>
+      <button type="button" class="chip" onclick="pickDateForInput('fd')">تقویم</button>
+    </div>
+    ${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}
+  </div>`;
+  const noteCard = `<div class="card" id="nt_card">
+    ${renderTextFieldHtml('nt', 'توضیح سند (اختیاری)', 'placeholder="مثلاً شماره رسید یا توضیح توافق"', '')}
+  </div>`;
+  const mainBodyCard = m === 'cv'
+    ? '<div class="card"><div class="lbl">تبدیل / تسویه (پول ⇄ طلای ۷۵۰ / نقره ۹۹۹)</div><div id="fl"></div></div>'
+    : `<div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>`;
+  const extraLinesCard = allowExtraLines ? '<div class="card extra-lines-card" id="extra_lines_card"></div>' : '';
   return `<div class="mob-pane mode-${themeKey}">
     <div class="top"><button class="sm" onclick="goBackOneStep(false)">بازگشت</button><h2>${FORM_STATE.edit ? 'ویرایش ' : ''}${TX_LABELS[m]}</h2>${FORM_STATE.edit ? `<button type="button" class="sm" onclick="openEditStep1()">انتخاب شخص (مرحله ۱)</button>` : ''}</div>
     <div class="mob-scroll">
       <div class="form-grid">
         <div class="form-col-main">
           <div class="form-hero-person" id="top_person_card"><div class="fhp-head" id="top_person_head">${buildTopPersonBannerHtml()}</div><div id="pp" class="fhp-pp"></div></div>
+          ${dateGuardCard}
           ${m === 'tr' ? `<div class="tr-flow-bar" id="tr_flow_banner">${typeof buildTransferFlowBannerHtml === 'function' ? buildTransferFlowBannerHtml() : ''}</div>` : ''}
-          ${FORM_STATE.edit ? '<div class="callout"><small>ویرایش کامل معامله: تمام مراحل، طرف حساب، نوع معامله، متغیرها و وضعیت تحویل کالا قابل تغییر است. پس از ثبت، دلیل ویرایش پرسیده می‌شود و ردیف قبلی با حفظ سابقه ابطال می‌گردد.</small></div>' : ''}
+          ${FORM_STATE.edit ? '<div class="callout"><small>ویرایش کامل معامله: تمام ردیف‌ها و تاریخ قابل تغییر هستند. پس از ثبت، دلیل ویرایش پرسیده می‌شود.</small></div>' : ''}
           ${editModeBar}
-          ${m === 'cv'
-            ? '<div class="card"><div class="lbl">تبدیل / تسویه (پول ⇄ طلای ۷۵۰ / نقره ۹۹۹)</div><div id="fl"></div></div>'
-            : `<div class="card"><div class="lbl">کالا یا واحد</div>${m === 'open' ? `<div class="cards two"><button type="button" class="opt${FORM_STATE.dir === 'c' ? '' : ' on'}" id="dd1" onclick="setOpeningDirection('d')">او به ما بدهکار است</button><button type="button" class="opt${FORM_STATE.dir === 'c' ? ' on' : ''}" id="dd2" onclick="setOpeningDirection('c')">ما به او بدهکاریم</button></div>` : ''}<div class="cards g3" id="tp"></div>${subOpsBar}<div class="cards" id="sb"></div><div id="fl"></div></div>`}
+          ${mainBodyCard}
+          ${extraLinesCard}
         </div>
         <div class="form-col-side">
           ${m === 'tr' ? `<div class="card" id="pp2_card"><div class="lbl">${isPayTransferMode() ? 'از شخص (پرداخت‌کننده — کسر از حساب)' : 'به شخص (دریافت‌کننده — افزودن به حساب)'}</div><div id="pp2"></div></div>` : ''}
           ${(m === 'buy' || m === 'sell') ? `<div class="card" id="buy_rcv_card" style="display:none"></div><div class="card duo-card${FORM_STATE.duo ? ' on' : ''}" id="duo_card"></div>` : ''}
-          <div class="card" id="dtl">
-            <div class="top" style="margin-bottom:4px">
-              <div class="lbl" style="margin:0">تاریخ و توضیح سند</div>
-              <div class="cards" style="margin:0">
-                <button type="button" class="sm" onclick="setQuickFormDate(0)">امروز</button>
-                <button type="button" class="sm" onclick="setQuickFormDate(-1)">دیروز</button>
-              </div>
-            </div>
-            ${renderDateFieldHtml('fd', 'تاریخ (شمسی)', getTodayJalali())}
-            ${renderTextFieldHtml('nt', 'توضیح (اختیاری)', '', '')}
-          </div>
+          ${noteCard}
           ${m === 'tr' ? `<p class="hint">${trHint}</p>` : (MODE_HINTS[m] ? `<p class="hint">${MODE_HINTS[m]}</p>` : '')}
         </div>
       </div>
@@ -658,7 +695,8 @@ const renderTransactionCard = (docOrTx, R, AF) => {
   const t = docOrTx && docOrTx.main ? docOrTx.main : docOrTx;
   const leg2 = docOrTx && docOrTx.leg2 ? docOrTx.leg2 : null;
   const legs = docOrTx && docOrTx.legs && docOrTx.legs.length ? docOrTx.legs : [t];
-  const isMultiBatch = !leg2 && legs.length > 1 && !!(docOrTx && (docOrTx.isMultiIrr || docOrTx.isMultiBatch));
+  const isBundle = !!(docOrTx && docOrTx.isBundle);
+  const isMultiBatch = !isBundle && !leg2 && legs.length > 1 && !!(docOrTx && (docOrTx.isMultiIrr || docOrTx.isMultiBatch));
   const lastLeg = docOrTx && docOrTx.lastLeg ? docOrTx.lastLeg : t;
   const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !legs.some(r => r.d && r.d.bn);
   const af = AF && !t.void ? AF[lastLeg.id] : null;
@@ -716,8 +754,17 @@ const renderTransactionCard = (docOrTx, R, AF) => {
     ? `<div class="aft"><small>باطل‌شده؛ در مانده حساب اثری ندارد.${t.mt ? ' · زمان ابطال: ' + formatJalaliDateTime(t.mt) : ''}</small></div>`
     : (af ? `<div class="aft"><div class="lbl">مانده حساب پس از این سند${showNoEffNote ? noEffLabel : ''}</div>${renderBalanceBadgeList(af.after)}</div>` : '');
 
+  const bundleUnitSums = isBundle && typeof summarizeBundleByUnit === 'function' ? summarizeBundleByUnit(legs) : [];
+  const bundleSubCnt = isBundle && typeof extractBundleSubItems === 'function' ? extractBundleSubItems(legs).length : 0;
   const multiUnitSums = isMultiBatch ? summarizeMultiBatchByUnit(legs) : [];
-  const valsHtml = leg2
+  const valsHtml = isBundle
+    ? `<div class="tx-pair-vals">${bundleUnitSums.map(us => {
+        const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+        return sig
+          ? `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`
+          : `<b class="num zero">${escapeHtml(getUnitMeta(us.u)[1])}: تسویه</b>`;
+      }).join('<span class="tx-pair-sep">·</span>')}</div><span class="kd">${toPersianDigits(bundleSubCnt)} ردیف</span>`
+    : leg2
     ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
     : isMultiBatch
       ? (multiUnitSums.length === 1
@@ -726,10 +773,23 @@ const renderTransactionCard = (docOrTx, R, AF) => {
       : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
 
   const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
-  const detLines = (leg2 || isMultiBatch || hasMultiPieces) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? legs : null) : null;
+  const detLines = isBundle
+    ? (typeof buildBundleDetailLines === 'function' ? buildBundleDetailLines(t, legs) : null)
+    : (leg2 || isMultiBatch || hasMultiPieces)
+      ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? legs : null)
+      : null;
+  const detLineCls = ln => {
+    if (ln.startsWith('دلیل ابطال:')) return 'det-vr';
+    if (ln.startsWith('توضیح سند:') || ln.startsWith('توضیح:')) return 'det-note';
+    if (ln.startsWith('اثر خالص سند:')) return 'det-bundle-net';
+    if (/^[۰-۹0-9]+\)\s/.test(ln)) return 'det-bundle-item';
+    if (ln.includes('معامله دوطرفه')) return 'det-duo-priv';
+    return '';
+  };
   const detHtml = detLines
-    ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : (ln.includes('معامله دوطرفه') ? ' class="det-duo-priv"' : '')}>${escapeHtml(ln)}</div>`).join('')}</div>`
-    : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
+    ? `<div class="tx-det-list">${detLines.map(ln => { const c = detLineCls(ln); return `<div${c ? ' class="' + c + '"' : ''}>${escapeHtml(ln)}</div>`; }).join('')}</div>`
+    : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '') +
+      (t.n ? `<div class="det-note">توضیح: ${escapeHtml(t.n)}</div>` : '');
 
   const labId = (t.d && t.d.g && !t.d.adj) ? t.id : (leg2 && leg2.d && leg2.d.g && !leg2.d.adj ? leg2.id : 0);
   const actsHtml = t.void
@@ -738,12 +798,14 @@ const renderTransactionCard = (docOrTx, R, AF) => {
 
   const leftAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
   const rightAct = t.void ? 'حذف کامل' : 'ابطال';
+  const kindBadgeCls = isBundle ? 'k-bundle' : ('k-' + (t.k || 'x'));
+  const kindBadgeLbl = isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
   return `<div class="swipe-slot tx-slot sw-danger">
     <div class="swipe-bg" aria-hidden="true">
       <div class="swipe-act r">${leftAct}</div>
       <div class="swipe-act l">${rightAct}</div>
     </div>
-    <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><div class="r1">${valsHtml}<span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}<span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span><small>${formatJalaliDateTime(t.t)}</small></div>${detHtml}${obHtml}${aft}<div class="acts">${actsHtml}</div></div>
+    <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}"><div class="r1">${valsHtml}<span class="kd ${kindBadgeCls}">${kindBadgeLbl}</span>${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}<span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span><small>${formatJalaliDateTime(t.t)}</small></div>${detHtml}${obHtml}${aft}<div class="acts">${actsHtml}</div></div>
   </div>`;
 };
 
@@ -785,7 +847,7 @@ function renderPersonView() {
             ${roleLbl ? `<span class="role-tag" data-role="${escapeHtml(p.role)}">${escapeHtml(roleLbl)}</span>` : '<span class="role-tag" data-role="none">بدون نقش</span>'}
             ${infoBits.map(bit => `<span class="num">${escapeHtml(bit)}</span>`).join('')}
           </div>
-          ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورتحساب تفصیلی</button>
+          ${p.note ? `<small style="display:block;margin-bottom:4px;color:var(--mut)">توضیح: ${escapeHtml(p.note)}</small>` : ''}${renderBalanceRowsHtml(b)}${renderValuationSummaryHtml(b)}${renderLegendHtml()}<button class="pri wide" onclick="openPersonStatement(${ACTIVE_PERSON_ID})">صورت‌حساب</button>
         </div>
         <div class="card"><div class="lbl">ثبت تراکنش</div><div class="row4">${['buy', 'sell', 'recv', 'pay'].map(m => `<button class="${TX_BTN_CLASSES[m]}" onclick="openTransactionForm('${m}',${ACTIVE_PERSON_ID},'person')">${TX_LABELS[m]}</button>`).join('')}</div><div class="duo" style="margin-top:8px"><button class="${TX_BTN_CLASSES.tr}" onclick="openTransactionForm('tr',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.tr}</button><button class="${TX_BTN_CLASSES.cv}" onclick="openTransactionForm('cv',${ACTIVE_PERSON_ID},'person')">${TX_LABELS.cv}</button></div></div>
       </div>
@@ -1142,7 +1204,7 @@ function renderPersonStatementView() {
         rangeTxt = `از ${formatJalaliText(q[0])} تا ${formatJalaliText(q[1])}`;
       }
       return {
-        title: 'صورتحساب تفصیلی',
+        title: 'صورت‌حساب',
         person: p.name,
         range: rangeTxt
       };
@@ -1206,6 +1268,7 @@ function filterTransactions(q) {
 
   const primaryByG = {};
   const multiIrrGroups = {};
+  const bundleGroups = {};
   LEDGER_STATE.tx.forEach(t => {
     if (!showV && t.void) return;
     if (t.g != null && ((t.u === 'irr' && t.d && t.d.it) || (t.k === 'cv' && !(t.d && t.d.lg) && t.d && t.d.tu) || (t.k === 'tr' && t.v < 0))) {
@@ -1214,6 +1277,12 @@ function filterTransactions(q) {
   });
   LEDGER_STATE.tx.forEach(t => {
     if (!showV && t.void) return;
+    if (t.g != null && typeof isBundleTx === 'function' && isBundleTx(t)) {
+      const bk = 'bd|' + (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      if (!bundleGroups[bk]) bundleGroups[bk] = [];
+      bundleGroups[bk].push(t);
+      return;
+    }
     if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return;
     const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
     if (isBatchSearch) {
@@ -1221,6 +1290,14 @@ function filterTransactions(q) {
       if (!multiIrrGroups[gk]) multiIrrGroups[gk] = [];
       multiIrrGroups[gk].push(t);
     }
+  });
+  const bundlePrimaryIdByKey = {};
+  const bundleLegsByPrimaryId = {};
+  Object.keys(bundleGroups).forEach(bk => {
+    const arr = bundleGroups[bk];
+    arr.sort((a, b) => a.t - b.t || a.id - b.id);
+    bundlePrimaryIdByKey[bk] = arr[0].id;
+    bundleLegsByPrimaryId[arr[0].id] = arr;
   });
   const multiPrimaryIdByKey = {};
   const multiLegsByPrimaryId = {};
@@ -1244,13 +1321,24 @@ function filterTransactions(q) {
   const items = LEDGER_STATE.tx
     .filter(t => {
       if (!showV && t.void) return false;
-      if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return false;
-      const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
-      if (isBatchSearch) {
-        const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
-        if (multiPrimaryIdByKey[gk] && t.id !== multiPrimaryIdByKey[gk]) return false;
+      const isB = t.g != null && typeof isBundleTx === 'function' && isBundleTx(t);
+      if (isB) {
+        const bk = 'bd|' + (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+        if (bundlePrimaryIdByKey[bk] && t.id !== bundlePrimaryIdByKey[bk]) return false;
+      } else {
+        if (t.g != null && primaryByG[t.g] && ((t.d && t.d.lg) || (t.k === 'tr' && t.v > 0))) return false;
+        const isBatchSearch = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
+        if (isBatchSearch) {
+          const gk = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+          if (multiPrimaryIdByKey[gk] && t.id !== multiPrimaryIdByKey[gk]) return false;
+        }
       }
-      if (tp !== 'all' && t.k !== tp) return false;
+      const bLegs = isB ? (bundleLegsByPrimaryId[t.id] || [t]) : null;
+      if (tp !== 'all') {
+        if (isB) {
+          if (tp !== 'bundle' && !bLegs.some(r => r.k === tp)) return false;
+        } else if (t.k !== tp) return false;
+      }
       if (ndoc) {
         const docStr = normalizeSearchText(t.doc || String(t.g || t.id));
         if (!docStr.includes(ndoc)) return false;
@@ -1263,7 +1351,7 @@ function filterTransactions(q) {
         let hitRole = [p1, p2, p3, p4].some(px => px && (roleF === 'none' ? !isValidPersonRole(px.role) : px.role === roleF));
         if (!hitRole && roleF === 'lab') {
           const leg2 = findPairedLeg2(t);
-          const mLegs = multiLegsByPrimaryId[t.id] || null;
+          const mLegs = bLegs || multiLegsByPrimaryId[t.id] || null;
           const hasLabMeta = dObj => !!(dObj && ((dObj.g && dObj.g.lab) || (Array.isArray(dObj.gp) && dObj.gp.some(gp => gp && gp.lab))));
           hitRole = hasLabMeta(t.d) || (leg2 && hasLabMeta(leg2.d)) || (mLegs && mLegs.some(ml => hasLabMeta(ml.d)));
         }
@@ -1274,13 +1362,14 @@ function filterTransactions(q) {
         const pObj2 = t.d && t.d.to ? peopleById[t.d.to] : null;
         const pObj3 = t.d && t.d.from ? peopleById[t.d.from] : null;
         const pObj4 = t.d && t.d.linkP ? peopleById[t.d.linkP] : null;
-        const leg2 = findPairedLeg2(t);
-        const mLegs = multiLegsByPrimaryId[t.id] || null;
+        const leg2 = isB ? null : findPairedLeg2(t);
+        const mLegs = bLegs || multiLegsByPrimaryId[t.id] || null;
         const hitPerson = [pObj1, pObj2, pObj3, pObj4].some(px => px && matchesPersonQuery(px, rawQ, 'profile', 'all'));
         const hasMetaQuery = dObj => !!(dObj && (
           (dObj.rf && normalizeSearchText(dObj.rf).includes(nq)) ||
           (dObj.pt && normalizeSearchText(dObj.pt).includes(nq)) ||
           (dObj.b && normalizeSearchText(dObj.b).includes(nq)) ||
+          (dObj.ln && normalizeSearchText(dObj.ln).includes(nq)) ||
           (dObj.g && ((dObj.g.lab && normalizeSearchText(dObj.g.lab).includes(nq)) || (dObj.g.st && normalizeSearchText(dObj.g.st).includes(nq)))) ||
           (Array.isArray(dObj.gp) && dObj.gp.some(gp => gp && ((gp.st && normalizeSearchText(gp.st).includes(nq)) || (gp.lab && normalizeSearchText(gp.lab).includes(nq))))) ||
           (dObj.sb && Array.isArray(dObj.sb.items) && dObj.sb.items.some(sbIt => sbIt && sbIt.br && normalizeSearchText(sbIt.br).includes(nq)))
@@ -1288,7 +1377,7 @@ function filterTransactions(q) {
         const hitParty = hasMetaQuery(t.d) || (leg2 && hasMetaQuery(leg2.d)) || (mLegs && mLegs.some(ml => hasMetaQuery(ml.d)));
         const hitDoc = normalizeSearchText(t.doc || String(t.g || t.id)).includes(nq);
         const hitUnit = normalizeSearchText(getUnitMeta(t.u)[1]).includes(nq) || (leg2 && normalizeSearchText(getUnitMeta(leg2.u)[1]).includes(nq)) || (mLegs && mLegs.some(ml => normalizeSearchText(getUnitMeta(ml.u)[1]).includes(nq)));
-        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq);
+        const hitNote = (t.n && normalizeSearchText(t.n).includes(nq)) || (isB && typeof buildBundleDetailLines === 'function' ? buildBundleDetailLines(t, bLegs).some(ln => normalizeSearchText(ln).includes(nq)) : normalizeSearchText(formatTxDescription(t, leg2, mLegs)).includes(nq));
         if (!hitPerson && !hitParty && !hitDoc && !hitUnit && !hitNote) return false;
       }
       if (q.dateText && !matchJalaliDate(t.t, q.dateText)) return false;
@@ -1304,11 +1393,12 @@ function filterTransactions(q) {
   let buyIrr = 0, sellIrr = 0, goldMg = 0, silverMg = 0;
   items.forEach(t => {
     if (t.void) return;
-    if (t.k === 'buy' && t.u === 'irr') buyIrr += Math.abs(t.v);
-    if (t.k === 'sell' && t.u === 'irr') sellIrr += Math.abs(t.v);
-    const mLegs = multiLegsByPrimaryId[t.id];
-    const unitRows = (mLegs && mLegs.length > 1) ? mLegs : [t];
+    const bLegs = bundleLegsByPrimaryId[t.id];
+    const mLegs = bLegs || multiLegsByPrimaryId[t.id];
+    const unitRows = (mLegs && mLegs.length > 0) ? mLegs : [t];
     unitRows.forEach(row => {
+      if (row.k === 'buy' && row.u === 'irr') buyIrr += Math.abs(row.v);
+      if (row.k === 'sell' && row.u === 'irr') sellIrr += Math.abs(row.v);
       if (row.d && row.d.it === 'g') goldMg += row.d.q || 0;
       else if (row.d && row.d.tu === 'g') goldMg += row.d.tq || 0;
       else if (row.u === 'g' && !(row.d && row.d.lg)) {
@@ -1326,13 +1416,13 @@ function filterTransactions(q) {
     });
   });
 
-  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg, silverG: silverMg }, multiLegsByPrimaryId };
+  return { items, stats: { count: items.length, buyIrr, sellIrr, goldG: goldMg, silverG: silverMg }, multiLegsByPrimaryId, bundleLegsByPrimaryId };
 }
 
 function renderSearchResults() {
   const el = byId('srch-res');
   if (!el) return;
-  const { items, stats, dateErr, multiLegsByPrimaryId } = filterTransactions(TX_SEARCH_FILTER);
+  const { items, stats, dateErr, multiLegsByPrimaryId, bundleLegsByPrimaryId } = filterTransactions(TX_SEARCH_FILTER);
   if (dateErr) {
     el.innerHTML = `<div class="card"><small class="c">${escapeHtml(dateErr)} با دکمه تقویم انتخاب کنید یا با فرمت ۱۴۰۰/۰۱/۰۱ بنویسید.</small></div>`;
     return;
@@ -1346,15 +1436,34 @@ function renderSearchResults() {
     ${stats.silverG ? `<div class="srch-kpi"><small>جمع وزن نقره</small><b class="num">${(stats.silverG / 1000).toLocaleString('fa-IR', { minimumFractionDigits: getDisplayDecimals(), maximumFractionDigits: getDisplayDecimals() })} گرم</b></div>` : ''}
   </div>`;
 
+  const detLineCls = ln => {
+    if (ln.startsWith('دلیل ابطال:')) return 'det-vr';
+    if (ln.startsWith('توضیح سند:') || ln.startsWith('توضیح:')) return 'det-note';
+    if (ln.startsWith('اثر خالص سند:')) return 'det-bundle-net';
+    if (/^[۰-۹0-9]+\)\s/.test(ln)) return 'det-bundle-item';
+    return '';
+  };
+
   const list = shown.map(t => {
-    const leg2 = (!(t.d && t.d.adj) && t.g != null && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
+    const bLegs = bundleLegsByPrimaryId ? (bundleLegsByPrimaryId[t.id] || null) : null;
+    const isBundle = !!(bLegs && bLegs.length);
+    const leg2 = (!isBundle && !(t.d && t.d.adj) && t.g != null && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv'))
       ? LEDGER_STATE.tx.find(x => x.id !== t.id && x.p === t.p && x.g === t.g && !!x.void === !!t.void && !(x.d && x.d.adj) && ((x.d && x.d.lg) || x.u !== 'irr'))
       : null;
-    const mLegs = !leg2 && multiLegsByPrimaryId ? (multiLegsByPrimaryId[t.id] || null) : null;
+    const mLegs = !isBundle && !leg2 && multiLegsByPrimaryId ? (multiLegsByPrimaryId[t.id] || null) : null;
     const isMultiBatch = !!(mLegs && mLegs.length > 1);
-    const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !(isMultiBatch ? mLegs.some(r => r.d && r.d.bn) : (t.d && t.d.bn));
+    const canE = !t.void && t.k !== 'bounce' && !(t.d && t.d.adj) && !((isBundle ? bLegs : isMultiBatch ? mLegs : [t]).some(r => r.d && r.d.bn));
+    const bundleUnitSums = isBundle && typeof summarizeBundleByUnit === 'function' ? summarizeBundleByUnit(bLegs) : [];
+    const bundleSubCnt = isBundle && typeof extractBundleSubItems === 'function' ? extractBundleSubItems(bLegs).length : 0;
     const multiUnitSums = isMultiBatch ? summarizeMultiBatchByUnit(mLegs) : [];
-    const valsHtml = leg2
+    const valsHtml = isBundle
+      ? `<div class="tx-pair-vals">${bundleUnitSums.map(us => {
+          const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+          return sig
+            ? `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`
+            : `<b class="num zero">${escapeHtml(getUnitMeta(us.u)[1])}: تسویه</b>`;
+        }).join('<span class="tx-pair-sep">·</span>')}</div><span class="kd">${toPersianDigits(bundleSubCnt)} ردیف</span>`
+      : leg2
       ? `<div class="tx-pair-vals"><b class="num ${leg2.v > 0 ? 'd' : 'c'}">${formatUnitAmount(leg2.v, leg2.u)}</b><span class="tx-pair-sep">⇄</span><b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b></div>`
       : isMultiBatch
         ? (multiUnitSums.length === 1
@@ -1362,10 +1471,15 @@ function renderSearchResults() {
             : `<div class="tx-pair-vals">${multiUnitSums.map(us => `<b class="num ${us.sumSigned > 0 ? 'd' : 'c'}">${formatUnitAmount(us.sumSigned, us.u)}</b>`).join('<span class="tx-pair-sep">+</span>')}</div><span class="kd">${toPersianDigits(mLegs.length)} مورد</span>`)
         : `<b class="num ${t.v > 0 ? 'd' : 'c'}">${formatUnitAmount(t.v, t.u)}</b>`;
     const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
-    const detLines = (leg2 || isMultiBatch || hasMultiPieces) ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? mLegs : null) : null;
+    const detLines = isBundle
+      ? (typeof buildBundleDetailLines === 'function' ? buildBundleDetailLines(t, bLegs) : null)
+      : (leg2 || isMultiBatch || hasMultiPieces)
+        ? buildUnifiedDocDetailLines(t, leg2, isMultiBatch ? mLegs : null)
+        : null;
     const detHtml = detLines
-      ? `<div class="tx-det-list">${detLines.map(ln => `<div${ln.startsWith('دلیل ابطال:') ? ' class="det-vr"' : ''}>${escapeHtml(ln)}</div>`).join('')}</div>`
-      : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '');
+      ? `<div class="tx-det-list">${detLines.map(ln => { const c = detLineCls(ln); return `<div${c ? ' class="' + c + '"' : ''}>${escapeHtml(ln)}</div>`; }).join('')}</div>`
+      : (formatTxDescription(t) ? `<small class="det">${escapeHtml(formatTxDescription(t))}</small>` : '') +
+        (t.n ? `<div class="det-note">توضیح: ${escapeHtml(t.n)}</div>` : '');
     const srchRightAct = t.void ? 'بازگردانی' : (canE ? 'ویرایش' : 'تاریخ / توضیح');
     return `<div class="swipe-slot tx-slot">
       <div class="swipe-bg" aria-hidden="true">
@@ -1375,7 +1489,7 @@ function renderSearchResults() {
       <div class="tx swipe-card${t.void ? ' v' : ''}" data-txid="${t.id}" data-pid="${t.p}" data-editable="${canE ? 1 : 0}" data-void="${t.void ? 1 : 0}" data-srch="1">
         <div class="r1">
           ${valsHtml}
-          <span class="kd k-${t.k || 'x'}">${TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت')}</span>
+          <span class="kd ${isBundle ? 'k-bundle' : 'k-' + (t.k || 'x')}">${isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'))}</span>
           ${t.void ? '<span class="kd k-void">باطل‌شده</span>' : ''}
           <span class="doc-no num">سند ${escapeHtml(formatTxDocNumber(t))}</span>
           <button type="button" class="sm" onclick="openViewTransactionModal(${t.id})">مشاهده</button>

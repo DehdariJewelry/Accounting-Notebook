@@ -471,6 +471,7 @@ test('T12: Standalone cv placement & buying 10 coins then converting Rial debt t
       FORM_STATE.pid = 1;
       FORM_STATE.u = 'cb1';
       byId('fd').value = getTodayJalali();
+      FORM_STATE.dateVerified = true;
       byId('fq').value = '10';
       byId('rt').dataset.r = '1000000000';
       byId('rt').value = '100,000,000';
@@ -487,6 +488,7 @@ test('T12: Standalone cv placement & buying 10 coins then converting Rial debt t
       const autoPickedTu = FORM_STATE.tu;
 
       byId('fd').value = getTodayJalali();
+      FORM_STATE.dateVerified = true;
       byId('mz').dataset.r = '200000000';
       byId('mz').value = '20,000,000';
       recalculateFormTotals('mz');
@@ -2480,7 +2482,7 @@ test('T33: Phase 1 & 2 — standalone Transfer + swap parties, live impact previ
         swappedPid1,
         swappedPid2,
         impactHasArrow: impactHtml.includes('←'),
-        impactHasDateWarn: impactHtml.includes('غیر از امروز') || impactHtml.includes('در آینده'),
+        impactHasDateWarn: impactHtml.includes('تاریخ ثبت:') || impactHtml.includes('غیر از امروز') || impactHtml.includes('در آینده'),
         syncedCnt,
         syncedGoldRate: LEDGER_STATE.rt.g || 0,
         rtTsSet: (LEDGER_STATE.rtTs || 0) > 0,
@@ -3599,7 +3601,7 @@ test('T40: Assay completion (#fs focus & delta===0), tx desc/details, search KPI
   `);
 
   assert.ok(res.descPend.includes('انگ —'));
-  assert.ok(res.descPend.includes('به شرط ری (بدون تأیید آزمایشگاه)'));
+  assert.ok(res.descPend.includes('به شرط ری (موقت)'));
   assert.ok(res.doc3Lines.includes('قطعه آبشده') && res.doc3Lines.includes('7701'));
   assert.ok(res.doc5Lines.includes('نقره ترازو') && res.doc5Lines.includes('معادل ۹۹۹'));
   assert.equal(res.fsFocused, true);
@@ -5175,7 +5177,7 @@ test('T53: Unified Reports/Tools 6-tab hub, 6 calculators & one-tap Enter-driven
   const appHtml = fs.readFileSync(path.join(LEDGER_DIR, 'app.html'), 'utf8');
   assert.ok(appHtml.includes('id="t-rep"') && appHtml.includes('گزارش و ابزار'));
   assert.ok(!appHtml.includes('id="t-tools"'));
-  assert.ok(appHtml.includes('./tools.js?v=2.2585.10.01'));
+  assert.ok(appHtml.includes('./tools.js?v=2.2585.10.02'));
 
   const res = await h.run(`
     (() => {
@@ -5515,6 +5517,269 @@ test('T54: Audit fixes — strict per-shop isolation, live tool money inputs, rt
   assert.equal(res.meltExpectedOk, true);
   assert.equal(res.eqKeyAExisted, true);
   assert.equal(res.eqKeyBExisted, true);
+});
+
+test('T55: Inline multi-line docs (no standalone bundle), strict 1-person/duo-only rule, no پریروز button & صورت‌حساب rename', async () => {
+  // Static check: zero active UI/export occurrences of صورتحساب تفصیلی or standalone سند چندمعامله‌ای
+  const ledgerFiles = fs.readdirSync(LEDGER_DIR).filter(f => /\.(js|html|css)$/.test(f));
+  const oldLabelHits = ledgerFiles.filter(f => fs.readFileSync(path.join(LEDGER_DIR, f), 'utf8').includes('صورتحساب تفصیلی'));
+  assert.deepEqual(oldLabelHits, []);
+  const standaloneBundleBtnHits = ledgerFiles.filter(f => {
+    const src = fs.readFileSync(path.join(LEDGER_DIR, f), 'utf8');
+    return src.includes("openTransactionForm('bundle')") || src.includes('home-bundle-btn') || src.includes('id="qd_2"') || src.includes("setQuickFormDate(-2)");
+  });
+  assert.deepEqual(standaloneBundleBtnHits, []);
+
+  const h = createLedgerHarness();
+  const res = await h.run(`
+    (async () => {
+      const alerts = [];
+      let confirms = 0;
+      let nextConfirm = false;
+      showAlert = m => { alerts.push(m); return Promise.resolve(); };
+      showConfirm = () => { confirms++; return Promise.resolve(nextConfirm); };
+      showPrompt = () => Promise.resolve('اصلاح آزمایشی سند');
+      toast = () => {};
+
+      LEDGER_STATE = createEmptyLedger();
+      LEDGER_STATE.cur = 'irr';
+      LEDGER_STATE.people = [
+        { id: 1, uid: 'p1', name: 'شخص اول', ob: { st: 'zero' } },
+        { id: 2, uid: 'p2', name: 'شخص دوم', ob: { st: 'zero' } },
+        { id: 3, uid: 'p3', name: 'شخص سوم', ob: { st: 'zero' } }
+      ];
+      sanitizeLedgerState(LEDGER_STATE);
+
+      // 1) Home, Person, and Search views have NO standalone bundle button/chip; renamed صورت‌حساب present
+      const homeHtml = renderHomeView();
+      ACTIVE_PERSON_ID = 1;
+      PERSON_TAB = 'ops';
+      const personHtml = renderPersonView();
+      const searchHtml = renderSearchPanel();
+
+      // 2) Normal buy form exposes inline extra_lines_card and has NO پریروز button
+      openTransactionForm('buy', 1, 'person');
+      const formHtmlNoDuo = renderTransactionFormView();
+      if (byId('fw')) byId('fw').value = '20';
+      if (byId('mz')) setMoneyInputRial(byId('mz'), 216590000);
+      if (byId('tot')) setMoneyInputRial(byId('tot'), 1000000000);
+      FORM_STATE.extraLines = [
+        Object.assign(createEmptyBundleItem('pay', 'g'), { qStr: '10', ln: 'پرداخت ۱۰ گرم طلا' }),
+        Object.assign(createEmptyBundleItem('pay', 'cn2'), { qStr: '1', ln: 'پرداخت نیم غیربانکی' })
+      ];
+      renderExtraLinesSection();
+      // Strict person rule: with duo OFF, trying to set owner='p2' or 'p3' MUST coerce back to 'p1'
+      setExtraLineOwner(0, 'p2');
+      setExtraLineOwner(1, 'p3');
+      const ownerOff0 = FORM_STATE.extraLines[0].owner;
+      const ownerOff1 = FORM_STATE.extraLines[1].owner;
+      const extraCardNoDuo = byId('extra_lines_card') ? byId('extra_lines_card').innerHTML : '';
+
+      if (byId('nt')) byId('nt').value = 'خرید همراه با پرداخت طلا و سکه';
+      if (byId('fd')) byId('fd').value = getTodayJalali();
+
+      // Cancel on untouched today -> blocked
+      nextConfirm = false;
+      await submitTransaction();
+      const blockedLen = LEDGER_STATE.tx.length;
+      const blockedConfirms = confirms;
+
+      // Explicitly clicking دیروز -> skips confirm and saves ONE document for Person 1
+      setQuickFormDate(-1);
+      const relYesterday = getRelativeDayLabel(parseJalaliDate(byId('fd').value));
+      await submitTransaction();
+      const confirmsAfterYesterday = confirms;
+
+      const bal1 = getPersonBalance(1);
+      const bal2 = getPersonBalance(2);
+      const bal3 = getPersonBalance(3);
+      const activeRaw = LEDGER_STATE.tx.filter(t => !t.void);
+      const docPids = Array.from(new Set(activeRaw.map(t => t.p)));
+      const unifiedDocs = groupUnifiedDocuments(activeRaw);
+      const homeRecent = buildRecentHomeTxList(5);
+      const srchAll = filterTransactions({ name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+      const srchPay = filterTransactions({ name: '', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'pay', showVoid: false });
+      const srchLn = filterTransactions({ name: 'نیم غیربانکی', doc: '', role: 'all', dateText: '', from: '', to: '', type: 'all', showVoid: false });
+      const stmtRep = buildPersonStatementReport(1, 0, Infinity);
+      INSTANT_BAL_RECENT_COUNT = 5;
+      const instRep = buildPersonInstantBalanceReport(1);
+      const opCounts = countOperationsByKind(buildChronologicalLedger(0, Infinity, 1).rows);
+      const firstId = activeRaw[0].id;
+      const receiptTxt = buildSingleDocReceiptText(firstId, true);
+      const txCardHtml = renderTransactionCard(unifiedDocs[0], {}, buildTxAfterBalanceMap(1));
+
+      // Edit multi-line doc reopens in normal 'buy' mode with 2 extraLines
+      editTransaction(firstId);
+      const editMode = FORM_STATE.mode;
+      const editU = FORM_STATE.u;
+      const editExtraCount = FORM_STATE.extraLines.length;
+      const editVerified = FORM_STATE.dateVerified;
+      await submitTransaction();
+      const activeAfterEdit = LEDGER_STATE.tx.filter(t => !t.void);
+      const voidAfterEdit = LEDGER_STATE.tx.filter(t => t.void);
+      const confirmsAfterEdit = confirms;
+
+      // 3) Duo mode ON: allow p1 and p2 ONLY (never p3!)
+      openTransactionForm('buy', 1, 'person');
+      FORM_STATE.duo = true;
+      FORM_STATE.pid2 = 2;
+      FORM_STATE.pfMode = 'amt';
+      FORM_STATE.pfAmtR = 50000000;
+      if (byId('fw')) byId('fw').value = '5';
+      if (byId('mz')) setMoneyInputRial(byId('mz'), 200000000);
+      if (byId('tot')) setMoneyInputRial(byId('tot'), 230850000);
+      setQuickFormDate(0);
+      FORM_STATE.extraLines = [
+        Object.assign(createEmptyBundleItem('pay', 'cb1', 'p1'), { qStr: '1', ln: 'تسویه سکه شخص اول' }),
+        Object.assign(createEmptyBundleItem('recv', 'cb2', 'p2'), { qStr: '2', ln: 'دریافت نیم شخص دوم' }),
+        Object.assign(createEmptyBundleItem('pay', 'cb3', 'p3'), { qStr: '1', ln: 'تلاش شخص سوم' })
+      ];
+      sanitizeExtraLineOwners();
+      renderExtraLinesSection();
+      const duoOwnerBarShown = (byId('extra_lines_card') ? byId('extra_lines_card').innerHTML : '').includes('bd-owner-bar');
+      const duoOwnersSanitized = FORM_STATE.extraLines.map(x => x.owner);
+
+      // Toggling duo OFF snaps p2 back to p1
+      toggleTwoSidedTrade(false);
+      const ownersAfterDuoOff = FORM_STATE.extraLines.map(x => x.owner);
+      // Turn back ON and assign line 1 to p2 for real duo submit
+      toggleTwoSidedTrade(true);
+      FORM_STATE.pid2 = 2;
+      setExtraLineOwner(1, 'p2');
+      const beforeDuoIds = new Set(LEDGER_STATE.tx.map(t => t.id));
+      await submitTransaction();
+      const duoNewRows = LEDGER_STATE.tx.filter(t => !beforeDuoIds.has(t.id));
+      const duoNewPids = Array.from(new Set(duoNewRows.map(t => t.p))).sort((a, b) => a - b);
+      const duoHasP3 = duoNewRows.some(t => t.p === 3);
+      const p1Cb1 = getPersonBalance(1).cb1 || 0;
+      const p2Cb2 = getPersonBalance(2).cb2 || 0;
+      const p1Cb3 = getPersonBalance(1).cb3 || 0;
+      const p2Cb3 = getPersonBalance(2).cb3 || 0;
+
+      // Edit duo multi-line doc preserves duo + p1/p2 extra lines
+      const duoBuyMain = duoNewRows.find(t => t.k === 'buy' && t.p === 1 && t.d && t.d.duo);
+      editTransaction(duoBuyMain.id);
+      const duoEditOk = FORM_STATE.mode === 'buy' && FORM_STATE.duo === true && FORM_STATE.pid2 === 2 && FORM_STATE.extraLines.length === 3;
+      const duoEditOwners = FORM_STATE.extraLines.map(x => x.owner).sort();
+
+      // Still compute relative label 'پریروز' if a user picks 2 days ago via calendar
+      const twoDaysAgoTs = startOfDayTs(Date.now()) - 2 * 864e5;
+      const relPrev2Label = getRelativeDayLabel(twoDaysAgoTs);
+
+      return {
+        alerts,
+        homeHasBundleBtn: homeHtml.includes("openTransactionForm('bundle')") || homeHtml.includes('سند چندمعامله‌ای'),
+        personHasBundleBtn: personHtml.includes("openTransactionForm('bundle'") || personHtml.includes('سند چندمعامله‌ای'),
+        searchHasBundleChip: searchHtml.includes('سند چندمعامله‌ای'),
+        personHasRenamedStmt: personHtml.includes('صورت‌حساب') && !personHtml.includes('صورتحساب تفصیلی'),
+        formHasPrev2Btn: formHtmlNoDuo.includes('qd_2') || formHtmlNoDuo.includes('پریروز'),
+        formHasTodayAndYest: formHtmlNoDuo.includes('qd_0') && formHtmlNoDuo.includes('qd_1'),
+        formHasExtraLinesCard: formHtmlNoDuo.includes('extra_lines_card'),
+        noDuoShowsOwnerToggle: extraCardNoDuo.includes('bd-owner-bar'),
+        ownerOff0,
+        ownerOff1,
+        blockedLen,
+        blockedConfirms,
+        confirmsAfterYesterday,
+        relYesterday,
+        relPrev2Label,
+        bal1,
+        bal2,
+        bal3,
+        docPids,
+        rawLegCount: activeRaw.length,
+        unifiedDocCount: unifiedDocs.length,
+        unifiedIsBundle: !!(unifiedDocs[0] && unifiedDocs[0].isBundle),
+        homeRecentLen: homeRecent.length,
+        homeRecentKind: homeRecent[0] ? homeRecent[0].kind : '',
+        srchAllCount: srchAll.items.length,
+        srchPayCount: srchPay.items.length,
+        srchLnCount: srchLn.items.length,
+        stmtTitle: stmtRep.title,
+        stmtCsvHasTag: stmtRep.csv().some(r => String(r[14] || '').includes('[سند چندردیفی')),
+        instHasMulti: JSON.stringify(instRep).includes('سند چندردیفی'),
+        opCounts,
+        receiptOk: receiptTxt.includes('سند چندردیفی') && receiptTxt.includes('توضیح سند: خرید همراه با پرداخت طلا و سکه') && receiptTxt.includes('نیم غیربانکی'),
+        cardHasStyledDetails: txCardHtml.includes('k-bundle') && txCardHtml.includes('det-bundle-item') && txCardHtml.includes('det-bundle-net') && txCardHtml.includes('det-note'),
+        editMode,
+        editU,
+        editExtraCount,
+        editVerified,
+        activeAfterEditLen: activeAfterEdit.length,
+        voidAfterEditLen: voidAfterEdit.length,
+        confirmsAfterEdit,
+        duoOwnerBarShown,
+        duoOwnersSanitized,
+        ownersAfterDuoOff,
+        duoNewPids,
+        duoHasP3,
+        p1Cb1,
+        p2Cb2,
+        p1Cb3,
+        p2Cb3,
+        duoEditOk,
+        duoEditOwners
+      };
+    })();
+  `);
+
+  assert.equal(res.alerts.length, 0);
+  assert.equal(res.homeHasBundleBtn, false);
+  assert.equal(res.personHasBundleBtn, false);
+  assert.equal(res.searchHasBundleChip, false);
+  assert.equal(res.personHasRenamedStmt, true);
+  assert.equal(res.formHasPrev2Btn, false);
+  assert.equal(res.formHasTodayAndYest, true);
+  assert.equal(res.formHasExtraLinesCard, true);
+  assert.equal(res.noDuoShowsOwnerToggle, false);
+  assert.equal(res.ownerOff0, 'p1');
+  assert.equal(res.ownerOff1, 'p1');
+  assert.equal(res.blockedLen, 0);
+  assert.equal(res.blockedConfirms, 1);
+  assert.equal(res.confirmsAfterYesterday, 1);
+  assert.equal(res.relYesterday, 'دیروز');
+  assert.equal(res.relPrev2Label, 'پریروز');
+  // Exact single-person doc balances: buy 20g (-1B irr, +20g) + pay 10g (+10g) + pay 1 cn2 (+1 cn2)
+  assert.equal(res.bal1.g, 30000);
+  assert.equal(res.bal1.cn2, 1);
+  assert.equal(res.bal1.irr, -1000000000);
+  assert.equal(res.bal2.g || 0, 0);
+  assert.equal(res.bal3.g || 0, 0);
+  assert.deepEqual([...res.docPids], [1]);
+  // 2 legs (buy) + 1 (pay g) + 1 (pay cn2) = 4 legs inside ONE doc
+  assert.equal(res.rawLegCount, 4);
+  assert.equal(res.unifiedDocCount, 1);
+  assert.equal(res.unifiedIsBundle, true);
+  assert.equal(res.homeRecentLen, 1);
+  assert.equal(res.homeRecentKind, 'bundle');
+  assert.equal(res.srchAllCount, 1);
+  assert.equal(res.srchPayCount, 1);
+  assert.equal(res.srchLnCount, 1);
+  assert.equal(res.stmtTitle, 'صورت‌حساب — شخص اول');
+  assert.equal(res.stmtCsvHasTag, true);
+  assert.equal(res.instHasMulti, true);
+  assert.deepEqual({ ...res.opCounts }, { buy: 1, pay: 2 });
+  assert.equal(res.receiptOk, true);
+  assert.equal(res.cardHasStyledDetails, true);
+  assert.equal(res.editMode, 'buy');
+  assert.equal(res.editU, 'g');
+  assert.equal(res.editExtraCount, 2);
+  assert.equal(res.editVerified, true);
+  assert.equal(res.activeAfterEditLen, 4);
+  assert.equal(res.voidAfterEditLen, 4);
+  assert.equal(res.confirmsAfterEdit, 1);
+  // Duo isolation assertions: p1 & p2 only, never p3
+  assert.equal(res.duoOwnerBarShown, true);
+  assert.deepEqual([...res.duoOwnersSanitized], ['p1', 'p2', 'p1']);
+  assert.deepEqual([...res.ownersAfterDuoOff], ['p1', 'p1', 'p1']);
+  assert.deepEqual([...res.duoNewPids], [1, 2]);
+  assert.equal(res.duoHasP3, false);
+  assert.equal(res.p1Cb1, 1);
+  assert.equal(res.p2Cb2, -2);
+  assert.equal(res.p1Cb3, 1);
+  assert.equal(res.p2Cb3, 0);
+  assert.equal(res.duoEditOk, true);
+  assert.deepEqual([...res.duoEditOwners], ['p1', 'p1', 'p2']);
 });
 
 

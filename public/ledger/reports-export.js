@@ -118,9 +118,15 @@ function buildChronologicalLedger(a, b, pid) {
 function groupChronologicalLedgerDocs(rows) {
   const byKey = new Map();
   const multiByKey = new Map();
+  const bundleByKey = new Map();
   rows.forEach(r => {
     const t = r.t;
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
+    if (typeof isBundleTx === 'function' && isBundleTx(t)) {
+      const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
+      let arr = bundleByKey.get(key);
+      if (!arr) { arr = []; bundleByKey.set(key, arr); }
+      arr.push(r);
+    } else if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv')) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       let arr = byKey.get(key);
       if (!arr) { arr = []; byKey.set(key, arr); }
@@ -134,8 +140,22 @@ function groupChronologicalLedgerDocs(rows) {
   });
 
   const docMap = new Map();
+  bundleByKey.forEach((arr, key) => {
+    const sorted = arr.slice().sort((a, b) => a.t.t - b.t.t || a.t.id - b.t.id);
+    const lastRow = sorted[sorted.length - 1];
+    docMap.set(key, {
+      t: sorted[0].t,
+      leg2: null,
+      legs: sorted.map(r => r.t),
+      isBundle: true,
+      ef: sorted.every(r => r.ef),
+      partialEf: sorted.some(r => r.ef) && !sorted.every(r => r.ef),
+      after: lastRow.after
+    });
+  });
+
   byKey.forEach((arr, key) => {
-    if (arr.length !== 2) return;
+    if (bundleByKey.has(key) || arr.length !== 2) return;
     const primaryRow = arr.find(r => (r.t.u === 'irr' && r.t.d && r.t.d.it) || (r.t.k === 'cv' && !(r.t.d && r.t.d.lg) && r.t.d && r.t.d.tu));
     const secondaryRow = arr.find(r => r !== primaryRow && ((r.t.d && r.t.d.lg) || r.t.u !== 'irr'));
     if (!primaryRow || !secondaryRow) return;
@@ -149,7 +169,7 @@ function groupChronologicalLedgerDocs(rows) {
   });
 
   multiByKey.forEach((arr, key) => {
-    if (arr.length <= 1) return;
+    if (bundleByKey.has(key) || arr.length <= 1) return;
     if (!arr.every(r => r.t.k === arr[0].t.k)) return;
     const sorted = arr.slice().sort((a, b) => a.t.t - b.t.t || a.t.id - b.t.id);
     const lastRow = sorted[sorted.length - 1];
@@ -167,8 +187,9 @@ function groupChronologicalLedgerDocs(rows) {
   const docs = [];
   rows.forEach(r => {
     const t = r.t;
+    const isBdl = typeof isBundleTx === 'function' && isBundleTx(t);
     const isBatchDoc = typeof isMultiBatchLeg === 'function' ? isMultiBatchLeg(t) : (typeof isMultiMoneyLeg === 'function' && isMultiMoneyLeg(t));
-    if (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isBatchDoc)) {
+    if (isBdl || (t.g != null && !(t.d && t.d.adj) && (t.k === 'buy' || t.k === 'sell' || t.k === 'cv' || isBatchDoc))) {
       const key = (t.p || 0) + '|' + (t.void ? 'v|' : 'a|') + t.g;
       const doc = docMap.get(key);
       if (doc) {
@@ -215,40 +236,54 @@ const getRowTone = t => t.v > 0 ? 'd' : 'c';
 
 function buildStatementTableRowCells(r, withPerson, n) {
   const t = r.t, leg2 = r.leg2 || null, legs = r.legs && r.legs.length > 1 ? r.legs : null;
-  const isMultiIrr = !!(legs && !leg2);
-  const hasAnyBn = isMultiIrr ? legs.some(x => x.d && x.d.bn) : !!(t.d && t.d.bn);
-  const pendNote = isMultiIrr
+  const isBdl = !!(r.isBundle && legs);
+  const isMultiIrr = !isBdl && !!(legs && !leg2);
+  const hasAnyBn = (isBdl || isMultiIrr) ? legs.some(x => x.d && x.d.bn) : !!(t.d && t.d.bn);
+  const pendNote = (isBdl || isMultiIrr)
     ? (r.partialEf ? 'بخشی از این سند (چک در انتظار وصول یا برگشت‌خورده) هنوز در مانده لحاظ نشده است' : (hasAnyBn ? 'برگشت‌خورده؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده'))
     : (t.d && t.d.bn ? 'برگشت‌خورده؛ بدون اثر در مانده' : 'در انتظار وصول؛ بدون اثر در مانده');
   const descOpts = { customerSafe: !withPerson };
   const hasMultiPieces = !!(t.d && Array.isArray(t.d.gp) && t.d.gp.length);
-  const detText = (leg2 || isMultiIrr || hasMultiPieces)
+  const detText = (leg2 || isBdl || isMultiIrr || hasMultiPieces)
     ? buildUnifiedDocDetailLines(t, leg2, legs, descOpts).join('\n')
     : formatTxDescription(t, null, null, descOpts);
   const det = detText + (r.ef ? '' : (detText ? '\n' : '') + pendNote);
   const docTag = 'سند ' + formatTxDocNumber(t);
   const timeCell = toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) + '\n' + docTag;
+  const kindLabel = isBdl ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
+  const bundleUnitSums = isBdl && typeof summarizeBundleByUnit === 'function' ? summarizeBundleByUnit(legs) : [];
   const multiUnitSums = isMultiIrr ? summarizeMultiBatchByUnit(legs) : [];
-  const amountCell = leg2
+  const amountCell = isBdl
     ? {
-        lines: [
-          { x: formatUnitAmount(leg2.v, leg2.u), c: r.ef ? getRowTone(leg2) : 'w', b: 1 },
-          { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 }
-        ]
-      }
-    : isMultiIrr
-      ? {
-          lines: multiUnitSums.map(us => ({
-            x: formatUnitAmount(us.sumSigned, us.u),
-            c: r.ef ? (us.sumSigned > 0 ? 'd' : 'c') : 'w',
+        lines: bundleUnitSums.map(us => {
+          const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+          return {
+            x: sig ? formatUnitAmount(us.sumSigned, us.u) : `${getUnitMeta(us.u)[1]}: ۰ (تسویه)`,
+            c: !r.ef ? 'w' : (!sig ? 'm' : (us.sumSigned > 0 ? 'd' : 'c')),
             b: 1
-          })).concat([{ x: 'مجموع ' + toPersianDigits(legs.length) + ' مورد', c: 'm' }])
+          };
+        })
+      }
+    : leg2
+      ? {
+          lines: [
+            { x: formatUnitAmount(leg2.v, leg2.u), c: r.ef ? getRowTone(leg2) : 'w', b: 1 },
+            { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 }
+          ]
         }
-      : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
+      : isMultiIrr
+        ? {
+            lines: multiUnitSums.map(us => ({
+              x: formatUnitAmount(us.sumSigned, us.u),
+              c: r.ef ? (us.sumSigned > 0 ? 'd' : 'c') : 'w',
+              b: 1
+            })).concat([{ x: 'مجموع ' + toPersianDigits(legs.length) + ' مورد', c: 'm' }])
+          }
+        : { x: formatUnitAmount(t.v, t.u), c: r.ef ? getRowTone(t) : 'w', b: 1 };
   return [
     withPerson ? { x: timeCell } : { x: toPersianDigits(n) + '\n' + docTag },
     withPerson ? { x: getPersonName(t.p), b: 1 } : { x: toPersianDigits(formatJalaliIso(t.t)) + '\n' + toPersianDigits(formatTimeHm(t.t)) },
-    { x: TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), b: 1 },
+    { x: kindLabel, b: 1 },
     amountCell,
     { x: det || '—', c: 'm' },
     makeBalanceCell(r.after)
@@ -260,7 +295,8 @@ function countOperationsByKind(rows) {
   rows.forEach(r => {
     if (r.ef) {
       const t = r.t;
-      seen[(t.k || '?') + '|' + (t.g != null ? t.g : t.id)] = t.k || '?';
+      const gKey = (t.d && t.d.bundle && t.d.sg != null) ? (t.g + ':' + t.d.sg) : (t.g != null ? t.g : t.id);
+      seen[(t.k || '?') + '|' + gKey] = t.k || '?';
     }
   });
   const counts = {};
@@ -467,7 +503,8 @@ function buildPeriodReport(a, b, title) {
       const t = r.t, signedVal = csvFormatValue(t.v, t.u), absVal = Math.abs(signedVal);
       const afUnit = r.after[t.u] || 0;
       const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
-      const det = csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
+      const bTag = (t.d && t.d.bundle && t.d.bi) ? `[سند چندردیفی · ردیف ${t.d.bi}${t.d.bnTotal ? ' از ' + t.d.bnTotal : ''}] ` : '';
+      const det = bTag + csvCleanValue(formatTxDescription(t)) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
       cr.push([
         idx, shop, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.doc || String(t.g || t.id), getPersonName(t.p),
         TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'), getUnitMeta(t.u)[1], csvUnitLabel(t.u),
@@ -499,7 +536,7 @@ function buildPersonStatementReport(pid, a, b) {
   const close = cloneNonZeroMap(L.cur[pid] || {});
   const span = buildExportSpanDates(a, b, R);
   const pTitle = p.name + (p.arch ? ' (بایگانی)' : '');
-  const M = { title: 'صورتحساب تفصیلی — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
+  const M = { title: 'صورت‌حساب — ' + p.name, sub: ['طرف حساب: ' + pTitle, 'مغازه: ' + getActiveShop().name, 'بازه: ' + formatPeriodLabel(a, b), 'تاریخ تهیه: ' + formatJalaliFull(Date.now()) + ' ساعت ' + toPersianDigits(formatTimeHm(Date.now()))], blocks: [] };
   const B = M.blocks;
 
   B.push({ t: 'h', x: 'مانده ابتدای بازه' });
@@ -610,7 +647,8 @@ function buildPersonStatementReport(pid, a, b) {
       const t = r.t, signedVal = csvFormatValue(t.v, t.u), absVal = Math.abs(signedVal);
       const afUnit = r.after[t.u] || 0;
       const afCsv = afUnit ? csvFormatValue(afUnit, t.u) : 0;
-      const det = csvCleanValue(formatTxDescription(t, null, null, { customerSafe: true })) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
+      const bTag = (t.d && t.d.bundle && t.d.bi) ? `[سند چندردیفی · ردیف ${t.d.bi}${t.d.bnTotal ? ' از ' + t.d.bnTotal : ''}] ` : '';
+      const det = bTag + csvCleanValue(formatTxDescription(t, null, null, { customerSafe: true })) + (r.ef ? '' : ' [' + csvEffectiveLabel(t) + ']');
       cr.push([
         idx, shop, p.name, periodTxt, formatJalaliIso(t.t), formatTimeHm(t.t), t.doc || String(t.g || t.id),
         TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'),
@@ -756,11 +794,20 @@ function buildPersonInstantBalanceReport(pid, opts) {
           const t = doc.main || (doc.legs && doc.legs[0]) || doc;
           const docCode = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(t) : String(t.doc || t.id);
           const dateCol = `${toPersianDigits(formatJalaliIso(t.t))} ${toPersianDigits(formatTimeHm(t.t))} · سند ${docCode}`;
-          const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
+          const kindLbl = doc.isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
           let detailTxt = '';
           let amtTxt = '';
           let tone = 'm';
-          if (doc.leg2) {
+          if (doc.isBundle && Array.isArray(doc.legs) && doc.legs.length > 0 && typeof buildUnifiedDocDetailLines === 'function') {
+            detailTxt = buildUnifiedDocDetailLines(t, null, doc.legs, { customerSafe: true }).join('\n');
+            const bSums = typeof summarizeBundleByUnit === 'function' ? summarizeBundleByUnit(doc.legs) : [];
+            amtTxt = bSums.map(us => {
+              const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+              return sig ? formatUnitAmount(us.sumSigned, us.u) : `${getUnitMeta(us.u)[1]}: ۰`;
+            }).join(' · ');
+            const firstB = bSums[0];
+            tone = firstB ? (firstB.sumSigned > 0 ? 'd' : firstB.sumSigned < 0 ? 'c' : 'm') : 'm';
+          } else if (doc.leg2) {
             const itemTxt = formatUnitAmount(Math.abs(doc.leg2.v), doc.leg2.u);
             const moneyTxt = formatUnitAmount(Math.abs(t.v), t.u);
             const desc = typeof buildUnifiedDocDetailLines === 'function'
@@ -856,15 +903,20 @@ function buildPersonInstantBalanceReport(pid, opts) {
       recentDocs.forEach((doc, idx) => {
         const t = doc.main || (doc.legs && doc.legs[0]) || doc;
         const docCode = typeof formatTxDocNumber === 'function' ? formatTxDocNumber(t) : String(t.doc || t.id);
-        const kindLbl = TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت');
-        const desc = (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1 && typeof buildUnifiedDocDetailLines === 'function')
+        const kindLbl = doc.isBundle ? TX_LABELS.bundle : (TX_LABELS[t.k] || (t.v > 0 ? 'پرداخت' : 'دریافت'));
+        const desc = ((doc.isBundle || (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1)) && typeof buildUnifiedDocDetailLines === 'function')
           ? buildUnifiedDocDetailLines(t, null, doc.legs, { customerSafe: true }).join(' | ')
           : (typeof formatTxDescription === 'function' ? formatTxDescription(t, null, null, { customerSafe: true }) : (t.n || ''));
-        const amt = doc.leg2
-          ? `${formatUnitAmount(Math.abs(doc.leg2.v), doc.leg2.u)} / ${formatUnitAmount(Math.abs(t.v), t.u)}`
-          : (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1
-              ? summarizeMultiBatchByUnit(doc.legs).map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ')
-              : formatUnitAmount(t.v, t.u));
+        const amt = doc.isBundle && typeof summarizeBundleByUnit === 'function'
+          ? summarizeBundleByUnit(doc.legs).map(us => {
+              const sig = us.u === 'irr' ? isSignificantMoney(us.sumSigned) : Math.abs(us.sumSigned) > 0;
+              return sig ? formatUnitAmount(us.sumSigned, us.u) : `${getUnitMeta(us.u)[1]}: ۰`;
+            }).join(' + ')
+          : doc.leg2
+            ? `${formatUnitAmount(Math.abs(doc.leg2.v), doc.leg2.u)} / ${formatUnitAmount(Math.abs(t.v), t.u)}`
+            : (doc.isMultiBatch && Array.isArray(doc.legs) && doc.legs.length > 1
+                ? summarizeMultiBatchByUnit(doc.legs).map(us => formatUnitAmount(us.sumSigned, us.u)).join(' + ')
+                : formatUnitAmount(t.v, t.u));
         const afterKey = (doc.lastLeg && doc.lastLeg.id) || (doc.legs && doc.legs.length ? doc.legs[doc.legs.length - 1].id : t.id);
         const afEntryCsv = afMapCsv[afterKey];
         const afterBalTxt = getCellText(makeBalanceCell((afEntryCsv && afEntryCsv.after) ? afEntryCsv.after : {})).replace(/\n/g, ' · ');

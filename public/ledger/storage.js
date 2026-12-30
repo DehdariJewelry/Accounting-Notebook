@@ -172,6 +172,10 @@ function sanitizeLedgerState(stateObj) {
         const cleanBabat = String(t.d.b).replace(/[<>&"`']/g, '').trim().slice(0, 120);
         if (cleanBabat) t.d.b = cleanBabat; else delete t.d.b;
       }
+      if (t.d.ln != null) {
+        const cleanLn = String(t.d.ln).replace(/[<>&"`']/g, '').trim().slice(0, 160);
+        if (cleanLn) t.d.ln = cleanLn; else delete t.d.ln;
+      }
       if (t.d.sb && Array.isArray(t.d.sb.items)) {
         t.d.sb.items = t.d.sb.items
           .filter(it => it && isFiniteNum(it.c) && +it.c > 0 && isFiniteNum(it.w) && +it.w > 0)

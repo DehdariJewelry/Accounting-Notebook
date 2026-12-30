@@ -46,6 +46,7 @@ function renderApp() {
       if (FORM_STATE._draft) restoreFormDraft();
       if (typeof renderBuyDeliveryCard === 'function') renderBuyDeliveryCard();
       renderTwoSidedCard();
+      if (typeof renderExtraLinesSection === 'function') renderExtraLinesSection();
       updateTopPersonCard();
       if (FORM_STATE._draft) {
         if (FORM_STATE.duo) refreshTwoSidedCalculations();
@@ -53,6 +54,7 @@ function renderApp() {
         if (!keepSafeDraft) delete FORM_STATE._draft;
       }
       if (typeof updateTransferFlowBanner === 'function') updateTransferFlowBanner();
+      if (typeof syncFormDateGuardUi === 'function') syncFormDateGuardUi();
       if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
     }
   }
@@ -107,6 +109,12 @@ function hasUnsavedFormChanges() {
   };
   if (ACTIVE_VIEW === 'form' && (FORM_STATE.step === 2 || FORM_STATE.edit)) {
     if (FORM_STATE.edit || FORM_STATE.duo || FORM_STATE.goldCoin) return true;
+    if (Array.isArray(FORM_STATE.extraLines) && FORM_STATE.extraLines.length > 0) {
+      if (FORM_STATE.extraLines.some(it => {
+        if (!it) return false;
+        return (+it.amtR > 0 || +it.totR > 0 || String(it.qStr || '').trim().length > 0 || String(it.ln || '').trim().length > 0 || String(it.b || '').trim().length > 0 || String(it.ck || '').trim().length > 0);
+      })) return true;
+    }
     if (typeof isMultiIrrMode === 'function' && isMultiIrrMode() && Array.isArray(FORM_STATE.multiItems)) {
       if (FORM_STATE.multiItems.some((it, i) => {
         const qEl = byId('mi_q_' + i), bEl = byId('mi_b_' + i), ckEl = byId('mi_ck_' + i), cdEl = byId('mi_cd_' + i);

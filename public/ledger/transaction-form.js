@@ -252,6 +252,9 @@ function openTransactionForm(mode, pid, ret) {
     pfVal: '',
     pfAmtR: 0,
     duoTotR: 0,
+    dateVerified: false,
+    dateIso: getTodayJalali(),
+    extraLines: [],
     ret: ret || defaultRet
   };
   if (mode === 'cv' && pid) {
@@ -364,6 +367,11 @@ function switchTransactionMode(mode) {
     pfVal: FORM_STATE.pfVal || '',
     pfAmtR: FORM_STATE.pfAmtR || 0,
     duoTotR: FORM_STATE.duoTotR || 0,
+    extraLines: Array.isArray(FORM_STATE.extraLines)
+      ? deepClone(FORM_STATE.extraLines).map(it => Object.assign({}, it, {
+          owner: ((mode === 'buy' || mode === 'sell') && FORM_STATE.duo && keepPid2 && keepPid2 !== keepPid && it.owner === 'p2') ? 'p2' : 'p1'
+        }))
+      : [],
     ret: keepRet
   };
   if (keepEdit) FORM_STATE.edit = keepEdit;
@@ -489,6 +497,8 @@ function selectFormPerson(id, fieldKey) {
   if (typeof isMultiTrMode === 'function' && isMultiTrMode() && typeof updateMultiTrSummary === 'function') {
     updateMultiTrSummary();
   }
+  if (typeof sanitizeExtraLineOwners === 'function') sanitizeExtraLineOwners();
+  if (typeof renderExtraLinesSection === 'function') renderExtraLinesSection();
   if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
 }
 
@@ -931,8 +941,10 @@ function toggleTwoSidedTrade(on) {
   if (!(FORM_STATE.mode === 'buy' || FORM_STATE.mode === 'sell')) return;
   FORM_STATE.duo = !!on;
   if (!FORM_STATE.duo && FORM_STATE.mode !== 'buy') FORM_STATE.duoRcv = false;
+  if (typeof sanitizeExtraLineOwners === 'function') sanitizeExtraLineOwners();
   renderTwoSidedCard();
   renderBuyDeliveryCard();
+  if (typeof renderExtraLinesSection === 'function') renderExtraLinesSection();
   updateTopPersonCard();
 }
 
@@ -2303,15 +2315,46 @@ function updateFormBalancePreview() {
         else addDelta(FORM_STATE.pid, effU, (m === 'pay' ? 1 : -1) * q.v);
       }
     }
+    if (['buy', 'sell', 'recv', 'pay'].includes(m) && Array.isArray(FORM_STATE.extraLines) && FORM_STATE.extraLines.length && FORM_STATE.pid) {
+      FORM_STATE.extraLines.forEach(it => {
+        const calc = computeBundleItemCalc(it);
+        if (!calc.valid) return;
+        const effOwner = getEffectiveExtraLineOwner(it);
+        const targetPid = effOwner === 'p2' ? FORM_STATE.pid2 : FORM_STATE.pid;
+        if (!targetPid) return;
+        if (it.k === 'buy' || it.k === 'sell') {
+          addDelta(targetPid, 'irr', (it.k === 'sell' ? 1 : -1) * calc.totR);
+          addDelta(targetPid, it.u, (it.k === 'buy' ? 1 : -1) * calc.qInt);
+        } else {
+          const isPendChk = it.u === 'irr' && normalizePaymentMethod(it.pm || 'نقد') === 'چک' && it.cm === 'clear';
+          if (isPendChk) {
+            extraNote = (extraNote ? extraNote + ' · ' : '') + `چک معلق (${formatUnitAmount(calc.effInt, 'irr')}) تا وصول در مانده نمی‌آید.`;
+          } else {
+            addDelta(targetPid, it.u, (it.k === 'pay' ? 1 : -1) * calc.effInt);
+          }
+        }
+      });
+    }
   } catch (e) {}
+  if (byId('bd_summary') && typeof updateBundleSummary === 'function') {
+    try { updateBundleSummary(); } catch (e) {}
+  }
 
   let dateWarnHtml = '';
   const fdEl = byId('fd');
   if (fdEl && fdEl.value) {
     const ts = parseJalaliDate(fdEl.value);
-    if (ts && startOfDayTs(ts) !== startOfDayTs(Date.now())) {
-      const isFuture = startOfDayTs(ts) > startOfDayTs(Date.now());
-      dateWarnHtml = `<div class="impact-date-warn">⚠ تاریخ ثبت ${isFuture ? 'در آینده' : 'غیر از امروز'}: ${escapeHtml(formatJalaliFull(ts))}</div>`;
+    if (ts) {
+      const diffDays = Math.round((startOfDayTs(ts) - startOfDayTs(Date.now())) / 864e5);
+      const isToday = diffDays === 0;
+      const isFuture = diffDays > 0;
+      const rel = typeof getRelativeDayLabel === 'function' ? getRelativeDayLabel(ts) : '';
+      const unverified = !FORM_STATE.edit && !FORM_STATE.dateVerified && isToday;
+      if (!isToday) {
+        dateWarnHtml = `<div class="impact-date-warn ${isFuture ? 'future' : 'past'}">تاریخ ثبت: <b>${escapeHtml(formatJalaliFull(ts))}</b> (${escapeHtml(rel)})</div>`;
+      } else if (unverified) {
+        dateWarnHtml = `<div class="impact-date-warn unverified"><span>تاریخ امروز (${escapeHtml(formatJalaliIso(ts))}) هنوز تأیید نشده — معامله روز قبل نیست؟</span><span class="impact-date-acts"><button type="button" class="sm ok" onclick="confirmTodayDate()">تأیید امروز</button><button type="button" class="sm" onclick="setQuickFormDate(-1)">دیروز</button><button type="button" class="sm" onclick="pickDateForInput('fd')">تقویم</button></span></div>`;
+      }
     }
   }
 
@@ -2561,6 +2604,673 @@ async function setTrEntryMode(on) {
     formatNumericInput(byId('fq'));
     recalculateFormTotals();
   }
+}
+
+// ================= معاملات اضافی درون همین سند (مختص شخص اول، و در صورت فعال بودن دوطرفه: شخص اول یا دوم) =================
+function isDuoSecondPersonEnabled() {
+  return !!(FORM_STATE && (FORM_STATE.mode === 'buy' || FORM_STATE.mode === 'sell') && FORM_STATE.duo && FORM_STATE.pid2 && FORM_STATE.pid2 !== FORM_STATE.pid);
+}
+
+function getEffectiveExtraLineOwner(it) {
+  return (isDuoSecondPersonEnabled() && it && it.owner === 'p2') ? 'p2' : 'p1';
+}
+
+function sanitizeExtraLineOwners() {
+  if (!FORM_STATE || !Array.isArray(FORM_STATE.extraLines)) return;
+  const allowP2 = isDuoSecondPersonEnabled();
+  FORM_STATE.extraLines.forEach(it => {
+    if (!it) return;
+    if (!allowP2 || it.owner !== 'p2') it.owner = 'p1';
+  });
+}
+
+function createEmptyBundleItem(k, u, owner) {
+  const kind = ['buy', 'sell', 'recv', 'pay'].includes(k) ? k : 'pay';
+  let unit = u || (kind === 'buy' || kind === 'sell' ? 'g' : 'irr');
+  if ((kind === 'buy' || kind === 'sell') && unit === 'irr') unit = 'g';
+  const defMz = (LEDGER_STATE && LEDGER_STATE.rt && LEDGER_STATE.rt.g) ? Math.round(+LEDGER_STATE.rt.g || 0) : 0;
+  return {
+    k: kind,
+    u: unit,
+    owner: (isDuoSecondPersonEnabled() && owner === 'p2') ? 'p2' : 'p1',
+    qStr: '',
+    amtR: 0,
+    mzR: (kind === 'buy' || kind === 'sell') && unit === 'g' ? defMz : 0,
+    rtR: 0,
+    totR: 0,
+    totCustom: false,
+    pm: 'حواله بانکی',
+    cm: 'now',
+    ck: '',
+    cd: '',
+    origCk: '',
+    origCdTs: 0,
+    origCl: 0,
+    origPend: false,
+    b: '',
+    party: '',
+    ln: '',
+    gW: '',
+    gSt: '',
+    gK: '',
+    gLab: '',
+    gOpen: false
+  };
+}
+
+function ensureExtraLines() {
+  if (!FORM_STATE) return [];
+  if (!Array.isArray(FORM_STATE.extraLines)) FORM_STATE.extraLines = [];
+  sanitizeExtraLineOwners();
+  return FORM_STATE.extraLines;
+}
+
+function buildBundleUnitOptions(kind, selectedU) {
+  const allowIrr = kind === 'recv' || kind === 'pay';
+  const allUnits = (LEDGER_STATE && Array.isArray(LEDGER_STATE.units)) ? LEDGER_STATE.units : [];
+  return UNIT_GROUPS
+    .filter(([gk]) => allowIrr || gk !== 'cash')
+    .map(([gk, glbl]) => {
+      const units = allUnits.filter(x => getUnitGroup(x[0]) === gk && (allowIrr || x[0] !== 'irr'));
+      if (!units.length) return '';
+      return `<optgroup label="${escapeHtml(glbl)}">${units.map(x => `<option value="${x[0]}"${x[0] === selectedU ? ' selected' : ''}>${escapeHtml(x[1])}</option>`).join('')}</optgroup>`;
+    }).join('');
+}
+
+function computeBundleItemCalc(it) {
+  if (!it) return { valid: false, qNum: 0, qInt: 0, effInt: 0, totR: 0, rateR: 0, mzR: 0 };
+  const isBs = it.k === 'buy' || it.k === 'sell';
+  const u = it.u || (isBs ? 'g' : 'irr');
+  const meta = getUnitMeta(u);
+  const dec = meta[3];
+  const scale = 10 ** dec;
+
+  if (!isBs && u === 'irr') {
+    const amtR = Math.round(+it.amtR || 0);
+    return { valid: amtR > 0 && amtR <= MAX_SAFE_MONEY_RIAL, qNum: 0, qInt: 0, effInt: amtR, totR: amtR, rateR: 0, mzR: 0 };
+  }
+
+  let qNum = parseNumber(it.qStr);
+  let qInt = qNum > 0 ? Math.round(qNum * scale) : 0;
+  if (u === 'g' && it.gOpen) {
+    const gw = parseNumber(it.gW), gk = parseNumber(it.gK);
+    if (gw > 0 && gk > 0 && gk <= 1000) {
+      qInt = Math.round((gw * gk / 750) * 1000);
+      qNum = qInt / 1000;
+    }
+  }
+  if (!isBs) {
+    return { valid: qInt > 0 && (!isCoinUnit(u) || Number.isInteger(qNum)), qNum, qInt, effInt: qInt, totR: 0, rateR: 0, mzR: 0 };
+  }
+
+  const mzR = u === 'g' ? Math.round(+it.mzR || 0) : 0;
+  const rtR = u !== 'g' ? Math.round(+it.rtR || 0) : 0;
+  let totR = Math.round(+it.totR || 0);
+  if (!it.totCustom) {
+    if (u === 'g' && qNum > 0 && mzR > 0) totR = Math.round(qNum * mzR / getMizanDivisor());
+    else if (u !== 'g' && qNum > 0 && rtR > 0) totR = Math.round(qNum * rtR);
+    else totR = 0;
+  }
+  const rateR = (qInt > 0 && totR > 0) ? Math.round(totR / (qInt / scale)) : (u === 'g' ? (mzR > 0 ? Math.round(mzR / getMizanDivisor()) : 0) : rtR);
+  const valid = qInt > 0 && totR > 0 && totR <= MAX_SAFE_MONEY_RIAL && (u !== 'g' || mzR > 0) && (!isCoinUnit(u) || Number.isInteger(qNum));
+  return { valid, qNum, qInt, effInt: qInt, totR, rateR, mzR };
+}
+
+function syncBundleItemsFromDom() {
+  if (!FORM_STATE || !Array.isArray(FORM_STATE.extraLines) || !FORM_STATE.extraLines.length) return;
+  const items = FORM_STATE.extraLines;
+  items.forEach((it, i) => {
+    const isBs = it.k === 'buy' || it.k === 'sell';
+    const qEl = byId('bd_q_' + i);
+    if (qEl) {
+      if (!isBs && it.u === 'irr') it.amtR = Math.round(+qEl.dataset.r || 0);
+      else it.qStr = qEl.value;
+    }
+    if (isBs && it.u === 'g') {
+      const mzEl = byId('bd_mz_' + i);
+      if (mzEl) it.mzR = Math.round(+mzEl.dataset.r || 0);
+    }
+    if (isBs && it.u !== 'g') {
+      const rtEl = byId('bd_rt_' + i);
+      if (rtEl) it.rtR = Math.round(+rtEl.dataset.r || 0);
+    }
+    if (isBs && it.totCustom) {
+      const totEl = byId('bd_tot_' + i);
+      if (totEl) it.totR = Math.round(+totEl.dataset.r || 0);
+    }
+    if (!isBs && it.u === 'irr') {
+      const bEl = byId('bd_b_' + i);
+      if (bEl) it.b = bEl.value;
+      if (normalizePaymentMethod(it.pm) === 'چک') {
+        const ckEl = byId('bd_ck_' + i);
+        if (ckEl) it.ck = ckEl.value;
+        const cdEl = byId('bd_cd_' + i);
+        if (cdEl) it.cd = cdEl.value;
+      }
+    }
+    if (!isBs && it.u !== 'irr') {
+      const ptEl = byId('bd_pt_' + i);
+      if (ptEl) it.party = ptEl.value;
+    }
+    const lnEl = byId('bd_ln_' + i);
+    if (lnEl) it.ln = lnEl.value;
+    if (it.u === 'g' && it.gOpen) {
+      const gwEl = byId('bd_gw_' + i);
+      if (gwEl) it.gW = gwEl.value;
+      const gkEl = byId('bd_gk_' + i);
+      if (gkEl) it.gK = gkEl.value;
+      const gstEl = byId('bd_gst_' + i);
+      if (gstEl) it.gSt = gstEl.value;
+      const glabEl = byId('bd_glab_' + i);
+      if (glabEl) it.gLab = glabEl.value;
+    }
+  });
+}
+
+function updateBundleRowLive(idx) {
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it) return;
+  const calc = computeBundleItemCalc(it);
+  if ((it.k === 'buy' || it.k === 'sell') && !it.totCustom) {
+    it.totR = calc.totR;
+    const totEl = byId('bd_tot_' + idx);
+    if (totEl && document.activeElement !== totEl) setMoneyInputRial(totEl, calc.totR);
+  }
+  const eqEl = byId('bd_eq_' + idx);
+  if (eqEl) {
+    if (it.k === 'buy' || it.k === 'sell') {
+      if (it.u === 'g' && calc.mzR > 0) {
+        eqEl.textContent = `هر گرم: ${formatUnitAmount(Math.round(calc.mzR / getMizanDivisor()), 'irr')}` + (calc.qInt > 0 && it.gOpen ? ` · معادل ۷۵۰: ${formatUnitAmount(calc.qInt, 'g')}` : '');
+      } else if (isCoinUnit(it.u) && calc.qNum > 0 && calc.totR > 0) {
+        eqEl.textContent = `جمع: ${formatUnitAmount(calc.totR, 'irr')}`;
+      } else {
+        eqEl.textContent = '';
+      }
+    } else if (it.u === 'g' && it.gOpen && calc.qInt > 0) {
+      eqEl.textContent = `وزن معادل ۷۵۰: ${formatUnitAmount(calc.qInt, 'g')}`;
+    } else {
+      eqEl.textContent = '';
+    }
+  }
+  updateFormBalancePreview();
+}
+
+function onBundleMoneyInput(el, idx, key) {
+  onMoneyInput(el);
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it) return;
+  const rVal = Math.round(+el.dataset.r || 0);
+  if (key === 'amtR') it.amtR = rVal;
+  else if (key === 'mzR') { it.mzR = rVal; it.totCustom = false; }
+  else if (key === 'rtR') { it.rtR = rVal; it.totCustom = false; }
+  else if (key === 'totR') { it.totR = rVal; it.totCustom = rVal > 0; }
+  updateBundleRowLive(idx);
+}
+
+function onBundleQtyInput(idx, el) {
+  formatNumericInput(el);
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it) return;
+  it.qStr = el.value;
+  updateBundleRowLive(idx);
+}
+
+function onBundleFieldInput(idx, key, val) {
+  const items = ensureExtraLines();
+  if (!items[idx]) return;
+  items[idx][key] = val;
+  if (key === 'gW' || key === 'gK') {
+    const it = items[idx];
+    const gw = parseNumber(it.gW), gk = parseNumber(it.gK);
+    if (gw > 0 && gk > 0 && gk <= 1000) {
+      const eq = Math.round((gw * gk / 750) * 1000) / 1000;
+      it.qStr = String(eq);
+      const qEl = byId('bd_q_' + idx);
+      if (qEl) qEl.value = formatNum(eq);
+    }
+    updateBundleRowLive(idx);
+  }
+}
+
+function addExtraLine(kind, owner) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  const last = items[items.length - 1];
+  const k = ['buy', 'sell', 'recv', 'pay'].includes(kind) ? kind : 'pay';
+  const seedU = (k === 'buy' || k === 'sell')
+    ? (last && last.u !== 'irr' ? last.u : (FORM_STATE.u && FORM_STATE.u !== 'irr' ? FORM_STATE.u : 'g'))
+    : (last ? last.u : (FORM_STATE.u || 'g'));
+  const effOwner = (isDuoSecondPersonEnabled() && owner === 'p2') ? 'p2' : 'p1';
+  items.push(createEmptyBundleItem(k, seedU, effOwner));
+  renderExtraLinesSection();
+  const newIdx = items.length - 1;
+  const focusEl = byId('bd_q_' + newIdx);
+  if (focusEl) { try { focusEl.focus(); } catch (e) {} }
+}
+
+function removeExtraLine(idx) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  if (idx < 0 || idx >= items.length) return;
+  items.splice(idx, 1);
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function setExtraLineOwner(idx, owner) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it) return;
+  // شخص سوم هرگز مجاز نیست؛ شخص دوم فقط وقتی معامله دوطرفه فعال باشد
+  it.owner = (isDuoSecondPersonEnabled() && owner === 'p2') ? 'p2' : 'p1';
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function setBundleItemKind(idx, kind) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it || it.k === kind) return;
+  it.k = kind;
+  if ((kind === 'buy' || kind === 'sell') && it.u === 'irr') {
+    it.u = 'g';
+    it.amtR = 0;
+    it.qStr = '';
+  }
+  if (kind === 'buy' || kind === 'sell') {
+    it.totCustom = false;
+    if (it.u === 'g' && !it.mzR && LEDGER_STATE.rt && LEDGER_STATE.rt.g) it.mzR = Math.round(+LEDGER_STATE.rt.g || 0);
+  }
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function setBundleItemUnit(idx, u) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  const it = items[idx];
+  if (!it || it.u === u) return;
+  it.u = u;
+  it.qStr = '';
+  it.amtR = 0;
+  it.totR = 0;
+  it.totCustom = false;
+  it.rtR = 0;
+  if (u === 'g' && (it.k === 'buy' || it.k === 'sell')) {
+    it.mzR = (LEDGER_STATE.rt && LEDGER_STATE.rt.g) ? Math.round(+LEDGER_STATE.rt.g || 0) : 0;
+  }
+  if (u !== 'g') it.gOpen = false;
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function setBundleItemPm(idx, pm) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  if (!items[idx]) return;
+  items[idx].pm = normalizePaymentMethod(pm);
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function setBundleItemCm(idx, cm) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  if (!items[idx]) return;
+  items[idx].cm = cm === 'clear' ? 'clear' : 'now';
+  renderExtraLinesSection();
+  updateFormBalancePreview();
+}
+
+function toggleBundleGoldDetails(idx) {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  if (!items[idx]) return;
+  items[idx].gOpen = !items[idx].gOpen;
+  renderExtraLinesSection();
+}
+
+function pickBundleCheckDate(idx) {
+  const el = byId('bd_cd_' + idx);
+  const initVal = el ? el.value : '';
+  openCalendarPicker(initVal).then(v => {
+    if (!v) return;
+    const items = ensureExtraLines();
+    if (items[idx]) items[idx].cd = v;
+    if (el) el.value = v;
+  });
+}
+
+function updateBundleSummary() {
+  const box = byId('bd_summary');
+  if (!box) return;
+  const items = ensureExtraLines();
+  if (!items.length) { box.innerHTML = ''; return; }
+  const allowP2 = isDuoSecondPersonEnabled();
+  const p1Name = FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'شخص اول';
+  const p2Name = allowP2 ? getPersonName(FORM_STATE.pid2) : '';
+  const m = FORM_STATE.mode, u = FORM_STATE.u;
+
+  const byOwner = { p1: { uOrder: [], map: {} }, p2: { uOrder: [], map: {} } };
+  const addNet = (owner, uk, dv) => {
+    if (!uk || !dv) return;
+    const slot = byOwner[owner === 'p2' && allowP2 ? 'p2' : 'p1'];
+    if (!slot.map[uk]) { slot.map[uk] = 0; slot.uOrder.push(uk); }
+    slot.map[uk] += dv;
+  };
+  let pendChkR = 0;
+  try {
+    if ((m === 'buy' || m === 'sell') && allowP2 && FORM_STATE.pid) {
+      const dc = computeTwoSidedTrade();
+      const sOwn = m === 'buy' ? 'p1' : 'p2';
+      const bOwn = m === 'buy' ? 'p2' : 'p1';
+      if (dc.active && dc.buyTot > 0 && dc.buyQ > 0) {
+        addNet(sOwn, 'irr', -dc.buyTot);
+        if (!FORM_STATE.duoRcv) addNet(sOwn, u, dc.buyQ);
+      }
+      if (dc.active && dc.sellTot > 0 && dc.sellQ > 0) {
+        addNet(bOwn, 'irr', dc.sellTot);
+        addNet(bOwn, u, -dc.sellQ);
+      }
+    } else if ((m === 'buy' || m === 'sell') && FORM_STATE.pid) {
+      const q = readFormQuantityData();
+      const tot = byId('tot') ? Math.round(+byId('tot').dataset.r || 0) : 0;
+      if (tot > 0 && q.v > 0) {
+        addNet('p1', 'irr', (m === 'sell' ? 1 : -1) * tot);
+        if (!(m === 'buy' && FORM_STATE.duoRcv)) addNet('p1', u, (m === 'buy' ? 1 : -1) * q.v);
+      }
+    } else if ((m === 'recv' || m === 'pay') && FORM_STATE.pid) {
+      const q = readFormQuantityData();
+      const effU = isGoldBackedCoinMode() ? 'g' : u;
+      const isPendChk = effU === 'irr' && normalizePaymentMethod(FORM_STATE.pm || 'نقد') === 'چک' && FORM_STATE.cm === 'clear';
+      if (q.v > 0) {
+        if (isPendChk) pendChkR += q.v;
+        else addNet('p1', effU, (m === 'pay' ? 1 : -1) * q.v);
+      }
+    }
+  } catch (e) {}
+
+  let validExtra = 0;
+  items.forEach(it => {
+    const c = computeBundleItemCalc(it);
+    if (!c.valid) return;
+    validExtra++;
+    const owner = getEffectiveExtraLineOwner(it);
+    if (it.k === 'buy' || it.k === 'sell') {
+      addNet(owner, 'irr', (it.k === 'sell' ? 1 : -1) * c.totR);
+      addNet(owner, it.u, (it.k === 'buy' ? 1 : -1) * c.qInt);
+    } else {
+      const isPendChk = it.u === 'irr' && normalizePaymentMethod(it.pm || 'نقد') === 'چک' && it.cm === 'clear';
+      if (isPendChk) pendChkR += c.effInt;
+      else addNet(owner, it.u, (it.k === 'pay' ? 1 : -1) * c.effInt);
+    }
+  });
+
+  const fmtSlot = (slot, label) => {
+    if (!slot.uOrder.length) return '';
+    const chips = slot.uOrder.map(uk => {
+      const val = slot.map[uk];
+      const sig = uk === 'irr' ? isSignificantMoney(val) : Math.abs(val) > 0;
+      if (!sig) return `<span class="bd-net-chip zero"><b>${escapeHtml(getUnitMeta(uk)[1])}:</b> تسویه (۰)</span>`;
+      return `<span class="bd-net-chip ${val > 0 ? 'd' : 'c'}"><b>${escapeHtml(getUnitMeta(uk)[1])}:</b> ${formatUnitAmount(Math.abs(val), uk)} (${val > 0 ? 'طلب ما' : 'بدهی ما'})</span>`;
+    }).join('');
+    return `<div style="margin-top:4px"><small style="color:var(--mut);font-weight:700;display:block;margin-bottom:3px">${escapeHtml(label)}</small><div class="bd-net-row">${chips}</div></div>`;
+  };
+
+  const body = allowP2
+    ? fmtSlot(byOwner.p1, `اثر خالص روی «${p1Name}» (شخص اول):`) + fmtSlot(byOwner.p2, `اثر خالص روی «${p2Name}» (شخص دوم):`)
+    : fmtSlot(byOwner.p1, `اثر خالص کل سند روی «${p1Name}»:`);
+
+  box.innerHTML = `<div class="bd-sum-head"><b>جمع کل این سند (${toPersianDigits(1 + validExtra)} معامله آماده از ${toPersianDigits(1 + items.length)})</b></div>` +
+    (body || '<small style="color:var(--mut)">مقادیر ردیف‌های اضافی را وارد کنید تا اثر خالص کل سند نمایش داده شود.</small>') +
+    (pendChkR > 0 ? `<small class="w" style="display:block;margin-top:4px">چک معلق (پس از وصول): ${formatUnitAmount(pendChkR, 'irr')}</small>` : '');
+}
+
+function renderExtraLinesSection() {
+  const card = byId('extra_lines_card');
+  if (!card || !FORM_STATE) return;
+  if (!['buy', 'sell', 'recv', 'pay'].includes(FORM_STATE.mode)) {
+    card.style.display = 'none';
+    card.innerHTML = '';
+    return;
+  }
+  card.style.display = '';
+  const items = ensureExtraLines();
+  card.className = 'card extra-lines-card' + (items.length ? ' has-items' : '');
+
+  const allowP2 = isDuoSecondPersonEnabled();
+  const p1Name = FORM_STATE.pid ? getPersonName(FORM_STATE.pid) : 'شخص اول';
+  const p2Name = allowP2 ? getPersonName(FORM_STATE.pid2) : '';
+  const ruleText = allowP2
+    ? `فقط «${escapeHtml(p1Name)}» یا «${escapeHtml(p2Name)}» (دوطرفه فعال)`
+    : `فقط «${escapeHtml(p1Name)}»`;
+
+  const kindMeta = [
+    ['buy', 'خرید', 't-buy'],
+    ['sell', 'فروش', 't-sell'],
+    ['recv', 'دریافت', 't-recv'],
+    ['pay', 'پرداخت', 't-pay']
+  ];
+
+  const cardsHtml = items.map((it, idx) => {
+    const isBs = it.k === 'buy' || it.k === 'sell';
+    const isIrrCash = !isBs && it.u === 'irr';
+    const isChk = isIrrCash && normalizePaymentMethod(it.pm || 'نقد') === 'چک';
+    const uMeta = getUnitMeta(it.u);
+    const dec = uMeta[3];
+    const qLbl = isCoinUnit(it.u) ? 'تعداد (عدد)' : dec === 3 ? (it.u === 'g' ? 'وزن طلای ۷۵۰ (گرم)' : 'وزن (گرم)') : 'مقدار';
+    const effOwner = getEffectiveExtraLineOwner(it);
+
+    const ownerBar = allowP2
+      ? `<div class="bd-owner-bar">
+          <button type="button" class="bd-owner-btn${effOwner === 'p1' ? ' on' : ''}" onclick="setExtraLineOwner(${idx},'p1')">شخص اول: ${escapeHtml(p1Name)}</button>
+          <button type="button" class="bd-owner-btn p2${effOwner === 'p2' ? ' on' : ''}" onclick="setExtraLineOwner(${idx},'p2')">شخص دوم: ${escapeHtml(p2Name)}</button>
+        </div>`
+      : '';
+    const ownerTag = allowP2
+      ? `<span class="bd-owner-tag${effOwner === 'p2' ? ' p2' : ''}">${effOwner === 'p2' ? 'شخص دوم' : 'شخص اول'}</span>`
+      : '';
+
+    const kindBtns = kindMeta.map(([k, lbl, cls]) => `<button type="button" class="bd-kbtn ${cls}${it.k === k ? ' on' : ''}" onclick="setBundleItemKind(${idx},'${k}')">${lbl}</button>`).join('');
+    const unitSel = `<div class="f"><label for="bd_u_${idx}">کالا / واحد</label><select id="bd_u_${idx}" onchange="setBundleItemUnit(${idx},this.value)">${buildBundleUnitOptions(it.k, it.u)}</select></div>`;
+    const qtyField = isIrrCash
+      ? `<div class="f"><label for="bd_q_${idx}">مبلغ (${escapeHtml(getCurrencyName())})</label><input class="n mny" id="bd_q_${idx}" inputmode="numeric" placeholder="۰" oninput="onBundleMoneyInput(this,${idx},'amtR')"><small class="wd" id="bd_q_${idx}_w"></small></div>`
+      : `<div class="f"><label for="bd_q_${idx}">${qLbl}</label><input class="n" id="bd_q_${idx}" inputmode="decimal" placeholder="${isCoinUnit(it.u) ? 'مثلاً ۱۰' : 'مثلاً ۱۰۰'}" value="${escapeHtml(it.qStr || '')}" oninput="onBundleQtyInput(${idx},this)"></div>`;
+
+    let bsFields = '';
+    if (isBs) {
+      const rateField = it.u === 'g'
+        ? `<div class="f"><label for="bd_mz_${idx}">مظنه (${escapeHtml(getCurrencyName())})</label><input class="n mny" id="bd_mz_${idx}" inputmode="numeric" placeholder="مثلاً ..." oninput="onBundleMoneyInput(this,${idx},'mzR')"><small class="wd" id="bd_mz_${idx}_w"></small></div>`
+        : `<div class="f"><label for="bd_rt_${idx}">نرخ هر واحد (${escapeHtml(getCurrencyName())})</label><input class="n mny" id="bd_rt_${idx}" inputmode="numeric" placeholder="۰" oninput="onBundleMoneyInput(this,${idx},'rtR')"><small class="wd" id="bd_rt_${idx}_w"></small></div>`;
+      const totField = `<div class="f"><label for="bd_tot_${idx}">مبلغ کل (${escapeHtml(getCurrencyName())})</label><input class="n mny" id="bd_tot_${idx}" inputmode="numeric" placeholder="خودکار" oninput="onBundleMoneyInput(this,${idx},'totR')"><small class="wd" id="bd_tot_${idx}_w"></small></div>`;
+      bsFields = `<div class="duo">${rateField}${totField}</div>`;
+    }
+
+    let cashFields = '';
+    if (isIrrCash) {
+      const pmBtns = PAYMENT_METHODS.map(pmName => `<button type="button" class="chip${normalizePaymentMethod(it.pm) === pmName ? ' on' : ''}" onclick="setBundleItemPm(${idx},'${pmName}')">${pmName}</button>`).join('');
+      const chkFields = isChk
+        ? `<div class="duo" style="margin-top:6px">
+            <div class="f"><label for="bd_ck_${idx}">شماره چک</label><input class="n" id="bd_ck_${idx}" value="${escapeHtml(it.ck || '')}" oninput="onBundleFieldInput(${idx},'ck',this.value)"></div>
+            <div class="f"><label for="bd_cd_${idx}">سررسید چک</label><div class="dr"><input class="n" id="bd_cd_${idx}" value="${escapeHtml(it.cd || '')}" placeholder="1405/08/30" oninput="onBundleFieldInput(${idx},'cd',this.value)"><button type="button" class="sm" onclick="pickBundleCheckDate(${idx})">تقویم</button></div></div>
+          </div>
+          <div class="cards two" style="margin-top:6px">
+            <button type="button" class="chip${it.cm !== 'clear' ? ' on' : ''}" onclick="setBundleItemCm(${idx},'now')">ثبت قطعی در حساب</button>
+            <button type="button" class="chip${it.cm === 'clear' ? ' on' : ''}" onclick="setBundleItemCm(${idx},'clear')">معلق تا وصول</button>
+          </div>`
+        : '';
+      cashFields = `<div class="bd-pm-bar">${pmBtns}</div>${chkFields}<div class="f" style="margin-top:6px"><label for="bd_b_${idx}">بابت (اختیاری)</label><input id="bd_b_${idx}" value="${escapeHtml(it.b || '')}" placeholder="مثلاً علی‌الحساب / تسویه" oninput="onBundleFieldInput(${idx},'b',this.value)"></div>`;
+    } else if (!isBs) {
+      cashFields = `<div class="f"><label for="bd_pt_${idx}">${it.k === 'recv' ? 'تحویل‌دهنده (اختیاری)' : 'تحویل‌گیرنده (اختیاری)'}</label><input id="bd_pt_${idx}" value="${escapeHtml(it.party || '')}" oninput="onBundleFieldInput(${idx},'party',this.value)"></div>`;
+    }
+
+    const goldBtn = it.u === 'g'
+      ? `<button type="button" class="sm bd-gold-toggle" onclick="toggleBundleGoldDetails(${idx})">${it.gOpen ? 'بستن مشخصات آبشده' : 'مشخصات آبشده (وزن ترازو / عیار / انگ)'}</button>`
+      : '';
+    const goldBox = (it.u === 'g' && it.gOpen)
+      ? `<div class="bd-gold-box">
+          <div class="duo">
+            <div class="f"><label for="bd_gw_${idx}">وزن ترازو (گرم)</label><input class="n" id="bd_gw_${idx}" inputmode="decimal" value="${escapeHtml(it.gW || '')}" oninput="onBundleFieldInput(${idx},'gW',this.value)"></div>
+            <div class="f"><label for="bd_gk_${idx}">عیار (مثلاً ۷۵۰ یا ۷۴۵)</label><input class="n" id="bd_gk_${idx}" inputmode="decimal" value="${escapeHtml(it.gK || '')}" oninput="onBundleFieldInput(${idx},'gK',this.value)"></div>
+          </div>
+          <div class="duo">
+            <div class="f"><label for="bd_gst_${idx}">شماره انگ</label><input class="n" id="bd_gst_${idx}" value="${escapeHtml(it.gSt || '')}" oninput="onBundleFieldInput(${idx},'gSt',this.value)"></div>
+            <div class="f"><label for="bd_glab_${idx}">نام آزمایشگاه</label><input id="bd_glab_${idx}" value="${escapeHtml(it.gLab || '')}" oninput="onBundleFieldInput(${idx},'gLab',this.value)"></div>
+          </div>
+        </div>`
+      : '';
+
+    return `<div class="bundle-card k-${it.k}" id="bd_card_${idx}">
+      <div class="bundle-card-head">
+        <b class="bundle-num">ردیف اضافی ${toPersianDigits(idx + 1)}</b>
+        ${ownerTag}
+        <div class="bd-kind-bar">${kindBtns}</div>
+        <button type="button" class="sm bad" onclick="removeExtraLine(${idx})">حذف</button>
+      </div>
+      ${ownerBar}
+      <div class="duo">${unitSel}${qtyField}</div>
+      ${bsFields}
+      <div class="eq" id="bd_eq_${idx}"></div>
+      ${cashFields}
+      ${goldBtn}${goldBox}
+      <div class="f" style="margin-top:6px"><label for="bd_ln_${idx}">توضیح این ردیف (اختیاری)</label><input id="bd_ln_${idx}" value="${escapeHtml(it.ln || '')}" placeholder="مثلاً بخشی از قرارداد یا شماره پاکت" oninput="onBundleFieldInput(${idx},'ln',this.value)"></div>
+    </div>`;
+  }).join('');
+
+  card.innerHTML = `<div class="extra-lines-head">
+      <div class="lbl">معامله دیگر در همین سند${items.length ? ` (${toPersianDigits(items.length)} ردیف اضافی)` : ''}</div>
+      <span class="extra-lines-rule">${ruleText}</span>
+    </div>
+    ${items.length ? `<div class="bundle-list">${cardsHtml}</div>` : ''}
+    <div class="bundle-add-bar" style="${items.length ? '' : 'margin-top:2px'}">
+      <span class="bundle-add-lbl">افزودن به همین سند:</span>
+      <button type="button" class="sm t-buy" onclick="addExtraLine('buy')">+ خرید</button>
+      <button type="button" class="sm t-sell" onclick="addExtraLine('sell')">+ فروش</button>
+      <button type="button" class="sm t-recv" onclick="addExtraLine('recv')">+ دریافت</button>
+      <button type="button" class="sm t-pay" onclick="addExtraLine('pay')">+ پرداخت</button>
+    </div>
+    ${items.length ? '<div class="bundle-net-box" id="bd_summary"></div>' : ''}`;
+
+  items.forEach((it, idx) => {
+    const isBs = it.k === 'buy' || it.k === 'sell';
+    if (!isBs && it.u === 'irr' && byId('bd_q_' + idx) && it.amtR > 0) setMoneyInputRial(byId('bd_q_' + idx), it.amtR);
+    if (it.u !== 'irr' && byId('bd_q_' + idx)) byId('bd_q_' + idx).value = it.qStr || '';
+    if (isBs && it.u === 'g' && byId('bd_mz_' + idx) && it.mzR > 0) setMoneyInputRial(byId('bd_mz_' + idx), it.mzR);
+    if (isBs && it.u !== 'g' && byId('bd_rt_' + idx) && it.rtR > 0) setMoneyInputRial(byId('bd_rt_' + idx), it.rtR);
+    if (isBs && byId('bd_tot_' + idx)) {
+      const c = computeBundleItemCalc(it);
+      if (c.totR > 0) setMoneyInputRial(byId('bd_tot_' + idx), c.totR);
+    }
+    if (byId('bd_ln_' + idx)) byId('bd_ln_' + idx).value = it.ln || '';
+    if (!isBs && it.u === 'irr' && byId('bd_b_' + idx)) byId('bd_b_' + idx).value = it.b || '';
+    if (!isBs && it.u === 'irr' && normalizePaymentMethod(it.pm) === 'چک') {
+      if (byId('bd_ck_' + idx)) byId('bd_ck_' + idx).value = it.ck || '';
+      if (byId('bd_cd_' + idx)) byId('bd_cd_' + idx).value = it.cd || '';
+    }
+    if (!isBs && it.u !== 'irr' && byId('bd_pt_' + idx)) byId('bd_pt_' + idx).value = it.party || '';
+    if (it.u === 'g' && it.gOpen) {
+      if (byId('bd_gw_' + idx)) byId('bd_gw_' + idx).value = it.gW || '';
+      if (byId('bd_gk_' + idx)) byId('bd_gk_' + idx).value = it.gK || '';
+      if (byId('bd_gst_' + idx)) byId('bd_gst_' + idx).value = it.gSt || '';
+      if (byId('bd_glab_' + idx)) byId('bd_glab_' + idx).value = it.gLab || '';
+    }
+    const eqEl = byId('bd_eq_' + idx);
+    if (eqEl) {
+      const c = computeBundleItemCalc(it);
+      if (isBs && it.u === 'g' && c.mzR > 0) {
+        eqEl.textContent = `هر گرم: ${formatUnitAmount(Math.round(c.mzR / getMizanDivisor()), 'irr')}` + (c.qInt > 0 && it.gOpen ? ` · معادل ۷۵۰: ${formatUnitAmount(c.qInt, 'g')}` : '');
+      } else if (isBs && isCoinUnit(it.u) && c.qNum > 0 && c.totR > 0) {
+        eqEl.textContent = `جمع: ${formatUnitAmount(c.totR, 'irr')}`;
+      }
+    }
+  });
+  if (items.length) updateBundleSummary();
+}
+
+function prepareExtraLinesForSubmit() {
+  syncBundleItemsFromDom();
+  const items = ensureExtraLines();
+  const allowP2 = isDuoSecondPersonEnabled();
+  const p1Rows = [];
+  const p2Rows = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const rowNum = toPersianDigits(i + 1);
+    const isBs = it.k === 'buy' || it.k === 'sell';
+    const calc = computeBundleItemCalc(it);
+    if (isCoinUnit(it.u) && calc.qNum > 0 && !Number.isInteger(calc.qNum)) {
+      showAlert(`تعداد سکه در ردیف اضافی ${rowNum} باید عدد صحیح باشد.`);
+      return { ok: false, p1Rows: [], p2Rows: [] };
+    }
+    if (!calc.valid) {
+      showAlert(`اطلاعات ردیف اضافی ${rowNum} (${TX_LABELS[it.k]} · ${getUnitMeta(it.u)[1]}) کامل یا معتبر نیست.`);
+      return { ok: false, p1Rows: [], p2Rows: [] };
+    }
+    const lnVal = String(it.ln || '').replace(/[<>&"`']/g, '').trim().slice(0, 160);
+    let gObj = null;
+    if (it.u === 'g' && it.gOpen && (String(it.gW || '').trim() || String(it.gK || '').trim())) {
+      const gw = parseNumber(it.gW), gk = parseNumber(it.gK);
+      if (gw <= 0 || gk <= 0 || gk > 1000) {
+        showAlert(`وزن یا عیار آبشده در ردیف اضافی ${rowNum} نامعتبر است.`);
+        return { ok: false, p1Rows: [], p2Rows: [] };
+      }
+      gObj = { w: gw, k: gk, st: String(it.gSt || '').replace(/[<>&"`']/g, '').trim().slice(0, 60), lab: String(it.gLab || '').replace(/[<>&"`']/g, '').trim().slice(0, 80) };
+    }
+
+    const owner = (allowP2 && it.owner === 'p2') ? 'p2' : 'p1';
+    const targetArr = owner === 'p2' ? p2Rows : p1Rows;
+    if (isBs) {
+      const d = { it: it.u, q: calc.qInt, r: calc.rateR, bundle: 1 };
+      if (it.u === 'g') d.m = calc.mzR;
+      if (isCoinUnit(it.u)) d.c = calc.qNum;
+      if (gObj) d.g = gObj;
+      if (lnVal) d.ln = lnVal;
+      const dLeg = { lg: 1, bundle: 1 };
+      if (gObj) dLeg.g = gObj;
+      targetArr.push({
+        k: it.k,
+        legs: [
+          { u: 'irr', v: (it.k === 'sell' ? 1 : -1) * calc.totR, d },
+          { u: it.u, v: (it.k === 'buy' ? 1 : -1) * calc.qInt, d: dLeg }
+        ]
+      });
+    } else {
+      const d = { bundle: 1 };
+      if (lnVal) d.ln = lnVal;
+      if (it.u === 'irr') {
+        d.pm = normalizePaymentMethod(it.pm || 'نقد');
+        const bVal = String(it.b || '').replace(/[<>&"`']/g, '').trim().slice(0, 120);
+        if (bVal) d.b = bVal;
+        if (d.pm === 'چک') {
+          d.ck = String(it.ck || '').replace(/[<>&"`']/g, '').trim().slice(0, 40);
+          d.cd = parseJalaliDate(it.cd || '', it.origCdTs || 0);
+          if (!d.cd) {
+            showAlert(`سررسید چک در ردیف اضافی ${rowNum} را با دکمه «تقویم» انتخاب کنید.`);
+            return { ok: false, p1Rows: [], p2Rows: [] };
+          }
+          const sameChk = it.origCl && it.origCk === d.ck && startOfDayTs(it.origCdTs) === startOfDayTs(d.cd);
+          if (it.cm === 'clear') { d.pend = 1; d.cl = (sameChk && it.origPend) ? it.origCl : 0; }
+          else { d.cl = (sameChk && !it.origPend) ? it.origCl : 0; }
+        }
+      } else {
+        const ptVal = String(it.party || '').replace(/[<>&"`']/g, '').trim().slice(0, 80);
+        if (ptVal) { if (it.k === 'recv') d.rf = ptVal; else d.pt = ptVal; }
+        if (gObj) d.g = gObj;
+      }
+      targetArr.push({
+        k: it.k,
+        legs: [{ u: it.u, v: (it.k === 'pay' ? 1 : -1) * calc.effInt, d }]
+      });
+    }
+  }
+
+  return { ok: true, p1Rows, p2Rows };
 }
 
 function renderTransactionFields() {
@@ -3198,6 +3908,25 @@ async function submitTransactionImpl() {
     }
   }
 
+  // Date safety guard: prevent accidentally recording past transactions with untouched today's date
+  if (m !== 'open' && !FORM_STATE.edit && !FORM_STATE.dateVerified && startOfDayTs(ts) === startOfDayTs(Date.now())) {
+    const okToday = await showConfirm(`تاریخ ثبت «امروز (${formatJalaliFull(ts)})» است.\nمطمئن هستید این معامله مربوط به امروز است و مال روزهای قبل نیست؟`);
+    if (!okToday) {
+      const dtCard = byId('dtl');
+      if (dtCard) {
+        dtCard.classList.remove('date-pulse');
+        void dtCard.offsetWidth;
+        dtCard.classList.add('date-pulse');
+        if (typeof dtCard.scrollIntoView === 'function') {
+          try { dtCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+        }
+      }
+      return;
+    }
+    FORM_STATE.dateVerified = true;
+    if (typeof syncFormDateGuardUi === 'function') syncFormDateGuardUi();
+  }
+
   if (m === 'cv') {
     const c = computeConvertPreviewData();
     const metalLbl = c.isSilver ? 'نقره ۹۹۹' : 'طلای ۷۵۰';
@@ -3604,6 +4333,15 @@ async function submitTransactionImpl() {
         !await showConfirm(`مبلغ کل (${formatUnitAmount(tot, 'irr')}) با «${u === 'g' ? 'مظنه × وزن' : 'نرخ × مقدار'}» (${formatUnitAmount(Math.round(ex), 'irr')}) فرق دارد. مبلغ کل را همین‌طور ثبت کنم؟`)) {
       return;
     }
+    const extraRes = (Array.isArray(FORM_STATE.extraLines) && FORM_STATE.extraLines.length)
+      ? prepareExtraLinesForSubmit()
+      : { ok: true, p1Rows: [], p2Rows: [] };
+    if (!extraRes.ok) return;
+    const p1Extras = extraRes.p1Rows;
+    const p2Extras = extraRes.p2Rows;
+    const buyExtras = m === 'buy' ? p1Extras : p2Extras;
+    const sellExtras = m === 'buy' ? p2Extras : p1Extras;
+
     const sellerPid = m === 'buy' ? FORM_STATE.pid : FORM_STATE.pid2;
     const buyerPid = m === 'buy' ? FORM_STATE.pid2 : FORM_STATE.pid;
     let editReason = '';
@@ -3629,8 +4367,10 @@ async function submitTransactionImpl() {
       : { duo: 1, pf: dc.profit, pfPct: dc.effPct, pft: dc.pfMode, pfv: dc.pfMode === 'pct' ? dc.pct : (dc.pfMode === 'amt' ? dc.pfAmtR : dc.tot2R) };
     if (FORM_STATE.edit) pfMeta.edOf = FORM_STATE.edit.main;
     const dBuy = Object.assign({ it: u, q: dc.buyQ, r: dc.buyRate, linkP: buyerPid, linkG: gSell }, pfMeta);
+    if (buyExtras.length) Object.assign(dBuy, { bundle: 1, sg: 1, bi: 1, bnTotal: 1 + buyExtras.length });
     if (gRecv) dBuy.rcvG = gRecv;
     const dSell = Object.assign({ it: u, q: dc.sellQ, r: dc.sellRate, linkP: sellerPid, linkG: gBuy }, pfMeta);
+    if (sellExtras.length) Object.assign(dSell, { bundle: 1, sg: 1, bi: 1, bnTotal: 1 + sellExtras.length });
     if (u === 'g') {
       if (dc.buyMz) dBuy.m = dc.buyMz;
       if (dc.sellMz) dSell.m = dc.sellMz;
@@ -3646,20 +4386,39 @@ async function submitTransactionImpl() {
       else dSell.am = 1;
     }
     // ردیف خرید همیشه با شناسه کوچک‌تر پیش از فروش ثبت می‌شود تا محاسبه سود میانگین موزون کاملاً دقیق باشد
+    const dBuyLeg2 = { lg: 1, wt: dc.buyWt, duo: 1, ...(FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {}) };
+    if (buyExtras.length) Object.assign(dBuyLeg2, { bundle: 1, sg: 1, bi: 1, bnTotal: 1 + buyExtras.length });
     LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u: 'irr', v: -dc.buyTot, d: dBuy, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u, v: dc.buyQ, d: { lg: 1, wt: dc.buyWt, duo: 1, ...(FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {}) }, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u, v: dc.buyQ, d: dBuyLeg2, t: ts, k: 'buy', n: noteVal, void: 0, mt: mtNow });
+    buyExtras.forEach((row, idx) => {
+      const sg = idx + 2, bnTotal = 1 + buyExtras.length;
+      row.legs.forEach(leg => {
+        const dd = Object.assign({}, leg.d, { bundle: 1, sg, bi: sg, bnTotal }, FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {});
+        LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gBuy, doc: docBuy, p: sellerPid, u: leg.u, v: leg.v, d: dd, t: ts, k: row.k, n: noteVal, void: 0, mt: mtNow });
+      });
+    });
     if (gRecv) {
       const dRcv = { duo: 1, autoRcv: 1, linkBuyG: gBuy, linkSellG: gSell, linkP: buyerPid, rf: getPersonName(sellerPid) };
       if (FORM_STATE.edit) dRcv.edOf = FORM_STATE.edit.main;
       if (dc.buyWt != null) dRcv.wt = dc.buyWt;
       LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gRecv, doc: docRecv, p: sellerPid, u, v: -dc.buyQ, d: dRcv, t: ts, k: 'recv', n: noteVal, void: 0, mt: mtNow });
     }
+    const dSellLeg2 = { lg: 1, wt: dc.sellWt, duo: 1, ...(FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {}) };
+    if (sellExtras.length) Object.assign(dSellLeg2, { bundle: 1, sg: 1, bi: 1, bnTotal: 1 + sellExtras.length });
     LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u: 'irr', v: dc.sellTot, d: dSell, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
-    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u, v: -dc.sellQ, d: { lg: 1, wt: dc.sellWt, duo: 1, ...(FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {}) }, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u, v: -dc.sellQ, d: dSellLeg2, t: ts, k: 'sell', n: noteVal, void: 0, mt: mtNow });
+    sellExtras.forEach((row, idx) => {
+      const sg = idx + 2, bnTotal = 1 + sellExtras.length;
+      row.legs.forEach(leg => {
+        const dd = Object.assign({}, leg.d, { bundle: 1, sg, bi: sg, bnTotal }, FORM_STATE.edit ? { edOf: FORM_STATE.edit.main } : {});
+        LEDGER_STATE.tx.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: gSell, doc: docSell, p: buyerPid, u: leg.u, v: leg.v, d: dd, t: ts, k: row.k, n: noteVal, void: 0, mt: mtNow });
+      });
+    });
     const profSummary = dc.duoMode === 'var' && dc.qtyDiff !== 0
       ? `سود وزنی/کالایی ${formatUnitAmount(dc.qtyDiff, u)} (${dc.qtyPct}٪)` + (dc.profit ? ` · سود پولی ${formatUnitAmount(dc.profit, 'irr')} (${dc.effPct}٪)` : '')
       : `سود ${formatUnitAmount(dc.profit, 'irr')} (${dc.effPct}٪)`;
-    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}معامله دوطرفه · خرید از ${getPersonName(sellerPid)} (${formatUnitAmount(dc.buyQ, u)} / ${formatUnitAmount(dc.buyTot, 'irr')})${gRecv ? ' با تحویل کالا' : ''} · فروش به ${getPersonName(buyerPid)} (${formatUnitAmount(dc.sellQ, u)} / ${formatUnitAmount(dc.sellTot, 'irr')}) · ${profSummary}${editReason ? ' — ' + editReason : ''}`);
+    const extraLog = (p1Extras.length + p2Extras.length) > 0 ? ` · ${toPersianDigits(p1Extras.length + p2Extras.length)} ردیف اضافی` : '';
+    appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}معامله دوطرفه · خرید از ${getPersonName(sellerPid)} (${formatUnitAmount(dc.buyQ, u)} / ${formatUnitAmount(dc.buyTot, 'irr')})${gRecv ? ' با تحویل کالا' : ''} · فروش به ${getPersonName(buyerPid)} (${formatUnitAmount(dc.sellQ, u)} / ${formatUnitAmount(dc.sellTot, 'irr')}) · ${profSummary}${extraLog}${editReason ? ' — ' + editReason : ''}`);
     saveLedger();
     navigateTo('person', FORM_STATE.pid, { commit: true });
     return;
@@ -3727,6 +4486,14 @@ async function submitTransactionImpl() {
     queueLeg(FORM_STATE.pid, effU, (m === 'pay' ? 1 : m === 'open' ? (FORM_STATE.dir === 'c' ? -1 : 1) : -1) * q.v, d);
   }
 
+  const nonDuoExtras = (['buy', 'sell', 'recv', 'pay'].includes(m) && Array.isArray(FORM_STATE.extraLines) && FORM_STATE.extraLines.length)
+    ? prepareExtraLinesForSubmit()
+    : { ok: true, p1Rows: [], p2Rows: [] };
+  if (!nonDuoExtras.ok) return;
+  const p1ExtraRows = nonDuoExtras.p1Rows;
+  const hasExtras = p1ExtraRows.length > 0;
+  const bnTotalMain = 1 + p1ExtraRows.length;
+
   let editReason = '';
   if (FORM_STATE.edit) {
     const rs = await showPrompt('دلیل ویرایش (در ردپا ثبت می‌شود):', '');
@@ -3737,7 +4504,20 @@ async function submitTransactionImpl() {
 
   const mtCommit = Date.now();
   const grpId = LEDGER_STATE.n++, txDoc = allocateDocNumber(ts), base = { t: ts, k: m, doc: txDoc, n: noteVal, void: 0, mt: mtCommit };
-  const legs = pendingLegs.map(item => Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p: item.p, u: item.u, v: item.v, d: item.d }, base));
+  const legs = pendingLegs.map(item => {
+    const dd = hasExtras ? Object.assign({}, item.d, { bundle: 1, sg: 1, bi: 1, bnTotal: bnTotalMain }) : item.d;
+    return Object.assign({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, p: item.p, u: item.u, v: item.v, d: dd }, base);
+  });
+  if (hasExtras) {
+    // سند غیر دوطرفه اکیداً مختص شخص اول است؛ هیچ شخص دومی یا سومی در این سند ثبت نمی‌شود
+    p1ExtraRows.forEach((row, idx) => {
+      const sg = idx + 2;
+      row.legs.forEach(leg => {
+        const dd = Object.assign({}, leg.d, { bundle: 1, sg, bi: sg, bnTotal: bnTotalMain });
+        legs.push({ id: LEDGER_STATE.n++, uid: generateUid(), g: grpId, doc: txDoc, p: FORM_STATE.pid, u: leg.u, v: leg.v, d: dd, t: ts, k: row.k, n: noteVal, void: 0, mt: mtCommit });
+      });
+    });
+  }
 
   if (FORM_STATE.edit) {
     LEDGER_STATE.tx.forEach(t => {
@@ -3763,7 +4543,8 @@ async function submitTransactionImpl() {
     ? `${TX_LABELS.tr} · از ${getPersonName(isPayTransferMode() ? FORM_STATE.pid2 : FORM_STATE.pid)} به ${getPersonName(isPayTransferMode() ? FORM_STATE.pid : FORM_STATE.pid2)}`
     : `${TX_LABELS[m]} · ${getPersonName(FORM_STATE.pid)}${wantBuyRcv ? ' (با تحویل کالا)' : ''}`;
   const babatLog = (!isDuo && m !== 'tr' && effU === 'irr' && d.b) ? ' · بابت ' + d.b : '';
-  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${trLogTxt} · ${formatUnitAmount(Math.abs(legs[0].v), legs[0].u)}${babatLog}${editReason ? ' — ' + editReason : ''}`);
+  const extraLogTxt = hasExtras ? ` · به همراه ${toPersianDigits(p1ExtraRows.length)} معامله دیگر در همین سند` : '';
+  appendAuditLog(`${FORM_STATE.edit ? 'ویرایش ' : ''}${trLogTxt} · ${formatUnitAmount(Math.abs(legs[0].v), legs[0].u)}${babatLog}${extraLogTxt}${editReason ? ' — ' + editReason : ''}`);
   saveLedger();
   navigateTo('person', FORM_STATE.pid, { commit: true });
 }

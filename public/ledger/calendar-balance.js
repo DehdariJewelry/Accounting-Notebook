@@ -383,18 +383,75 @@ function openCalendarPicker(init) {
   });
 }
 
-function updateDateInputPreview(id) {
+function getRelativeDayLabel(ts) {
+  if (!ts) return '';
+  const diffDays = Math.round((startOfDayTs(ts) - startOfDayTs(Date.now())) / 864e5);
+  if (diffDays === 0) return 'امروز';
+  if (diffDays === -1) return 'دیروز';
+  if (diffDays === -2) return 'پریروز';
+  if (diffDays < 0) return `${toPersianDigits(Math.abs(diffDays))} روز پیش`;
+  if (diffDays === 1) return 'فردا';
+  return `${toPersianDigits(diffDays)} روز دیگر`;
+}
+
+function syncFormDateGuardUi() {
+  const fdEl = byId('fd');
+  if (!fdEl) return;
+  const ts = parseJalaliDate(fdEl.value.trim());
+  const diffDays = ts ? Math.round((startOfDayTs(ts) - startOfDayTs(Date.now())) / 864e5) : null;
+  [['qd_0', 0], ['qd_1', -1]].forEach(([id, off]) => {
+    const b = byId(id);
+    if (!b) return;
+    const isAct = diffDays === off;
+    const needVerify = typeof FORM_STATE !== 'undefined' && FORM_STATE && !FORM_STATE.edit && !FORM_STATE.dateVerified && off === 0;
+    b.className = 'chip' + (isAct ? (needVerify ? ' date-unverified' : ' on') : '');
+  });
+  const badge = byId('fd_rel_badge');
+  if (badge) {
+    if (!ts) {
+      badge.className = 'date-status-badge err';
+      badge.textContent = 'تاریخ نامعتبر';
+    } else {
+      const rel = getRelativeDayLabel(ts);
+      const isToday = diffDays === 0;
+      const isFuture = diffDays > 0;
+      const unverified = typeof FORM_STATE !== 'undefined' && FORM_STATE && !FORM_STATE.edit && !FORM_STATE.dateVerified && isToday;
+      badge.className = 'date-status-badge ' + (isFuture ? 'future' : (!isToday ? 'past' : (unverified ? 'unverified' : 'today')));
+      badge.textContent = unverified ? 'امروز (تأیید نشده)' : rel;
+    }
+  }
+  const dtlCard = byId('dtl');
+  if (dtlCard) {
+    const isPast = diffDays !== null && diffDays < 0;
+    const isFuture = diffDays !== null && diffDays > 0;
+    const unverified = typeof FORM_STATE !== 'undefined' && FORM_STATE && !FORM_STATE.edit && !FORM_STATE.dateVerified && diffDays === 0;
+    dtlCard.classList.toggle('is-past', isPast);
+    dtlCard.classList.toggle('is-future', isFuture);
+    dtlCard.classList.toggle('is-unverified', !!unverified);
+  }
+}
+
+function updateDateInputPreview(id, fromUser) {
   const preview = byId(id + 'r');
-  if (!preview) return;
-  const v = byId(id).value.trim(), ts = parseJalaliDate(v);
-  preview.textContent = !v ? '' : ts ? formatJalaliFull(ts) + (getTimestampHoliday(ts) ? ' · تعطیل رسمی: ' + getTimestampHoliday(ts) : '') : 'تاریخ نامعتبر است';
-  preview.style.color = v && !ts ? 'var(--c)' : '';
+  const inp = byId(id);
+  if (!inp) return;
+  const v = inp.value.trim(), ts = parseJalaliDate(v);
+  if (id === 'fd' && fromUser && typeof FORM_STATE !== 'undefined' && FORM_STATE && ts) {
+    FORM_STATE.dateVerified = true;
+  }
+  if (preview) {
+    const rel = ts ? getRelativeDayLabel(ts) : '';
+    const hol = ts ? getTimestampHoliday(ts) : '';
+    preview.textContent = !v ? '' : ts ? `${formatJalaliFull(ts)}${rel ? ' (' + rel + ')' : ''}${hol ? ' · تعطیل رسمی: ' + hol : ''}` : 'تاریخ نامعتبر است';
+    preview.style.color = v && !ts ? 'var(--c)' : '';
+  }
   if (id === 'fd' || id === 'ob_fd') {
     const sumEl = byId(id === 'fd' ? 'dsum' : 'ob_dsum');
     if (sumEl) sumEl.textContent = ts ? formatJalaliFull(ts) + (getTimestampHoliday(ts) ? ' (تعطیل رسمی)' : '') : 'نامعتبر';
   }
-  if (id === 'fd' && typeof updateFormBalancePreview === 'function') {
-    updateFormBalancePreview();
+  if (id === 'fd') {
+    syncFormDateGuardUi();
+    if (typeof updateFormBalancePreview === 'function') updateFormBalancePreview();
   }
 }
 
@@ -403,24 +460,36 @@ function setQuickFormDate(offsetDays) {
   target.setHours(12, 0, 0, 0);
   target.setDate(target.getDate() + (Math.round(+offsetDays) || 0));
   const iso = formatJalaliIso(target.getTime());
+  if (typeof FORM_STATE !== 'undefined' && FORM_STATE) {
+    FORM_STATE.dateVerified = true;
+    FORM_STATE.dateIso = iso;
+  }
   const fdEl = byId('fd');
   if (fdEl) {
     fdEl.value = iso;
-    updateDateInputPreview('fd');
+    updateDateInputPreview('fd', true);
   }
+}
+
+function confirmTodayDate() {
+  setQuickFormDate(0);
 }
 
 function pickDateForInput(id) {
   openCalendarPicker(byId(id).value).then(v => {
     if (v) {
+      if (id === 'fd' && typeof FORM_STATE !== 'undefined' && FORM_STATE) {
+        FORM_STATE.dateVerified = true;
+        FORM_STATE.dateIso = v;
+      }
       byId(id).value = v;
-      updateDateInputPreview(id);
+      updateDateInputPreview(id, true);
     }
   });
 }
 
 const renderDateFieldHtml = (id, label, val) =>
-  `<div class="f"><label for="${id}">${label}</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="${id}" value="${val}" placeholder="1405/01/01" inputmode="numeric" oninput="updateDateInputPreview('${id}')"><button type="button" class="pri" onclick="pickDateForInput('${id}')">تقویم</button></div><small id="${id}r">${val && parseJalaliDate(val) ? formatJalaliFull(parseJalaliDate(val)) : ''}</small></div>`;
+  `<div class="f"><label for="${id}">${label}</label><div class="row" style="margin:0;flex-wrap:nowrap"><input class="n" id="${id}" value="${val}" placeholder="1405/01/01" inputmode="numeric" oninput="updateDateInputPreview('${id}',true)"><button type="button" class="pri" onclick="pickDateForInput('${id}')">تقویم</button></div><small id="${id}r">${val && parseJalaliDate(val) ? formatJalaliFull(parseJalaliDate(val)) + ' (' + getRelativeDayLabel(parseJalaliDate(val)) + ')' : ''}</small></div>`;
 
 // ================= حساب‌ها، مانده و تعهدها =================
 function appendAuditLog(actionText) {

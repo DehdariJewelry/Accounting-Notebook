@@ -57,6 +57,7 @@ const TX_LABELS = {
   open: 'مانده اول دوره',
   tr: 'حواله',
   cv: 'تبدیل / تسویه',
+  bundle: 'سند چندردیفی',
   bounce: 'برگشت چک'
 };
 const TX_BTN_CLASSES = {
@@ -66,7 +67,8 @@ const TX_BTN_CLASSES = {
   pay: 't-pay',
   open: 'pri',
   tr: 't-tr',
-  cv: 't-cv'
+  cv: 't-cv',
+  bundle: 't-bundle'
 };
 const PAYMENT_METHODS = ['حواله بانکی', 'نقد', 'کارت به کارت', 'پوز', 'چک'];
 const normalizePaymentMethod = pm => {
